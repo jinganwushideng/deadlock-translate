@@ -190,11 +190,11 @@ const port = () => new Promise(resolve => {
         let view = {currentVersion:version,lastChecked:'2026-11-27T00:00:00Z',available:false};
         await page.route('**/api/updates/check',route=>route.fulfill({json:view}));
         await page.locator('#checkUpdates').click();
-        assert.equal(await page.locator('#releaseState').innerText(),'GitHub 暂无精简版安装包。');
+        await page.waitForFunction(()=>document.querySelector('#releaseState').textContent==='GitHub 暂无精简版安装包。');
         assert.equal(await page.locator('#openUpdate').innerText(),'更新（退出游戏后安装）');
         view = {...view,version:'0.1.10',publishedVersion:'0.1.10',available:true};
         await page.locator('#checkUpdates').click();
-        assert.equal(await page.locator('#releaseState').innerText(),'可更新到精简版 0.1.10');
+        await page.waitForFunction(()=>document.querySelector('#releaseState').textContent==='可更新到精简版 0.1.10');
         await page.locator('#openUpdate').waitFor({state:'visible'});
         await page.route('**/api/updates',route=>route.fulfill({json:view}));
         await page.route('**/api/updates/queue',route=>{

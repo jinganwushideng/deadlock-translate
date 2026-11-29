@@ -1359,7 +1359,7 @@
     },
     {
       "file": "tests/lite-settings.test.cjs",
-      "sha256": "05ec46805692186f15ed38406d5b40bcbc3c57d4215f148855e808a33c4d22b8"
+      "sha256": "08c4deca89b3586b0245ae428a6620e565963ae7e82627408e671c03598c35b2"
     },
     {
       "file": "tests/live-corpus.cjs",
