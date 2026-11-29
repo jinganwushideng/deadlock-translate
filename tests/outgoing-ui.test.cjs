@@ -20,12 +20,14 @@ class Panel {
     GetParent() { return this.parent; }
     BHasClass(c) { return this.classes.has(c); }
     AddClass(c) { this.classes.add(c); }
+    RemoveClass(c) { this.classes.delete(c); }
     SetHasClass(c, enabled) { if (enabled) this.classes.add(c); else this.classes.delete(c); }
     BLoadLayout(uri) {
-        if (uri !== 'file://{resources}/layout/dlt_toast.xml') return false;
+        const name = uri.split('/').pop();
+        if (!['dlt_toast.xml','dlt_voice_captions.xml'].includes(name)) return false;
         this.loadedLayout = uri;
         if (this.failLayout) return false;
-        const xml = fs.readFileSync(path.join(__dirname, '../mod/panorama/layout/dlt_toast.xml'), 'utf8');
+        const xml = fs.readFileSync(path.join(__dirname, '../mod/panorama/layout', name), 'utf8');
         this.loadedStyles = [...xml.matchAll(/<include src="([^"]+)"/g)].map(match => match[1]);
         const stack = [];
         let rootSeen = false;

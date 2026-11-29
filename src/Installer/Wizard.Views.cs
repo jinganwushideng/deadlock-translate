@@ -263,7 +263,14 @@ public sealed partial class Wizard
     void DrawCertificate()
     {
         DrawMaintenance();
-        var operation = Section("选择操作"); Row(operation, "", mode);
+        var operation = Section("选择操作");
+        var uninstall = AsyncButton("卸载同频…", async () =>
+        {
+            mode.SelectedIndex = 2;
+            await Next();
+        }, ButtonKind.Danger);
+        uninstall.Name = "uninstallButton";
+        Row(operation, "", mode, uninstall);
         if (BuildInfo.IsLite)
             Note(operation, "你正在安装同频精简版 " + InstallerVersion.Current + "。精简版提供文字聊天翻译与词库，使用独立的版本号和更新通道。");
         Note(operation, Flag(snapshot, "installed") ? "已检测到 " + Str(snapshot, "installedVersion") + "，更新将沿用原程序目录。" : "首次安装将使用独立程序目录。");
@@ -288,7 +295,9 @@ public sealed partial class Wizard
     void DrawLocations()
     {
         DrawRuntimeChoice();
-        var paths = Section("游戏与程序", "更新会同时处理后台、设置页和游戏 VPK。");
+        var paths = Section("游戏与程序", Mode == "uninstall"
+            ? "卸载会移除游戏内的同频组件。请确认原游戏和程序位置。"
+            : "更新会同时处理后台、设置页和游戏 VPK。");
         Row(paths, "Deadlock 游戏目录", game, Button("浏览…", () => Browse(game)), AsyncButton("深层扫描", Deep));
         Note(paths, "可粘贴游戏根目录、citadel 文件夹或 deadlock.exe。扫描最多 60 秒，支持取消。");
         Row(paths, "翻译程序目录", runtime, Button("浏览…", () => Browse(runtime)));
@@ -306,7 +315,7 @@ public sealed partial class Wizard
         {
             var cleanup = Section("卸载选项");
             Check(cleanup, restoreConflicts); Check(cleanup, removeCertificate); Check(cleanup, removeRuntime);
-            Note(cleanup, "个人设置和备份保留。程序文件可选清理，修改过的文件会留下。");
+            Note(cleanup, "游戏内同频组件随卸载自动移除。重装时可继续使用已有词库、设置和密钥。");
         }
         var recovery = Section("安装记录恢复", "手动删除后可以直接选择安装或修复；这里也可以检测旧包，找不到时会引导重新安装。");
         ButtonRow(recovery, AsyncButton("恢复安装记录…", async () =>
@@ -327,7 +336,7 @@ public sealed partial class Wizard
     }
     void DrawReview()
     {
-        var summary = Section(Mode == "install" ? Flag(plan, "installed") ? "覆盖更新" : "首次安装" : Mode == "repair" ? "修复安装" : "卸载游戏组件");
+        var summary = Section(Mode == "install" ? Flag(plan, "installed") ? "覆盖更新" : "首次安装" : Mode == "repair" ? "修复安装" : "卸载同频");
         var targetEdition = BuildInfo.IsLite ? "精简版" : "完整版";
         var installedEdition = Str(plan, "installedEdition") == "lite" ? "精简版" : "完整版";
         Label(summary, Mode == "install" && Flag(plan, "installed")
@@ -335,6 +344,8 @@ public sealed partial class Wizard
             : "本安装包为同频" + targetEdition + " " + InstallerVersion.Current);
         if (Mode != "uninstall" && Flag(plan, "installed") && installedEdition != targetEdition)
             Note(summary, "直接安装当前版本即可切换。安装器会自动带入个人词库、收发语言、发送快捷键、收发开关、双语选项和大模型配置与密钥。");
+        if (Mode == "uninstall")
+            Note(summary, "确认后会移除游戏目录中核实属于同频的翻译包，游戏内的聊天翻译、语音字幕和出装翻译随之卸载。");
         Label(summary, "游戏：" + game.Text + "\n程序：" + runtime.Text + "\n启动项：" + (ConfigureSelectedSteam ? "自动配置" : "手动配置") + (Mode != "uninstall" ? "\n已勾选账号：" + user.CheckedItems.Count : ""));
         var correction=Field(plan,"gameCorrection");
         if(correction.ValueKind==JsonValueKind.Object)Note(summary,Str(correction,"message")+"\n原选择："+Str(correction,"requested"));

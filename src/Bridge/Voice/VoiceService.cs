@@ -18,6 +18,7 @@ internal sealed class VoiceService : IAsyncDisposable
     private readonly string optionsFile;
     private readonly string workerFile;
     private readonly NativeHotkey? hotkey;
+    private readonly Terms terms;
     private readonly CancellationTokenSource shutdown = new();
     private readonly SemaphoreSlim speechChanged = new(0, 1);
     private readonly VoiceLatency latency = new();
@@ -53,6 +54,7 @@ internal sealed class VoiceService : IAsyncDisposable
         public CancellationTokenSource? TranslationStop { get; set; }
         public Task<string?>? Translation { get; set; }
         public CaptionTranslation? Pending { get; set; }
+        public bool TranslationActive => Pending != null || Translation is { IsCompleted: false };
         public long Deadline => EndedAt is long end ? end + VoiceCaptionTiming.RecoveryWindowMs : long.MaxValue;
 
         public void StopTranslation()
@@ -62,16 +64,18 @@ internal sealed class VoiceService : IAsyncDisposable
             Translation = null;
             TranslatedSource = TranslatedLanguage = null;
             Pending = null;
+            if (Caption is { TranslationPhase: "waiting" or "streaming" } caption)
+                Caption = caption with { TranslationPhase = null, Revision = caption.Revision + 1 };
         }
 
         public VoiceCaption? Visible(long now, bool previous)
         {
-            if (Caption is not { } caption || now >= Deadline || now >= CaptionAt + 7500) return null;
-            if (EndedAt is not long end) return caption;
+            var expiresAt = Math.Min(Deadline, CaptionAt + 7500);
+            if (Caption is not { } caption || now >= expiresAt) return null;
             return caption with
             {
-                RemainingMs = (int)(Deadline - now),
-                AgeSeconds = previous ? (int)((now - end) / 1000) : null
+                RemainingMs = (int)(expiresAt - now),
+                AgeSeconds = previous && EndedAt is long end ? (int)((now - end) / 1000) : null
             };
         }
     }
@@ -79,13 +83,14 @@ internal sealed class VoiceService : IAsyncDisposable
     private sealed record CaptionTranslation(string Original, string? Language, Settings Settings, string Mode,
         long Generation, long CaptionId, VoiceTrace Evidence, CancellationToken WorkerToken, bool Recovery);
 
-    public VoiceService(string state, string runtime, string gameExecutable, ConfigStore config, Translators translators, DiagnosticLog audit, NativeHotkey? hotkey)
+    public VoiceService(string state, string runtime, string gameExecutable, ConfigStore config, Translators translators, DiagnosticLog audit, NativeHotkey? hotkey, Terms terms)
     {
         this.config = config;
         this.translators = translators;
         this.audit = audit;
         this.gameExecutable = gameExecutable;
         this.hotkey = hotkey;
+        this.terms = terms;
         optionsFile = Path.Combine(state, "voice-settings.json");
         workerFile = Path.Combine(runtime, "voice", "DeadlockVoiceWorker.exe");
         Models = new VoiceModels(Path.Combine(state, "voice-models"));
@@ -264,7 +269,8 @@ internal sealed class VoiceService : IAsyncDisposable
             var late = hasHud ? previousTurn?.Visible(now, previous: true) : null;
             if (options.TestMode && visible != null) latency.Issue(visible);
             if (options.TestMode && late != null) latency.Issue(late);
-            return enabled || debug is not null ? new { enabled, caption = visible, previous = late, debug, measureHud = options.TestMode } : null;
+            bool active = hasHud && (speaking || currentTurn?.TranslationActive == true || previousTurn?.TranslationActive == true);
+            return enabled || debug is not null ? new { enabled, active, captionsAvailable = hasHud, caption = visible, previous = late, debug, measureHud = options.TestMode } : null;
         }
     }
 
@@ -676,8 +682,11 @@ internal sealed class VoiceService : IAsyncDisposable
                     AudioMs: root.TryGetProperty("audioMs", out var audioValue) && audioValue.TryGetInt32(out var audioMs) ? audioMs : null,
                     CpuMs: root.TryGetProperty("cpuMs", out var cpuValue) && cpuValue.ValueKind == JsonValueKind.Number && cpuValue.TryGetDouble(out var cpu) ? cpu : null);
                 var settings = config.Current;
-                var skip = selected.Translation == "none" ? "voice-transcript-only" :
-                    string.Equals(language, settings.IncomingTargetLanguage.Split('-')[0], StringComparison.OrdinalIgnoreCase) ? "voice-same-language" : null;
+                var target = TranslationLanguages.Incoming(settings);
+                bool sameLanguage = TranslationLanguages.IsChinese(target)
+                    ? TranslationLanguages.SkipChineseIncoming(original, settings, language)
+                    : language != null && string.Equals(language, target.ServiceCode?.Split('-')[0], StringComparison.OrdinalIgnoreCase);
+                var skip = selected.Translation == "none" ? "voice-transcript-only" : sameLanguage ? "voice-same-language" : null;
                 lock (gate)
                 {
                     if (generation != epoch || !TeammateSignal || TurnFor(utterance) is not { } turn) continue;
@@ -685,16 +694,20 @@ internal sealed class VoiceService : IAsyncDisposable
                     if (now >= turn.Deadline || part > 0 && (part < turn.Part ||
                         part == turn.Part && turn.Caption?.Final == true)) continue;
                     ReadExecutionBackend(root);
+                    var local = skip == null && (target.ChineseGlossary || target.Id == "en")
+                        ? translators.LocalIncoming(original, settings) : null;
                     bool samePart = part > 0 && part == turn.Part;
                     string? finished = turn.Translation?.IsCompletedSuccessfully == true ? turn.Translation.Result : null;
-                    bool sameText = skip == null && turn.TranslatedSource == original && turn.TranslatedLanguage == language;
+                    bool sameText = skip == null && local == null && turn.TranslatedSource == original && turn.TranslatedLanguage == language;
                     bool canReuse = sameText && (turn.Pending != null || turn.Translation is { } task &&
                         (!task.IsCompletedSuccessfully || finished != null));
                     if (!samePart) turn.DraftTranslationStarted = false;
-                    bool startTranslation = skip == null && !canReuse && (!preview || !turn.DraftTranslationStarted);
-                    bool replaceTranslation = !canReuse && (!samePart || startTranslation || !preview);
+                    bool startTranslation = skip == null && local == null && !canReuse && (!preview || !turn.DraftTranslationStarted);
+                    bool replaceTranslation = !canReuse && (!samePart || startTranslation || !preview || local != null || skip != null);
                     if (replaceTranslation) turn.StopTranslation();
 
+                    var matchedTerms = turn.Caption is { } prior && prior.Text == original
+                        ? prior.MatchedTerms : CaptionTerms(original);
                     long assigned;
                     if ((samePart || canReuse) && turn.Caption is { } current)
                     {
@@ -702,13 +715,16 @@ internal sealed class VoiceService : IAsyncDisposable
                         string? retained = skip == null && MatchesTranslationSource(original, turn.TranslatedSource)
                             ? current.Translation : null;
                         if (canReuse && finished != null) retained = finished;
-                        turn.Caption = current with { Text = original, Translation = retained,
+                        turn.Caption = current with { Text = original, Translation = local ?? retained,
+                            Language = language, MatchedTerms = matchedTerms,
+                            TranslationPhase = startTranslation ? "waiting" : skip == null && local == null ? current.TranslationPhase : null,
                             Revision = current.Revision + 1, Final = !preview };
                     }
                     else
                     {
                         assigned = ++captionId;
-                        turn.Caption = new(assigned, original, null, Utterance: utterance, Final: !preview);
+                        turn.Caption = new(assigned, original, local, Utterance: utterance, Final: !preview,
+                            Language: language, MatchedTerms: matchedTerms, TranslationPhase: startTranslation ? "waiting" : null);
                     }
                     turn.Part = part;
                     turn.CaptionAt = now;
@@ -751,6 +767,12 @@ internal sealed class VoiceService : IAsyncDisposable
     private CaptionTurn? TurnFor(int id) => currentTurn?.Utterance == id ? currentTurn :
         previousTurn?.Utterance == id ? previousTurn : null;
 
+    private string[] CaptionTerms(string original) => terms.Match(original)
+        .Where(term => Terms.HasGameContext(original, term))
+        .SelectMany(term => new[] { term.Target, term.Source, term.English, term.LegacyTarget })
+        .Where(text => text.Length is >= 2 and <= 60)
+        .Distinct(StringComparer.OrdinalIgnoreCase).Take(16).ToArray();
+
     private void StartCaptionTranslation(CaptionTurn turn, CaptionTranslation request)
     {
         turn.Pending = null;
@@ -784,9 +806,9 @@ internal sealed class VoiceService : IAsyncDisposable
             string translated = mode == "fast"
                 ? await translators.Fast(original, settings, ct, true)
                 : await translators.Quality(original, [], realtimeSettings, ct, "voice",
-                    partial => UpdateCaption(generation, turn, assigned, original, partial, ct));
+                    partial => UpdateCaption(generation, turn, assigned, original, partial, "streaming", ct));
             var normalized = NormalizeCaptionTranslation(translated);
-            UpdateCaption(generation, turn, assigned, original, normalized, ct);
+            UpdateCaption(generation, turn, assigned, original, normalized, mode == "fast" ? "fast" : null, ct);
             lock (gate) if (generation == epoch)
                 ReportTest(normalized is not null ? "voice-translate-ok" : "voice-translate-empty", evidence,
                     timer.Elapsed.TotalMilliseconds, normalized?.Length, mode,
@@ -797,7 +819,7 @@ internal sealed class VoiceService : IAsyncDisposable
         {
             // A failed or incomplete stream falls back to the local transcript.
             // The match and utterance checks also guard cancellation on replacement.
-            UpdateCaption(generation, turn, assigned, original, null, ct);
+            UpdateCaption(generation, turn, assigned, original, null, null, ct);
             lock (gate) if (generation == epoch)
                 ReportTest(ct.IsCancellationRequested ? "voice-translate-canceled" : "voice-translate-error", evidence,
                     timer.Elapsed.TotalMilliseconds, provider: mode, failure: ex.GetType().Name,
@@ -824,19 +846,20 @@ internal sealed class VoiceService : IAsyncDisposable
         return string.IsNullOrEmpty(text) ? null : text.Length > 500 ? text[..500] : text;
     }
 
-    private void UpdateCaption(long generation, CaptionTurn turn, long assigned, string original, string? translation, CancellationToken ct)
+    private void UpdateCaption(long generation, CaptionTurn turn, long assigned, string original, string? translation, string? phase, CancellationToken ct)
     {
         translation = NormalizeCaptionTranslation(translation);
+        if (translation is null) phase = null;
         lock (gate)
         {
             long now = Environment.TickCount64;
             if (ct.IsCancellationRequested || generation != epoch || !TeammateSignal ||
                 !ReferenceEquals(TurnFor(turn.Utterance), turn) || now >= turn.Deadline ||
                 turn.Caption is not { } caption || caption.Id != assigned ||
-                caption.Translation == translation || !MatchesTranslationSource(caption.Text, original))
+                (caption.Translation == translation && caption.TranslationPhase == phase) || !MatchesTranslationSource(caption.Text, original))
                 return;
-            turn.Caption = caption with { Translation = translation, Revision = caption.Revision + 1 };
-            turn.CaptionAt = now;
+            turn.Caption = caption with { Translation = translation, TranslationPhase = phase, Revision = caption.Revision + 1 };
+            if (caption.Translation != translation) turn.CaptionAt = now;
         }
     }
 

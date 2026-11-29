@@ -48,6 +48,10 @@ const port = () => new Promise(resolve => {
         assert.equal(await page.locator('[data-lite-page]').count(),4);
         assert.equal(await page.locator('#mode').inputValue(),'fast');
         assert.equal(await page.locator('#incomingTargetLanguage').inputValue(),'ja');
+        assert.equal(await page.locator('#incomingSkipChinese').isChecked(),false);
+        await page.locator('#incomingSkipChinese').check();
+        await page.locator('#saveLite').click();
+        await page.waitForFunction(async()=> (await (await fetch('/api/config')).json()).settings.incomingSkipChinese === true);
         assert(await page.locator('#providerCard').isHidden());
         await page.locator('#mode').selectOption('quality');
         await page.locator('#providerCard').waitFor({state:'visible'});
@@ -66,6 +70,7 @@ const port = () => new Promise(resolve => {
         await page.waitForFunction(() => document.querySelector('#sendKeyStatus').textContent === '已保存 F9');
         await page.reload();
         await page.waitForFunction(() => document.title.startsWith('DLTSETTINGS:ready:'));
+        assert.equal(await page.locator('#incomingSkipChinese').isChecked(),true);
         await page.locator('[data-lite-page="outgoing"]').click();
         assert.equal(await page.locator('#sendKey').inputValue(),'F9');
         const recordingId = 'a'.repeat(32);
@@ -153,6 +158,28 @@ const port = () => new Promise(resolve => {
         assert.equal(llm.settings.llmCustomModel,'custom-chat-test');
         assert.equal(llm.settings.llmKey,null);
         assert.equal(llm.hasLlmKey,true);
+        const prompt = {incoming:'用中文战术口语。\n保留报点方向。', outgoing:'语气简短礼貌。\n保留技能名。'};
+        for (const direction of ['incoming','outgoing']) {
+            await page.locator('[data-lite-page="'+direction+'"]').click();
+            const field = page.locator('#'+direction+'CustomTone');
+            assert(await field.isHidden());
+            await page.locator('#'+direction+'Tone').selectOption('custom');
+            await field.fill(prompt[direction]);
+            await page.locator('#saveLite').click();
+            await page.waitForFunction(async ({direction,text})=>{
+                const settings=(await (await fetch('/api/config')).json()).settings;
+                return settings[direction+'Tone']==='custom' && settings[direction+'CustomTone']===text;
+            }, {direction,text:prompt[direction]});
+        }
+        await page.reload();
+        await page.waitForFunction(() => document.title.startsWith('DLTSETTINGS:ready:'));
+        assert.equal(await page.locator('#incomingCustomTone').inputValue(),prompt.incoming);
+        await page.locator('[data-lite-page="outgoing"]').click();
+        assert.equal(await page.locator('#outgoingCustomTone').inputValue(),prompt.outgoing);
+        await page.locator('#outgoingMode').selectOption('fast');
+        await page.locator('#saveLite').click();
+        await page.waitForFunction(async()=> (await (await fetch('/api/config')).json()).settings.outgoingMode==='fast');
+        assert.equal(await page.locator('#outgoingCustomTone').inputValue(),prompt.outgoing);
         await page.locator('[data-lite-page="author"]').click();
         assert((await page.locator('#author').innerText()).includes('ともり_一生'));
         assert((await page.locator('#author').innerText()).includes('923443423'));
@@ -164,11 +191,24 @@ const port = () => new Promise(resolve => {
         await page.route('**/api/updates/check',route=>route.fulfill({json:view}));
         await page.locator('#checkUpdates').click();
         assert.equal(await page.locator('#releaseState').innerText(),'GitHub 暂无精简版安装包。');
-        assert(await page.locator('#openUpdate').isHidden());
+        assert.equal(await page.locator('#openUpdate').innerText(),'更新（退出游戏后安装）');
         view = {...view,version:'0.1.10',publishedVersion:'0.1.10',available:true};
         await page.locator('#checkUpdates').click();
         assert.equal(await page.locator('#releaseState').innerText(),'可更新到精简版 0.1.10');
         await page.locator('#openUpdate').waitFor({state:'visible'});
+        await page.route('**/api/updates',route=>route.fulfill({json:view}));
+        await page.route('**/api/updates/queue',route=>{
+            view = {...view,queue:{state:'waiting',version:'0.1.10'}};
+            return route.fulfill({json:view});
+        });
+        await page.route('**/api/updates/cancel',route=>{
+            view = {...view,queue:{state:'cancelled'}};
+            return route.fulfill({json:view});
+        });
+        await page.locator('#openUpdate').click();
+        await page.waitForFunction(()=>document.querySelector('#releaseState').textContent.includes('退出游戏后自动安装'));
+        await page.locator('#cancelLiteUpdate').click();
+        await page.waitForFunction(()=>document.querySelector('#releaseState').textContent.includes('已取消'));
         assert.deepEqual(await page.evaluate(async key => [
             (await fetch('/api/voice')).status, (await fetch('/build-text/'+key)).status
         ],key),[404,404]);

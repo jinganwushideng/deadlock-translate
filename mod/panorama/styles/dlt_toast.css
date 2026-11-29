@@ -122,5 +122,7 @@
 .DltToastSimple .DltToastCost,
 .DltToastSimple .DltToastDiamond,
 .DltToastSimple .DltToastChip { visibility: collapse; }
+.DltToastNoBalance .DltToastDiamond,
+.DltToastNoBalance .DltToastChip { visibility: collapse; }
 
 .DltToastBalancePending { background-img-tint: #789383; color: #10251a; font-size: 12px; }

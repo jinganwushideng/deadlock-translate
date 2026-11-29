@@ -197,7 +197,8 @@ class UpdateTests(unittest.TestCase):
             dict(file=other, sha256=digest(b'other bytes'))
         ]))
         write_json(self.state/'lite/terms.json', [term('lite-only','personal lite translation')])
-        write_json(self.state/'settings.json',dict(outgoingHotkey='F8',incomingTargetLanguage='ja',mode='quality',voiceInputTeamKey='F9'))
+        write_json(self.state/'settings.json',dict(outgoingHotkey='F8',incomingTargetLanguage='ja',mode='quality',voiceInputTeamKey='F9',
+                   incomingTone='custom',incomingCustomTone='接收提示词',outgoingTone='custom',outgoingCustomTone='发送提示词'))
         write_json(self.state/'lite/settings.json',dict(outgoingHotkey='F4',mode='fast'))
         (self.state/'secrets.dpapi').unlink()
         original = (self.state/'terms.json').read_bytes()
@@ -213,10 +214,12 @@ class UpdateTests(unittest.TestCase):
         lite_settings = self.state/'lite/settings.json'
         settings = json.loads(lite_settings.read_text(encoding='utf-8-sig'))
         self.assertEqual((settings['outgoingHotkey'],settings['incomingTargetLanguage'],settings['mode']),('F8','ja','fast'))
+        self.assertEqual((settings['incomingTone'],settings['incomingCustomTone'],settings['outgoingTone'],settings['outgoingCustomTone']),
+                         ('custom','接收提示词','custom','发送提示词'))
         self.assertNotIn('voiceInputTeamKey',settings)
         self.assertEqual(json.loads((self.state/'install-manifest.json').read_text(encoding='utf-8-sig'))['edition'], 'lite')
         write_json(lite_terms, [t for t in shared if t['source']!='custom']+[term('new-lite','new term')])
-        write_json(lite_settings, {**settings,'outgoingHotkey':'F10','outgoingDisplayMode':'bilingual'})
+        write_json(lite_settings, {**settings,'outgoingHotkey':'F10','outgoingDisplayMode':'bilingual','outgoingCustomTone':'精简版发送提示词'})
         lite = lite_terms.read_bytes()
         full_worker = self.package/voice
         full_worker.parent.mkdir(parents=True)
@@ -232,6 +235,7 @@ class UpdateTests(unittest.TestCase):
         full_settings=json.loads((self.state/'settings.json').read_text(encoding='utf-8-sig'))
         self.assertEqual((full_settings['outgoingHotkey'],full_settings['outgoingDisplayMode'],full_settings['mode'],full_settings['voiceInputTeamKey']),
                          ('F10','bilingual','quality','F9'))
+        self.assertEqual(full_settings['outgoingCustomTone'],'精简版发送提示词')
 
     def test_removed_default_nickname_is_dropped_when_unedited(self):
         old_haze_alias = dict(source='黑子', target='岚梦', english='Haze', kind='name', ambiguous=True, outgoingStandalone=True)

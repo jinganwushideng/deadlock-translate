@@ -4,6 +4,13 @@ function Test-DltIndependentResources([string[]]$Resources) {
     $native=@('panorama/layout/citadel_hud_top_bar_chat.vxml_c','panorama/styles/dlt_native_bubble.vcss_c','panorama/scripts/dlt_native_bubble.vjs_c')
     $buildText=@('panorama/scripts/dlt_build_text.vjs_c','panorama/styles/dlt_build_text.vcss_c','panorama/layout/citadel_ui_build_details.vxml_c','panorama/layout/citadel_shop_mods_build.vxml_c','panorama/layout/citadel_shop_mods_build_category.vxml_c','panorama/layout/tooltips/citadel_tooltip_mod_details.vxml_c')
     $browser=@('panorama/scripts/dlt_build_transport.vjs_c','panorama/scripts/dlt_build_browser.vjs_c','panorama/layout/citadel_ui_build_selector.vxml_c')
+    $toast=@('panorama/layout/dlt_toast.vxml_c','panorama/styles/dlt_toast.vcss_c')
+    $voice='panorama/layout/dlt_voice_captions.vxml_c'
+    $toastEntries=@($Resources|Where-Object {$_ -in $toast})
+    $voiceEntries=@($Resources|Where-Object {$_ -eq $voice})
+    if(($toastEntries.Count -ne 0 -and ($toastEntries.Count -ne 2 -or $toastEntries[0] -ieq $toastEntries[1])) -or
+       $voiceEntries.Count -gt 1 -or ($voiceEntries.Count -eq 1 -and $toastEntries.Count -ne 2)){return $false}
+    $Resources=@($Resources|Where-Object {$_ -notin $toast -and $_ -ne $voice})
     if($Resources.Count -eq 21){$base+=$native+$buildText+$browser}
     elseif($Resources.Count -eq 18){$base+=$native+$buildText}
     elseif($Resources.Count -notin @(9,11,12)){return $false}
@@ -133,6 +140,25 @@ function Get-DltRuntimeIntegrity([string]$Runtime,$Record) {
     }
     return @{healthy=($issues.Count -eq 0);requiresRepair=($issues.Count -gt 0);recordVersion=if($Record.version -match '^\d+\.\d+\.\d+(?:\.\d+)?$'){$Record.version}else{$null};runtimeVersion=if($metadata.version -match '^\d+\.\d+\.\d+(?:\.\d+)?$'){$metadata.version}else{$null};pairingFormatValid=$pairValid;pairingMatchesVpk=$pairingMatch;recordVpkMatches=[bool]$recordMatch;issues=@($issues)}
 }
+function Get-DltUninstallVpkTargets($VpkState){
+    if($VpkState.state -eq 'duplicate' -and $VpkState.blocked){
+        Throw-DltFault 'vpk-uninstall-unconfirmed' 'uninstall-preflight' $VpkState.recordedTarget '找到重复文件，但无法确认它们是独立的同频翻译包。'
+    }
+    if($VpkState.state -eq 'ready'){return $VpkState.target}
+    if($VpkState.state -in @('renamed','duplicate')){return $VpkState.matches}
+}
+
+function Save-DltRemovedVpk([string]$Source,[string]$BackupDirectory,[string]$ExpectedHash){
+    Assert-DltNoLinks $Source
+    $saved=Join-Path $BackupDirectory ([IO.Path]::GetFileName($Source))
+    Assert-DltNoLinks $saved
+    [IO.Directory]::CreateDirectory($BackupDirectory)|Out-Null
+    [IO.File]::Copy($Source,$saved)
+    if((Get-DltHash $saved) -ne $ExpectedHash){throw '卸载前的游戏翻译包备份未通过校验。'}
+    Remove-DltTrackedFile $Source $ExpectedHash 'uninstall-vpk'
+    return @{source=$Source;saved=$saved}
+}
+
 function Test-DltVpkPairing([string]$Vpk,[string]$PairFile) {
     if((Get-Item -LiteralPath $Vpk).Length -gt 16777216){return $null}
     # The current uncompressed Panorama resource embeds the bridge identifier twice.

@@ -11,7 +11,7 @@ function publishSettingsState(state:'ready'|'offline'|'error'|'reconnect'){if(se
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 type ModelProfile='common'|'incoming'|'outgoing';
 let activeModelProfile:ModelProfile='common';
-const fields=['voiceInputEnabled','voiceInputTeamKey','voiceInputAllKey','voiceInputTranslateKey','voiceInputChannelKey','voiceInputDevice','voiceInputLanguage','deepSeekCostPopup','buildTextAutoEnabled','buildTextContextChars','buildTextMaxTokens','buildTextMode','buildTextTargetLanguage','buildTextCustomLanguage','buildTextCustomLanguageCode','buildTextFastProvider','buildTextModel','buildTextThinking','settingsBackgroundMode','llmKeepAliveEnabled','llmKeepAliveSeconds','llmIndependentProfiles','incomingModel','outgoingModel','incomingThinking','outgoingThinking','outgoingSeparateBilingual','outgoingSplitLong','incomingTone','incomingCustomTone','incomingShowOwnTranslations','incomingShowHeroName','incomingShowAccountName','incomingHeroNamePosition','incomingOpacity','incomingFeedWidth','incomingFeedPosition','incomingFeedOffsetX','incomingFeedOffsetY','incomingDisplayMode','incomingFeedSeconds','incomingFeedLines','incomingTargetLanguage','incomingCustomLanguage','incomingCustomLanguageCode','outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','enabled','incomingScope','mode','fastProvider','azureRegion','llmPreset','llmCustomBaseUrl','llmCustomModel','llmCustomIncomingModel','llmCustomOutgoingModel','llmCustomBuildTextModel','llmBaseUrl','model','llmMaxTokens','llmThinkingEnabled','llmThinkingApi','llmStreaming','outgoingUseContext','outgoingContextCount','outgoingContextSeconds','fontSize','bilingualNames','chineseNameStyle','scanIntervalMs','llmConcurrency','fastConcurrency','outgoingConcurrency','outgoingQueueLimit','fastTimeoutSeconds','llmTimeoutSeconds','transport','outgoingEnabled','outgoingHotkey','reserveSendSlot','outgoingMode','outgoingDisplayMode','outgoingTone','outgoingCustomTone','outgoingEnglishCase','outgoingTimeoutSeconds','outgoingFallbackFast'];
+const fields=['voiceInputEnabled','voiceInputTeamKey','voiceInputAllKey','voiceInputTranslateKey','voiceInputChannelKey','voiceInputDevice','voiceInputLanguage','deepSeekCostPopup','buildTextAutoEnabled','buildTextContextChars','buildTextMaxTokens','buildTextMode','buildTextTargetLanguage','buildTextCustomLanguage','buildTextCustomLanguageCode','buildTextFastProvider','buildTextModel','buildTextThinking','settingsBackgroundMode','llmKeepAliveEnabled','llmKeepAliveSeconds','llmIndependentProfiles','incomingModel','outgoingModel','incomingThinking','outgoingThinking','outgoingSeparateBilingual','outgoingSplitLong','incomingTone','incomingCustomTone','incomingShowOwnTranslations','incomingShowHeroName','incomingShowAccountName','incomingHeroNamePosition','incomingOpacity','incomingFeedWidth','incomingFeedPosition','incomingFeedOffsetX','incomingFeedOffsetY','incomingDisplayMode','incomingFeedSeconds','incomingFeedLines','incomingTargetLanguage','incomingSkipChinese','incomingCustomLanguage','incomingCustomLanguageCode','outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','enabled','incomingScope','mode','fastProvider','azureRegion','llmPreset','llmCustomBaseUrl','llmCustomModel','llmCustomIncomingModel','llmCustomOutgoingModel','llmCustomBuildTextModel','llmBaseUrl','model','llmMaxTokens','llmThinkingEnabled','llmThinkingApi','llmStreaming','outgoingUseContext','outgoingContextCount','outgoingContextSeconds','fontSize','bilingualNames','chineseNameStyle','scanIntervalMs','llmConcurrency','fastConcurrency','outgoingConcurrency','outgoingQueueLimit','fastTimeoutSeconds','llmTimeoutSeconds','transport','outgoingEnabled','outgoingHotkey','reserveSendSlot','outgoingMode','outgoingDisplayMode','outgoingTone','outgoingCustomTone','outgoingEnglishCase','outgoingTimeoutSeconds','outgoingFallbackFast'];
 type QuickMessage={id:string,text:string,hotkey:string,channel:string,enabled:boolean};
 let quickMessages:QuickMessage[]=[];
 type LanguageBinding={id:string,language:string,name:string,code:string,hotkey:string,enabled:boolean};
@@ -280,7 +280,7 @@ async function copyText(value:string){
     try{if(!document.execCommand('copy'))throw new Error('Clipboard unavailable');}finally{input.remove();if(previous&&previous.focus)previous.focus();clipboardInProgress=false;}
 }
 function communityNotice(message:string,error=false){$('communityStatus').textContent=message;$('communityStatus').classList.toggle('error',error);}
-type ReleaseView={currentVersion:string;available:boolean;version?:string;summary?:string;size:number;lastChecked?:string;retryAt?:string;checkError?:string;download:string;downloaded:number;downloadError?:string;automatic:boolean;mirrorVersion?:string;mirrorAvailable?:boolean;mirrors?:{quarkVersion?:string;baiduVersion?:string}};
+type ReleaseView=QueuedUpdateView & {currentVersion:string;available:boolean;version?:string;summary?:string;size:number;lastChecked?:string;retryAt?:string;checkError?:string;download:string;downloaded:number;downloadError?:string;automatic:boolean;mirrorVersion?:string;mirrorAvailable?:boolean;mirrors?:{quarkVersion?:string;baiduVersion?:string}};
 let updateBusy=false, updatePoll:ReturnType<typeof setTimeout>|null=null;
 function renderUpdate(view:ReleaseView){
     $('updateNotice').hidden=!view.available&&!view.mirrorAvailable;
@@ -296,11 +296,13 @@ function renderUpdate(view:ReleaseView){
     $('releaseMirrors').hidden=!view.mirrors;
     $('releaseMirrors').textContent=view.mirrors?`网盘文件夹标记 · 夸克 ${view.mirrors.quarkVersion||'暂无法确认'} · 百度 ${view.mirrors.baiduVersion||'暂无法确认'}`:'';
     $<HTMLInputElement>('releaseAutomatic').checked=view.automatic;
-    $('releaseDownload').hidden=view.download==='downloading';
-    $('releaseCancel').hidden=view.download!=='downloading';
-    $('releaseInstall').hidden=view.download!=='ready';
+    const queued = queuedUpdateActive(view);
+    if(view.queue)$('releaseLinkStatus').textContent=queuedUpdateText(view);
+    $('releaseDownload').hidden=view.download==='downloading'||queued;
+    $('releaseCancel').hidden=view.download!=='downloading'&&!queued;
+    $('releaseInstall').hidden=view.download!=='ready'||inGame||queued||view.queue?.state==='launched';
     if(updatePoll!==null)clearTimeout(updatePoll);
-    updatePoll=setTimeout(()=>void refreshUpdates(),view.download==='downloading'?750:30000);
+    updatePoll=setTimeout(()=>void refreshUpdates(),view.download==='downloading'||queued?750:30000);
 }
 async function refreshUpdates(){
     if(settingsClosing||updateBusy||!document.getElementById('releaseState'))return;
@@ -339,7 +341,13 @@ if(document.getElementById('maintenanceHealth')){
         catch(e){$('maintenanceState').textContent=(e as Error).message;}
     });
     bind('releaseCheck',()=>updateAction('check'));
+    if(inGame){
+        $('releaseDownload').textContent='更新（退出游戏后安装）';
+        $('releaseCancel').textContent='取消更新';
+        $('releaseDownloadHelp').textContent='从 GitHub 下载正式版并校验。可继续游戏，正常退出后自动覆盖安装。也可使用下方的下载渠道。';
+    }
     bind('releaseDownload',async()=>{
+        if(inGame){await updateAction('queue');return;}
         if(updateBusy)return;updateBusy=true;
         $('releaseLinkStatus').textContent='正在检测 GitHub 下载速度，最多约 6 秒…';
         try{const route=await api('updates/open/auto','POST',{});$('releaseLinkStatus').textContent=route.message||'已在系统浏览器打开下载页。';}

@@ -70,6 +70,7 @@ public record Settings {
     public bool TranslateOwn { get; init; } = false;
     public string IncomingScope { get; init; } = "all_players";
     public string IncomingTargetLanguage { get; init; } = "zh-Hans";
+    public bool IncomingSkipChinese { get; init; }
     public string IncomingCustomLanguage { get; init; } = "";
     public string IncomingCustomLanguageCode { get; init; } = "";
     public string Transport { get; init; } = "fragment";

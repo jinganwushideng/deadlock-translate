@@ -141,7 +141,7 @@ public sealed partial class Wizard
         } finally { File.Delete(temp); }
     }
 
-    private void ShowUpdates()
+    private void ShowUpdates(IWin32Window? owner = null, bool checkOnOpen = false)
     {
         using var dialog=new Form{Text="同频 · 检查更新",StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(540,320),BackColor=bg,ForeColor=ink,Font=Font};
         using var lifetime=new CancellationTokenSource();
@@ -190,7 +190,15 @@ public sealed partial class Wizard
             catch(Exception ex){error=ex.Message;}
             if(!dialog.IsDisposed)Render();
         }
-        check.Click+=async(_,_)=>{checking=true;Render();await Act(async()=>{await releaseUpdates.Check(false,lifetime.Token);});checking=false;if(!dialog.IsDisposed)Render();};
+        async Task CheckNow(){
+            if(checking||routing)return;
+            checking=true;
+            Render();
+            await Act(async()=>{await releaseUpdates.Check(false,lifetime.Token);});
+            checking=false;
+            if(!dialog.IsDisposed)Render();
+        }
+        check.Click+=async(_,_)=>await CheckNow();
         download.Click+=async(_,_)=>{
             if(routing||checking)return;
             routing=true;routeStatus=BuildInfo.IsLite?"正在检查精简版安装包…":"正在检测 GitHub 下载速度，最多约 6 秒…";Render();
@@ -208,6 +216,7 @@ public sealed partial class Wizard
             BeginInvoke(Close);
         });
         using var ticker=new System.Windows.Forms.Timer{Interval=500};ticker.Tick+=(_,_)=>{try{Render();}catch(Exception ex){label.Text=ex.Message;}};
-        dialog.Shown+=(_,_)=>ticker.Start();dialog.FormClosed+=(_,_)=>{ticker.Stop();lifetime.Cancel();};Render();dialog.ShowDialog(this);
+        dialog.Shown+=async(_,_)=>{ticker.Start();if(checkOnOpen)await CheckNow();};
+        dialog.FormClosed+=(_,_)=>{ticker.Stop();lifetime.Cancel();};Render();dialog.ShowDialog(owner??this);
     }
 }

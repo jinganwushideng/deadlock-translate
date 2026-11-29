@@ -3,7 +3,7 @@
 // Separately maintained DeadlockTranslate implementation.
 // Independent Panorama adapter. No OCR, process memory access or console-based chat sending.
 // Pairing value is generated locally by the build; it is not a provider API key.
-var BUILD_ID = '0.7.6.1-9070e88925a5';
+var BUILD_ID = '0.7.6.1-d86acbaa58ab';
 var LITE = false;
 var CLIENT_VERSION = BUILD_ID.split('-')[0];
 var DLTOpenSettings = function () {};
@@ -37,7 +37,7 @@ var DLTChatInputChanged = function () {};
         chatTarget: { readable: false, panel: null, source: '', evidencePanel: null, conflict: false, epoch: 0, lastNative: '', lastLabel: '', changes: 0 },
         channelLog: [], echoes: [], outgoingStatus: [], statusSerial: 0, statusSupported: false, turn: 0, channelFault: '', backendDisplayMode: true, partyAvailable: false, multiLanguageAvailable: false,
         pendingHotkey: null, drafts: [], liveDraft: null, sendLanguageRevision: null, closeWatch: null, nativeSettleUntil: 0, nativeClosedAt: 0, outgoingOrdinal: 0, forcePoll: false, logs: [], logSeq: 0, diagSupported: false,
-        heroRoster: [], heroTeams: [], nextHeroRoster: 0, heroRosterCount: -1,
+        heroRoster: [], heroTeams: [], nextHeroRoster: 0, heroRosterCount: -1, voiceCards: [],
         metrics: { scans: 0, rows: 0, submitted: 0, rendered: 0, bridges: 0, errors: 0, maxScanMs: 0,
             regularRows: 0, hudRows: 0, hudContainers: 0, hudRebinds: 0, hudRendered: 0, hudRecovered: 0, hudHostRepairs: 0, hudHiddenRepairs: 0, hudBindings: 0, hudExpiredResults: 0, hudDeferredScans: 0, hudWaits: 0, hudRetryRecovered: 0, hudNativeExpired: 0, hudPanelGone: 0, hudRetryDropped: 0, feedRendered: 0, feedExpired: 0, feedDropped: 0, gameLogDrops: 0, lobbyRows: 0, skippedSelf: 0, skippedUnknown: 0, sendAttempts: 0, sendErrors: 0,
             channelWaits: 0, channelRetargets: 0, channelFaults: 0, hotkeyDrops: 0, classChannelReads: 0, localEchoReused: 0 } };
@@ -159,7 +159,7 @@ var DLTChatInputChanged = function () {};
         try { if (valid(ROOT) && ROOT.__dltAdapterControl === control) ROOT.__dltAdapterControl = null; } catch (_) {}
         // The engine owns native chat/HTML destruction. Never navigate or delete it during teardown.
         if (valid(state.localToastLayer)) { state.localToastLayer.visible = false; state.localToastLayer.DeleteAsync(0); }
-        if (valid(state.voiceLabel)) { state.voiceLabel.visible = false; state.voiceLabel.DeleteAsync(0); }
+        if (valid(state.voiceCaptionLayer)) { state.voiceCaptionLayer.visible = false; state.voiceCaptionLayer.DeleteAsync(0); }
         if (valid(state.voiceDebugLabel)) state.voiceDebugLabel.DeleteAsync(0);
         if (valid(state.dictationLabel)) state.dictationLabel.DeleteAsync(0);
         state.localToast = state.localToastLayer = null;
@@ -363,10 +363,13 @@ var DLTChatInputChanged = function () {};
         }
         return false;
     }
+    function voiceOwnsToastArea(now) {
+        return (state.voiceBusyUntil || 0) > now || state.voiceCards.some(valid);
+    }
     function maintainLocalToast() {
         var panel = state.localToast, layer = state.localToastLayer;
         if (!valid(panel) || !valid(layer) || panel.visible === false) return;
-        var now = Date.now(), blocked = buildNoticeVisible();
+        var now = Date.now(), blocked = voiceOwnsToastArea(now) || buildNoticeVisible();
         var elapsed = Math.max(0, now - (state.toastCheckedAt || now));
         state.toastCheckedAt = now;
         if (blocked && panel.visible) {
@@ -377,6 +380,7 @@ var DLTChatInputChanged = function () {};
         if (now >= state.toastUntil) panel.visible = false;
     }
     function showLocalToast(message, details) {
+        if (!details && voiceOwnsToastArea(Date.now())) return false;
         var panel = state.localToast;
         if (!valid(panel)) {
             if (Date.now() < (state.nextToastLoad || 0)) return false;
@@ -407,6 +411,7 @@ var DLTChatInputChanged = function () {};
             }
         }
         panel.SetHasClass('DltToastSimple', !details);
+        panel.SetHasClass('DltToastNoBalance', !!(details && details.hideBalance));
         panel.heading.text = message;
         panel.subtitle.text = details ? details.subtitle : '同频翻译';
         if (details) {
@@ -454,15 +459,17 @@ var DLTChatInputChanged = function () {};
         var seen = balance && data.checkedAt ? new Date(data.checkedAt) : null;
         var time = seen && !isNaN(seen.getTime()) ? ('0' + seen.getHours()).slice(-2) + ':' + ('0' + seen.getMinutes()).slice(-2) : '';
         var heading = group.builds === group.tasks ? group.tasks === 1 ? '出装翻译完成' : '已翻译 ' + group.tasks + ' 套出装' :
-            group.voice === group.tasks ? '语音翻译 ' + group.voice + ' 条' :
+            group.voice === group.tasks ? '语音翻译共 ' + group.voice + ' 次' :
             group.voice ? '已完成 ' + group.tasks + ' 个翻译' :
             group.builds ? '已完成 ' + group.tasks + ' 个翻译' :
             group.incoming && group.outgoing ? '发送 ' + group.outgoing + ' · 接收 ' + group.incoming :
             group.outgoing ? '发送翻译 ' + group.outgoing + ' 条' : '接收翻译 ' + group.incoming + ' 条';
         if (!showLocalToast(heading, {
-            subtitle: 'DeepSeek' + (time ? ' · 余额 ' + time : ''),
-            costCaption: '本次花费' + (group.missing && group.priced ? '（部分）' : ''),
-            cost: cost, balance: balance ? '余额 ' + balance : '余额待查询', balancePending: !balance
+            subtitle: 'DeepSeek' + (group.voice && group.voice !== group.tasks ? ' · 语音 ' + group.voice + ' 次'
+                : !group.voice && time ? ' · 余额 ' + time : ''),
+            costCaption: (group.voice ? '累计花费' : '本次花费') + (group.missing && group.priced ? '（部分）' : ''),
+            cost: cost, balance: group.voice ? '' : balance ? '余额 ' + balance : '余额待查询',
+            balancePending: !balance, hideBalance: group.voice > 0
         })) return;
         state.deepSeekSeen = sequence;
         group.until = now + 4000; state.expenseToast = group;
@@ -828,9 +835,8 @@ var DLTChatInputChanged = function () {};
     }
     function shouldTranslate(value) {
         if (!value || value.length > 1024) return false;
-        if ((state.config.incomingTargetLanguage || 'zh-Hans') !== 'zh-Hans' && /[\u3400-\u9fff\uf900-\ufaff]/.test(value)) return true;
-        // Chinese + numbers/punctuation has no translation work. Kana and other scripts still translate.
-        return /[A-Za-z\u0370-\u052f\u0530-\u058f\u0590-\u06ff\u0900-\u0dff\u10a0-\u10ff\u3040-\u30ff\uac00-\ud7af\u0600-\u06ff\u00c0-\u024f\u0e00-\u0e7f]/.test(value);
+        // The backend applies the user's language and skip preference.
+        return /[A-Za-z\u0370-\u052f\u0530-\u058f\u0590-\u06ff\u0900-\u0dff\u10a0-\u10ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\uff21-\uff5a\uac00-\ud7af\u00c0-\u024f\u0e00-\u0e7f]/.test(value);
     }
     function roleAllowed(role) {
         // all_players is the shipped default: teammates, enemies, the local player and messages
@@ -1359,55 +1365,176 @@ var DLTChatInputChanged = function () {};
         });
     }
     function updateVoiceCaption(current, previous) {
-        state.voiceCaptionDeadline = Date.now() + 1500;
-        if ((current || previous) && !valid(state.voiceCaptionPanel)) {
-            state.voiceCaptionPanel = $.CreatePanel('Panel', ROOT, 'DltVoiceCaptions');
-            state.voiceCaptionPanel.hittest = false;
-            state.voiceCaptionPanel.hittestchildren = false;
-            feedStyle(state.voiceCaptionPanel, {
-                horizontalAlign: 'center', verticalAlign: 'bottom', marginBottom: '195px',
-                width: 'fit-children', flowChildren: 'down', zIndex: '180'
-            });
-            state.voicePreviousLabel = makeVoiceLabel('DltVoicePreviousCaption', 17);
-            state.voiceLabel = makeVoiceLabel('DltVoiceCaption', 19);
+        var now = Date.now();
+        state.voiceCaptionDeadline = now + 1500;
+        expireVoiceCards(now);
+        if ((!current && !previous) || !mountVoiceCaptions(now)) return;
+        upsertVoiceCard(current, false, now);
+        upsertVoiceCard(previous, true, now);
+        updateVoiceCardEmphasis();
+    }
+
+    function mountVoiceCaptions(now) {
+        if (valid(state.voiceCaptionPanel)) return true;
+        if (now < (state.nextVoiceCaptionLoad || 0)) return false;
+        state.nextVoiceCaptionLoad = now + 2000;
+        var layer = null;
+        try {
+            if (valid(state.voiceCaptionLayer)) state.voiceCaptionLayer.DeleteAsync(0);
+            layer = voiceElement('Panel', ROOT, 'DltVoiceCaptionLayer', 'DltVoiceCaptionLayer');
+            feedStyle(layer, { ignoreParentFlow: 'true', width: '100%', height: '100%', zIndex: '180' });
+            if (layer.BLoadLayout('file://{resources}/layout/dlt_voice_captions.xml', false, false) === false)
+                throw new Error('Voice caption layout not loaded');
+            state.voiceCaptionPanel = layer.FindChildTraverse('DltVoiceCaptions');
+            if (!valid(state.voiceCaptionPanel)) throw new Error('Voice caption container missing');
+            state.voiceCaptionLayer = layer;
+            return true;
+        } catch (_) {
+            if (valid(layer)) { layer.visible = false; layer.DeleteAsync(0); }
+            state.voiceCaptionPanel = null;
+            audit('voice-caption-layout-failed');
+            return false;
         }
-        renderVoiceCaption(state.voicePreviousLabel, previous);
-        renderVoiceCaption(state.voiceLabel, current);
     }
 
-    function makeVoiceLabel(id, size) {
-        var label = $.CreatePanel('Label', state.voiceCaptionPanel, id);
-        label.AddClass('DltVoiceCaption');
-        label.hittest = false;
-        label.html = false;
-        feedStyle(label, {
-            horizontalAlign: 'center', maxWidth: '680px', width: 'fit-children', padding: '7px 16px',
-            fontSize: size + 'px', color: '#f8efe0', backgroundColor: '#182820ee',
-            border: '1px solid #527361', borderRadius: '4px', textAlign: 'center'
-        });
-        return label;
+    function removeVoiceCard(index) {
+        var row = state.voiceCards.splice(index, 1)[0];
+        if (valid(row)) { row.visible = false; row.DeleteAsync(0); }
     }
 
-    function renderVoiceCaption(label, value) {
-        if (!valid(label)) return;
-        if (!value || !value.text || value.remainingMs === 0) {
-            label.visible = false;
+    function clearVoiceCaptions() {
+        while (state.voiceCards.length) removeVoiceCard(state.voiceCards.length - 1);
+        state.voiceCaptionDeadline = 0;
+        state.voiceBusyUntil = 0;
+    }
+
+    function updateVoiceCardEmphasis() {
+        for (var i = 0; i < state.voiceCards.length; i++) {
+            var row = state.voiceCards[i], older = i < state.voiceCards.length - 1;
+            if (older && !has(row, 'DltVoiceCaptionOlder')) row.AddClass('DltVoiceCaptionOlder');
+            if (!older && has(row, 'DltVoiceCaptionOlder')) row.RemoveClass('DltVoiceCaptionOlder');
+        }
+    }
+
+    function expireVoiceCards(now) {
+        if (state.voiceCaptionDeadline && now >= state.voiceCaptionDeadline) {
+            clearVoiceCaptions();
             return;
         }
-        var heading = typeof value.ageSeconds === 'number' ? value.ageSeconds + ' 秒前  ' : '队友语音  ';
-        var translation = value.translation && value.translation !== value.text ? '\n' + value.translation : '';
-        var contents = heading + value.text + translation;
-        if (label.__dltCaptionText !== contents || !label.visible) {
-            label.__dltCaptionText = contents;
-            updateLabel(label, contents);
-            label.visible = true;
+        var count = state.voiceCards.length;
+        for (var i = count - 1; i >= 0; i--) {
+            var row = state.voiceCards[i];
+            if (!valid(row) || now >= row.expiresAt) removeVoiceCard(i);
         }
-        label.__dltCaptionExpires = typeof value.remainingMs === 'number' ? Date.now() + value.remainingMs : null;
-        if (!state.measureVoiceHud || !label.visible || !(value.utterance > 0)) return;
+        if (count !== state.voiceCards.length) updateVoiceCardEmphasis();
+    }
+
+    function upsertVoiceCard(value, previous, now) {
+        if (!value || !(value.id > 0) || !value.text || value.remainingMs <= 0) return;
+        var cards = state.voiceCards, utterance = value.utterance || 0;
+        var row = cards.filter(function (card) { return card.captionId === value.id; })[0];
+        if (row && value.revision < row.revision) return;
+        if (!row) {
+            var index = 0;
+            while (index < cards.length && (cards[index].utterance < utterance ||
+                cards[index].utterance === utterance && cards[index].captionId < value.id)) index++;
+            if (cards.length === 2) {
+                if (index === 0) return;
+                removeVoiceCard(0);
+                index--;
+            }
+            row = makeVoiceRow('DltVoiceCaption' + value.id);
+            row.captionId = value.id;
+            row.utterance = utterance;
+            if (cards[index]) state.voiceCaptionPanel.MoveChildBefore(row, cards[index]);
+            cards.splice(index, 0, row);
+        }
+        if (typeof value.remainingMs === 'number') row.expiresAt = now + value.remainingMs;
+        else if (!row.visible || row.revision !== value.revision) row.expiresAt = now + 7500;
+        renderVoiceCaption(row, value, previous);
+    }
+
+    function voiceElement(type, parent, id, className) {
+        var panel = $.CreatePanel(type, parent, id);
+        panel.AddClass(className);
+        panel.hittest = false;
+        panel.hittestchildren = false;
+        return panel;
+    }
+
+    function makeVoiceRow(id) {
+        var row = voiceElement('Panel', state.voiceCaptionPanel, id + 'Row', 'DltVoiceCaptionRow');
+        voiceElement('Panel', row, '', 'DltVoiceCaptionAccent');
+        var meta = voiceElement('Panel', row, '', 'DltVoiceCaptionMeta');
+        var badge = voiceElement('Panel', meta, '', 'DltVoiceCaptionBadge');
+        voiceElement('Panel', badge, '', 'DltVoiceCaptionMic');
+        row.language = voiceElement('Label', badge, id + 'Language', 'DltVoiceCaptionLanguage');
+        row.chip = voiceElement('Label', meta, id + 'Chip', 'DltVoiceCaptionChip');
+        var body = voiceElement('Panel', row, '', 'DltVoiceCaptionBody');
+        row.main = voiceElement('Label', body, id, 'DltVoiceCaptionText');
+        row.original = voiceElement('Label', body, id + 'Original', 'DltVoiceCaptionOriginal');
+        row.original.html = false;
+        row.visible = false;
+        return row;
+    }
+
+    function voiceMarkup(text, terms, cursor) {
+        function escape(value) {
+            return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+        var tokens = Array.isArray(terms) ? terms.slice(0, 16).filter(function (term) {
+            return typeof term === 'string' && term.length >= 2 && term.length <= 60;
+        }).sort(function (a, b) { return b.length - a.length; }) : [];
+        var result = '', index = 0;
+        if (tokens.length) {
+            var pattern = new RegExp(tokens.map(function (term) {
+                return term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            }).join('|'), 'gi');
+            var match;
+            while ((match = pattern.exec(text))) {
+                var start = match.index, end = start + match[0].length;
+                var word = /[A-Za-z0-9_\u0400-\u052F]/;
+                if ((word.test(text[start]) && word.test(text.charAt(start - 1))) ||
+                    (word.test(text[end - 1]) && word.test(text.charAt(end)))) {
+                    pattern.lastIndex = start + 1;
+                    continue;
+                }
+                result += escape(text.slice(index, start)) + '<font color="#E2B566">' + escape(match[0]) + '</font>';
+                index = end;
+            }
+        }
+        result += escape(text.slice(index));
+        if (cursor) result += '<font color="#4E9A6F">▌</font>';
+        return result;
+    }
+
+    function renderVoiceCaption(row, value, previous) {
+        var translated = value.translation && value.translation !== value.text;
+        var phase = value.translationPhase === 'streaming' ? 'live'
+            : value.translationPhase === 'fast' ? 'fast'
+            : value.final && value.translationPhase === 'waiting' ? 'waiting'
+            : value.final ? 'done' : 'live';
+        if (row.phase !== phase) {
+            if (row.phase) row.RemoveClass('DltVoiceCaption-' + row.phase);
+            row.AddClass('DltVoiceCaption-' + phase);
+            row.phase = phase;
+        }
+        if (row.revision !== value.revision || !row.visible) {
+            row.revision = value.revision;
+            row.language.text = /^[a-z]{2}(?:-[a-z]{2,4})?$/i.test(value.language || '')
+                ? value.language.split('-')[0].toUpperCase() : '语音';
+            row.chip.visible = phase === 'fast' || phase === 'waiting';
+            row.chip.text = phase === 'fast' ? '快译' : '待译';
+            row.main.html = true;
+            row.main.text = voiceMarkup(translated ? value.translation : value.text, value.matchedTerms, phase === 'live');
+            row.original.visible = !!translated;
+            if (translated) row.original.text = value.text;
+            row.visible = true;
+        }
+        if (!state.measureVoiceHud || !(value.utterance > 0)) return;
         var shown = state.voiceShown || (state.voiceShown = []);
         var receipt = shown.filter(function (item) { return item.utterance === value.utterance; })[0];
-        var previous = typeof value.ageSeconds === 'number';
-        var translated = value.translation && value.translation !== value.text;
         var stages = 1 | (translated ? (previous ? 2 : 18) : 0) | (value.final ? 4 : 0) | (previous ? 8 : 0);
         if (!receipt) {
             receipt = { utterance: value.utterance, stages: 0 };
@@ -2196,6 +2323,7 @@ var DLTChatInputChanged = function () {};
         if (payload.serverId && !state.serverId) state.hotkeySeen = payload.hotkey || 0;
         if (payload.serverId && state.serverId && payload.serverId !== state.serverId) {
             state.voiceShown = [];
+            clearVoiceCaptions();
             state.outgoingQueue = []; state.outgoingSent = []; state.outgoingPartAcks = []; state.outgoingKnown = {}; state.nextSendAt = 0;
             state.pendingHotkey = null; state.closeWatch = null; state.outgoingRefused = [];
             state.deepSeekSeen = 0; state.expenseToast = null; state.sendLanguageRevision = null;
@@ -2231,9 +2359,11 @@ var DLTChatInputChanged = function () {};
             state.voiceEnabled = !!(voice && voice.enabled);
             if (state.voiceEnabled) state.nextHeartbeat = 0;
         }
+        state.voiceBusyUntil = state.voiceEnabled && voice.active ? Date.now() + 1500 : 0;
         state.measureVoiceHud = !!(voice && voice.measureHud);
         if (!state.measureVoiceHud) state.voiceShown = [];
-        updateVoiceCaption(state.voiceEnabled ? voice.caption : null, state.voiceEnabled ? voice.previous : null);
+        if (state.voiceEnabled && voice.captionsAvailable !== false) updateVoiceCaption(voice.caption, voice.previous);
+        else clearVoiceCaptions();
         updateVoiceDebug(voice && voice.debug);
         showDictation(payload.dictation, payload.outgoing);
         }
@@ -2252,6 +2382,7 @@ var DLTChatInputChanged = function () {};
         if (!state.config.outgoingDisplayMode) state.config.outgoingDisplayMode = 'translation';
         if (state.autoFallback) state.config.transport = 'navigation';
         showExpense(payload.deepSeekNotice);
+        maintainLocalToast();
         if (payload.sendLanguage) {
             var revision = payload.sendLanguage.revision;
             if (state.sendLanguageRevision !== null && state.sendLanguageRevision !== revision)
@@ -2483,7 +2614,7 @@ var DLTChatInputChanged = function () {};
             }
             state.session = String(Date.now()) + '-' + String(Math.random()).slice(2);
             state.logs = []; state.logSeq = 0; audit('session-reset');
-            state.voiceShown = []; updateVoiceCaption(null); closeDisplayPreview(); clearFeed(false); clearNativeHudBindings(); state.hudRetries = []; state.records = []; state.recordsById = Object.create(null); state.outbox = []; state.render = []; state.pending = null; state.recentOwn = [];
+            state.voiceShown = []; clearVoiceCaptions(); closeDisplayPreview(); clearFeed(false); clearNativeHudBindings(); state.hudRetries = []; state.records = []; state.recordsById = Object.create(null); state.outbox = []; state.render = []; state.pending = null; state.recentOwn = [];
             updateVoiceDebug(null);
             showDictation(null); state.nextHeartbeat = 0;
             state.outgoingQueue = []; state.outgoingSent = []; state.outgoingPartAcks = []; state.outgoingKnown = {}; state.nextSendAt = 0;
@@ -2519,12 +2650,8 @@ var DLTChatInputChanged = function () {};
                 }); state.nextScan = started + state.config.scanIntervalMs;
             }
             // A chord whose chat box was not open yet is retried here until its window expires.
+            expireVoiceCards(started);
             maintainLocalToast();
-            if (state.voiceCaptionDeadline && started > state.voiceCaptionDeadline) updateVoiceCaption(null);
-            [state.voicePreviousLabel, state.voiceLabel].forEach(function (label) {
-                if (valid(label) && label.visible && label.__dltCaptionExpires && started >= label.__dltCaptionExpires)
-                    label.visible = false;
-            });
             if (state.voiceDebugDeadline && started > state.voiceDebugDeadline) updateVoiceDebug(null);
             if (valid(state.dictationLabel) && started - state.dictationReplyAt > 1000) state.dictationLabel.visible = false;
             if (inputOpen()) rememberDraft();

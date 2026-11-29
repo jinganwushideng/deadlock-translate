@@ -12,6 +12,13 @@ async Task WaitDownload(ReleaseUpdates service){
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
     while(service.Status().Download=="downloading")await Task.Delay(20,timeout.Token);
 }
+async Task WaitForQueuedInstaller(ReleaseUpdates service)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+    while (service.Status().Queue?.State is "checking" or "downloading")
+        await Task.Delay(20, timeout.Token);
+    Check(service.Status().Queue?.State == "waiting", "verified queued update waits for game exit");
+}
 try {
     Check(ReleaseUpdates.ParseVersion("v0.7.3") == ReleaseUpdates.ParseVersion("0.7.3.0"), "normalizes three/four part versions");
     Check(ReleaseUpdates.ParseVersion("v0.7.3-beta.1") == null, "rejects prerelease tags");
@@ -29,6 +36,35 @@ try {
         fixture.Corrupt=false;fixture.Block=true;
         service.StartDownload();service.CancelDownload();await WaitDownload(service);
         Check(service.Status().Download=="cancelled","cancellation does not leave a downloadable partial file");
+    }
+    var installedRoot = Path.Combine(root, "installed");
+    Directory.CreateDirectory(installedRoot);
+    var record = Path.Combine(installedRoot, "install-manifest.json");
+    File.WriteAllText(record, """{"version":"0.7.2"}""");
+    foreach (bool alterInstaller in new[] { false, true })
+    {
+        int playing = 1;
+        var starts = new List<string[]>();
+        var gameRunning = () => Volatile.Read(ref playing) == 1;
+        using var launcher = new ReleaseUpdates(Path.Combine(root, "queue-" + alterInstaller), "0.7.2", new Fixture(), () => clock);
+        Check(launcher.QueueUpdate(installedRoot, default, gameRunning, start => starts.Add(start.ArgumentList.ToArray())), "one in-game request queues an update");
+        Check(!launcher.QueueUpdate(installedRoot, default, gameRunning), "a second click cannot enqueue another installer");
+        await WaitForQueuedInstaller(launcher);
+        Check(starts.Count == 0, "no installer starts during a game");
+        if (alterInstaller)
+        {
+            var package = Directory.EnumerateFiles(root, "DeadlockTranslate-Setup-*.exe", SearchOption.AllDirectories)
+                .Single(path => path.Contains("queue-True"));
+            File.WriteAllText(package, "changed");
+        }
+        Volatile.Write(ref playing, 0);
+        await launcher.WaitForQueuedHandoff().WaitAsync(TimeSpan.FromSeconds(10));
+        if (alterInstaller)
+            Check(starts.Count == 0 && launcher.Status().Queue?.State == "failed", "a changed cached installer cannot launch after game exit");
+        else
+            Check(launcher.QueuedInstallerLaunched && starts.Count == 1 && starts[0][0] == "--queued-update" &&
+                starts[0][2].Equals(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(record))), StringComparison.OrdinalIgnoreCase),
+                "normal game exit hands off the exact installation snapshot");
     }
     fixture=new Fixture();
     using var next = new ReleaseUpdates(root,"0.7.2",fixture,()=>clock);

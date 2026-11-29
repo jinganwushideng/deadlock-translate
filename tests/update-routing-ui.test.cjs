@@ -43,6 +43,25 @@ const server=loaded.exports.server;
   await download.click();
   await page.waitForFunction(()=>document.querySelector('#releaseLinkStatus').textContent==='Browser fixture failure');
   assert(await download.isEnabled());
+  await page.route('**/api/updates/queue',async route=>{
+   calls.push('/api/updates/queue');
+   status.queue={state:'waiting',version:'0.7.6'};
+   await route.fulfill({json:status});
+  });
+  await page.route('**/api/updates/cancel',async route=>{
+   calls.push('/api/updates/cancel');
+   status.queue={state:'cancelled'};
+   await route.fulfill({json:status});
+  });
+  await page.goto('http://127.0.0.1:'+server.address().port+'/?inGame=1');
+  await page.waitForFunction(()=>document.querySelector('#connection').textContent==='后台已连接');
+  await page.locator('nav [data-page="diagnostics"]').click();
+  await download.click();
+  await page.waitForFunction(()=>document.querySelector('#releaseLinkStatus').textContent.includes('退出游戏后自动安装'));
+  assert.equal(calls.at(-1),'/api/updates/queue');
+  await page.locator('#releaseCancel').click();
+  await page.waitForFunction(()=>document.querySelector('#releaseLinkStatus').textContent.includes('已取消'));
+  assert.equal(calls.at(-1),'/api/updates/cancel');
   assert.deepEqual(errors,[]);
   console.log('PASS primary download tests the route, shows progress and destination, remains usable without metadata, retains manual channels, and recovers from opening errors.');
  }finally{if(browser)await browser.close();server.close();}

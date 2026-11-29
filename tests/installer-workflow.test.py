@@ -188,9 +188,92 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   self.installed();prefix='"'+str(self.runtime/'DeadlockTranslate.exe')+'" --steam-game %command%'
   one=self.account(1,prefix+' -novid');two=self.account(2,prefix+' -console');other=self.account(3,'"D:\\Other\\other.exe" %command%');other_before=other.read_bytes();self.account(4,'-novid',appid='777')
   r=self.call('apply',mode='uninstall',configureSteam=True);self.assertTrue(r['ok'],r);self.assertFalse(self.target.exists());self.assertNotIn('--steam-game',one.read_text());self.assertNotIn('--steam-game',two.read_text());self.assertIn('-novid',one.read_text());self.assertEqual(other.read_bytes(),other_before);self.assertTrue((self.runtime/'DeadlockTranslate.exe').exists())
+ def test_uninstall_removes_owned_copies_and_preserves_repurposed_slot(self):
+  self.installed()
+  addons=self.target.parent
+  copies=[addons/'pak95_dir.vpk',addons/'pak96_dir.vpk']
+  for path in copies:path.write_bytes(self.vpk)
+  self.target.write_bytes(b'foreign-mod')
+  personal=self.state/'terms.json';personal.write_bytes(b'personal glossary')
+  r=self.call('apply',mode='uninstall',configureSteam=True,removeRuntime=False,transactionId=uuid.uuid4().hex)
+  self.assertTrue(r['ok'] and r['data']['coreDone'],r)
+  self.assertEqual(self.target.read_bytes(),b'foreign-mod')
+  self.assertEqual(personal.read_bytes(),b'personal glossary')
+  self.assertFalse((self.state/'install-manifest.json').exists())
+  for path in copies:
+   self.assertFalse(path.exists())
+   self.assertEqual(next(self.state.glob('backups/uninstall-*/removed-game/'+path.name)).read_bytes(),self.vpk)
+  self.assertFalse(list(addons.glob('*.dlt-uninstall*')))
+ def test_clean_uninstall_allows_reinstall_in_same_runtime_directory(self):
+  self.simulate_certificate_gate()
+  account=self.account(1,'-novid')
+  installed=self.call('apply',configureSteam=True,transactionId=uuid.uuid4().hex)
+  self.assertTrue(installed['ok'] and installed['data']['complete'],installed)
+  private=self.state/'settings.json'
+  private.write_bytes(b'{"model":"fixture"}')
+  removed=self.call('apply',mode='uninstall',removeRuntime=True,configureSteam=True,transactionId=uuid.uuid4().hex)
+  self.assertTrue(removed['ok'] and removed['data']['complete'],removed)
+  self.assertFalse(self.target.exists())
+  self.assertEqual(list(self.runtime.iterdir()),[])
+  self.assertNotIn('--steam-game',account.read_text())
+  planned=self.call('plan',configureSteam=True)
+  self.assertTrue(planned['ok'],planned)
+  plan=planned['data']
+  self.assertEqual(plan['runtime'],str(self.runtime))
+  self.assertEqual(plan['reinstall']['kind'],'fresh')
+  again=self.call('apply',configureSteam=True,transactionId=uuid.uuid4().hex,
+                  reviewFingerprint=plan['reviewFingerprint'],reviewedRecordHash=plan['recordHash'])
+  self.assertTrue(again['ok'] and again['data']['complete'],again)
+  self.assertEqual(self.target.read_bytes(),self.vpk)
+  self.assertIn('--steam-game',account.read_text())
+  self.assertIn('-novid',account.read_text())
+  self.assertEqual(private.read_bytes(),b'{"model":"fixture"}')
+ def test_uninstall_then_reinstall_uses_clean_location_when_personal_files_remain(self):
+  self.simulate_certificate_gate()
+  installed=self.call('apply',transactionId=uuid.uuid4().hex)
+  self.assertTrue(installed['ok'],installed)
+  personal=self.runtime/'wwwroot/personal.txt'
+  personal.write_bytes(b'KEEP')
+  removed=self.call('apply',mode='uninstall',removeRuntime=True,transactionId=uuid.uuid4().hex)
+  self.assertTrue(removed['ok'],removed)
+  self.assertEqual(list(self.runtime.rglob('*')), [personal.parent,personal])
+  planned=self.call('plan')
+  self.assertTrue(planned['ok'],planned)
+  plan=planned['data']
+  self.assertEqual(plan['reinstall']['kind'],'fresh-directory')
+  self.assertNotEqual(plan['runtime'],str(self.runtime))
+  again=self.call('apply',runtime=plan['runtime'],transactionId=uuid.uuid4().hex,reviewFingerprint=plan['reviewFingerprint'])
+  self.assertTrue(again['ok'] and again['data']['coreDone'],again)
+  self.assertEqual(personal.read_bytes(),b'KEEP')
+  self.assertEqual(self.target.read_bytes(),self.vpk)
  def test_uninstall_failure_restores_removed_steam_prefix(self):
   self.installed();self.target.write_bytes(self.vpk+b'changed');file=self.account(1,'"'+str(self.runtime/'DeadlockTranslate.exe')+'" --steam-game %command% -novid');before=file.read_bytes()
   r=self.call('apply',mode='uninstall',configureSteam=True);self.assertFalse(r['ok']);self.assertEqual(file.read_bytes(),before);self.assertTrue(self.target.exists());self.assertTrue((self.state/'install-manifest.json').exists())
+ def test_queued_update_replaces_matching_install_without_reviewing_steam_again(self):
+  self.simulate_certificate_gate()
+  next_manifest=self.payload/'package-manifest.json'
+  package=json.loads(next_manifest.read_text(encoding='utf-8'))
+  next_manifest.write_text(json.dumps({**package,'version':'0.7.6.1'}),encoding='utf-8')
+  first=self.call('apply',transactionId=uuid.uuid4().hex)
+  self.assertTrue(first['ok'],first)
+  account=self.account(1,'"'+str(self.runtime/'DeadlockTranslate.exe')+'" --steam-game %command% -novid')
+  before=account.read_bytes()
+  record=self.state/'install-manifest.json'
+  record_hash=hashlib.sha256(record.read_bytes()).hexdigest()
+  opts=dict(queuePreviousVersion='0.7.6.1',reviewedRecordHash=record_hash)
+  next_manifest.write_text(json.dumps({**package,'version':'0.7.6.2','edition':'lite'}),encoding='utf-8')
+  refused=self.call('plan',**opts)
+  self.assertEqual(refused['failure']['code'],'queued-update-version',refused)
+  self.assertEqual(hashlib.sha256(record.read_bytes()).hexdigest(),record_hash)
+  next_manifest.write_text(json.dumps({**package,'version':'0.7.6.2'}),encoding='utf-8')
+  preview=self.call('plan',**opts)
+  self.assertTrue(preview['ok'] and not preview['data']['needsRepair'],preview)
+  stale=self.call('apply',queuePreviousVersion='0.7.6.1',reviewedRecordHash='0'*64, transactionId=uuid.uuid4().hex)
+  self.assertEqual(stale['failure']['code'],'file-changed',stale)
+  updated=self.call('apply',transactionId=uuid.uuid4().hex,reviewFingerprint=preview['data']['reviewFingerprint'],**opts)
+  self.assertTrue(updated['ok'] and updated['data']['complete'],updated)
+  self.assertEqual(json.loads(record.read_text(encoding='utf-8-sig'))['version'],'0.7.6.2')
+  self.assertEqual(account.read_bytes(),before)
  def test_readonly_gameinfo_requires_consent_before_copy(self):
   self.simulate_certificate_gate();gi=self.game/'game/citadel/gameinfo.gi';before=gi.read_bytes();attrs=ctypes.windll.kernel32.GetFileAttributesW(str(gi));ctypes.windll.kernel32.SetFileAttributesW(str(gi),attrs|1)
   try:

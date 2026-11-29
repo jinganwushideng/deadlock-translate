@@ -58,18 +58,20 @@ if($Action -eq 'Uninstall'){
     if([IO.Path]::GetDirectoryName($taskTarget) -ne $taskAddons){throw 'Manifest points outside the selected addons folder.'}
     Assert-DltWritableDirectory $taskAddons 'uninstall-preflight';Assert-DltWritableDirectory $StateDirectory 'uninstall-preflight'
     Assert-DltNoLinks $taskTarget;Assert-DltNoLinks $taskManifest
-    if((Test-Path -LiteralPath $taskTarget) -and (Get-DltHash $taskTarget) -ne $taskState.vpkHash.ToLowerInvariant()){throw 'Installed VPK changed; refusing to remove it.'}
+    $taskVpkState=Get-DltGameVpkState $taskState $taskAddons $PackageFolder
+    $taskTargets=@(Get-DltUninstallVpkTargets $taskVpkState)
+    if($taskVpkState.state -eq 'occupied'){throw '旧槽位的翻译包已被改动，无法确认归属。已保留该文件。'}
+    $taskSavedGame=Join-Path $StateDirectory ('backups\uninstall-'+[Guid]::NewGuid().ToString('N')+'\removed-game')
     $taskRestore=$taskState.gameinfoChanged -and (Get-DltHash $taskGameinfo) -eq $taskState.gameinfoAfterHash.ToLowerInvariant()
-    $taskCurrent=[IO.File]::ReadAllBytes($taskGameinfo);$taskMoved=$false;$taskRestored=$false
-    $taskSaved=$taskTarget+'.dlt-uninstall-'+[Guid]::NewGuid().ToString('N')+'.bak'
+    $taskCurrent=[IO.File]::ReadAllBytes($taskGameinfo);$taskRemoved=@();$taskRestored=$false
     try{
         if($taskRestore){Write-DltAtomic $taskGameinfo ([Convert]::FromBase64String($taskState.gameinfoBefore)) -ExpectedHash $taskState.gameinfoAfterHash -AllowReadOnly:$AllowReadOnlyGameinfo -Stage 'uninstall-gameinfo';$taskRestored=$true}
         elseif($taskState.gameinfoChanged){Write-Warning 'Gameinfo changed after installation; preserved.'}
-        if(Test-Path -LiteralPath $taskTarget){Move-DltTrackedFile $taskTarget $taskSaved 'uninstall-vpk';$taskMoved=$true}
+        foreach($path in $taskTargets){$taskRemoved+=Save-DltRemovedVpk $path $taskSavedGame $taskVpkState.expectedHash}
         Move-DltTrackedFile $taskManifest (Join-Path $StateDirectory ('uninstalled-'+[Guid]::NewGuid().ToString('N')+'.json')) 'uninstall-record'
     }catch{
         $taskFailure=$_;$taskRollback=@()
-        if($taskMoved){try{if(Test-Path -LiteralPath $taskTarget){throw 'Target changed'};[IO.File]::Move($taskSaved,$taskTarget)}catch{$taskRollback+='VPK 恢复未完成：'+$taskSaved}}
+        foreach($item in $taskRemoved){try{Write-DltAtomic $item.source ([IO.File]::ReadAllBytes($item.saved)) -ExpectedHash '-' -Stage 'rollback-uninstall-vpk'}catch{$taskRollback+='VPK 恢复未完成：'+$item.saved}}
         if($taskRestored){try{$taskHasher=[Security.Cryptography.SHA256]::Create();try{$taskRestoredHash=([BitConverter]::ToString($taskHasher.ComputeHash([Convert]::FromBase64String($taskState.gameinfoBefore)))).Replace('-','')}finally{$taskHasher.Dispose()};Write-DltAtomic $taskGameinfo $taskCurrent -ExpectedHash $taskRestoredHash -AllowReadOnly:$AllowReadOnlyGameinfo -Stage 'rollback-gameinfo'}catch{$taskRollback+='游戏配置回退未完成；原记录已保留。'}}
         $taskFault=Get-DltFault $taskFailure 'uninstall';$taskFault.rollback=@($taskRollback);$taskFailure.Exception.Data['dltFault']=$taskFault;throw $taskFailure
     }

@@ -1,0 +1,9 @@
+<root>
+    <styles>
+        <include src="s2r://panorama/styles/citadel_base_styles.vcss_c" />
+        <include src="s2r://panorama/styles/dlt_chat.vcss_c" />
+    </styles>
+    <Panel class="DltVoiceCaptionViewport" hittest="false" hittestchildren="false" acceptsinput="false" acceptsfocus="false">
+        <Panel id="DltVoiceCaptions" hittest="false" hittestchildren="false" />
+    </Panel>
+</root>

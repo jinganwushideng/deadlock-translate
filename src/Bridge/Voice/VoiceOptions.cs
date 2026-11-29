@@ -31,5 +31,6 @@ internal sealed record VoiceModelRequest(string Model, string Mirror);
 internal sealed record VoiceOptionsUpdate(bool? Enabled, string? Model, string? CustomPath,
     string? Backend, string? Language, string? Translation, bool? TestMode = null, bool? LightweightDraft = null);
 internal sealed record VoiceCaption(long Id, string Text, string? Translation, int Revision = 0, int Utterance = 0,
-    bool Final = false, int? AgeSeconds = null, int? RemainingMs = null);
+    bool Final = false, int? AgeSeconds = null, int? RemainingMs = null,
+    string? Language = null, string? TranslationPhase = null, string[]? MatchedTerms = null);
 public sealed record VoiceShown(int Utterance, int Stages);

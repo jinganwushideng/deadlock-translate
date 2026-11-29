@@ -79,11 +79,19 @@ public sealed class JobEngine : IAsyncDisposable {
                 var job = new JobState(input, now) {Config=config.Current, SessionToken=session.Token, Context=context};
                 jobs.Add(input.Id,job);
                 history.Add(currentSession,channel,input.Text);
-                if(input.ContextOnly||!job.Config.Enabled) { job.View=job.View with{Done=true,Stage="skipped"}; continue; }
+                if(input.ContextOnly||!job.Config.Enabled||TranslationLanguages.SkipChineseIncoming(input.Text,job.Config)) { job.View=job.View with{Done=true,Stage="skipped"}; continue; }
                 if(reuseIncoming?.Invoke(currentSession,input,job.Config) is string cached){
                     job.View=job.View with{Text=cached,Stage="local",Revision=1,Done=true};
                     completed++;
                     log?.Record("translation",LogKind.TranslationCompleted,new(Token:DiagnosticLog.Token(currentSession,input.Id),Stage:"send-local-reuse"));
+                    continue;
+                }
+                if(translator.LocalIncoming(input.Text,job.Config) is string local){
+                    if(local==input.Text)job.View=job.View with{Done=true,Stage="skipped"};
+                    else{
+                        job.View=job.View with{Text=local,Stage="local",Revision=1,Done=true};
+                        completed++;
+                    }
                     continue;
                 }
                 var wantFast = job.Config.Mode != "quality"; var wantQuality = job.Config.Mode != "fast";

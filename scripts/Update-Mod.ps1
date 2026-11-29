@@ -283,8 +283,9 @@ function New-SwitchedSettings($Source,$Destination,[bool]$Lite,[bool]$HasSourceK
     if($Lite -and -not $Destination.bytes){
         $next=[pscustomobject]@{mode='fast';outgoingMode='fast';outgoingSplitLong=$true;deepSeekCostPopup=$false}
     }
-    $keys=@('enabled','outgoingEnabled','incomingTargetLanguage','incomingCustomLanguage','incomingCustomLanguageCode',
-        'outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','outgoingDisplayMode','outgoingHotkey')
+    $keys=@('enabled','outgoingEnabled','incomingTargetLanguage','incomingSkipChinese','incomingCustomLanguage','incomingCustomLanguageCode',
+        'outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','outgoingDisplayMode','outgoingHotkey',
+        'incomingTone','incomingCustomTone','outgoingTone','outgoingCustomTone')
     foreach($key in $keys){
         $value=$sourceSettings.PSObject.Properties[$key]
         if(-not $value -or $null -eq $value.Value){continue}

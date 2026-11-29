@@ -18,9 +18,14 @@ internal static class LiteProfile
             baseline = baseline with
             {
                 IncomingTargetLanguage = original.IncomingTargetLanguage,
+                IncomingSkipChinese = original.IncomingSkipChinese,
+                IncomingTone = original.IncomingTone,
+                IncomingCustomTone = original.IncomingCustomTone,
                 IncomingCustomLanguage = original.IncomingCustomLanguage,
                 IncomingCustomLanguageCode = original.IncomingCustomLanguageCode,
                 OutgoingTargetLanguage = original.OutgoingTargetLanguage,
+                OutgoingTone = original.OutgoingTone,
+                OutgoingCustomTone = original.OutgoingCustomTone,
                 OutgoingCustomLanguage = original.OutgoingCustomLanguage,
                 OutgoingCustomLanguageCode = original.OutgoingCustomLanguageCode,
                 OutgoingHotkey = HotkeyChord.Parse(original.OutgoingHotkey).Canonical

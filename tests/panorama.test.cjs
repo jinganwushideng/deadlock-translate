@@ -72,9 +72,9 @@ const selfRow = row('my message', 'me', '[ALLIES]', true); step(3);
 assert(selfRow.FindChildTraverse('DltTranslation'), 'the local player message is translated by default');
 const unknownRow = row('unknown side callout', 'someone', ''); step(3);
 assert(unknownRow.FindChildTraverse('DltTranslation'), 'an unknown side must not block a structurally valid player message');
-const countWithChinese = events.flatMap(e => e.messages).length;
 row('你好队友'); step(3);
-assert.equal(events.flatMap(e => e.messages).length, countWithChinese, 'chinese-only text is skipped');
+assert.equal(queued('你好队友').length, 1, 'Chinese-only text is eligible when skip is off');
+const countWithChinese = events.flatMap(e => e.messages).length;
 const pingRow = row('ping text', 'teammate', '[ALLIES]'); pingRow.FindChildTraverse('MessageContents').AddClass('Ping'); step(3);
 assert.equal(events.flatMap(e => e.messages).length, countWithChinese, 'native ping text is skipped');
 
@@ -103,7 +103,7 @@ assert(line.FindChildTraverse('DltTranslation'), 'legacy lobby has its own intak
 assert.equal(queued('lobby text')[0].channel, 'team', 'a lobby team prefix maps to the team channel');
 
 // A non-Chinese receive target must process Chinese messages and invalidate old-language views.
-const chineseDefault=row('你好队友');step(3);assert.equal(requested('你好队友').length,0);
+row('队友请过来');step(3);assert.equal(requested('队友请过来').length,1);
 receiveLanguage='en';step(55);const chineseToEnglish=row('中文消息测试');step(4);
 assert.equal(requested('中文消息测试').length,1,'Chinese messages become translatable with English target');
 receiveLanguage='ja';step(55);assert.equal(requested('中文消息测试').length,2,'same visible text gets a new language-specific task');
@@ -140,9 +140,9 @@ assert(events.some(e => e.openSettings), 'the settings bridge request is still d
 useContext=true;receiveLanguage='zh-Hans';step(60);
 const chineseContext=row('先补装备再打', 'teammate', '[ALLIES]');step(8);
 assert.equal(queued('先补装备再打').length,1,'Chinese context captured once');
-assert.equal(queued('先补装备再打')[0].contextOnly,true,'Chinese context is not a translation request');
-assert.equal(chineseContext.FindChildTraverse('DltTranslation'),null,'context-only row has no translation label');
-console.log('PASS Chinese context-only capture, deduplication and no game translation label');
+assert.equal(queued('先补装备再打')[0].contextOnly,false,'Chinese reaches the backend to apply the opt-in preference');
+assert(chineseContext.FindChildTraverse('DltTranslation'),'adapter renders the backend translation when skip is off');
+console.log('PASS Chinese chat reaches the backend instead of being filtered by the adapter');
 
 const countBeforeStop = events.length; context.alive = false; step();
 assert.equal(events.length, countBeforeStop, 'a dead context stops work');

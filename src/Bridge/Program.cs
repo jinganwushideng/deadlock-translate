@@ -120,8 +120,13 @@ var maintenance=new MaintenanceInspection(dataDir,AppContext.BaseDirectory,port)
 if(!noShell)app.Lifetime.ApplicationStarted.Register(()=>_ = releaseUpdates.RunDaily(app.Lifetime.ApplicationStopping));
 await using var llmKeepAlive=new LlmKeepAlive(config,translators,()=>engine.Connected,audit,app.Lifetime.ApplicationStopping);
 if(gameExecutable.Length==0)gameExecutable=SafeGamePath();
-await using var gameLifecycle=new GameLifecycle(gameExecutable,()=>app.Lifetime.StopApplication());
-await using var voice=BuildInfo.IsLite?null:new VoiceService(dataDir,AppContext.BaseDirectory,gameExecutable,config,translators,audit,hotkey);
+async Task StopAfterUpdateHandoff(bool gameExited)
+{
+    await releaseUpdates.WaitForQueuedHandoff();
+    if(gameExited || releaseUpdates.QueuedInstallerLaunched)app.Lifetime.StopApplication();
+}
+await using var gameLifecycle=new GameLifecycle(gameExecutable,()=>_ = StopAfterUpdateHandoff(gameExited:true));
+await using var voice=BuildInfo.IsLite?null:new VoiceService(dataDir,AppContext.BaseDirectory,gameExecutable,config,translators,audit,hotkey,terms);
 string SafeGamePath(){try{return GameProcess.ResolveGame(dataDir);}catch{return "";}}
 var gameLogs=new GameLogCollector(audit);
 var gameMetrics=new GameMetricCollector(audit);
@@ -277,6 +282,11 @@ app.MapPost("/api/updates/check",(HttpContext ctx,CancellationToken cancellation
 app.MapPost("/api/updates/dismiss",()=>MaintenanceResult(()=>{releaseUpdates.Dismiss();return Task.FromResult<object?>(releaseUpdates.Status());}));
 app.MapPost("/api/updates/automatic",(UpdatePreference value)=>MaintenanceResult(()=>{releaseUpdates.SetAutomatic(value.Enabled);return Task.FromResult<object?>(releaseUpdates.Status());}));
 app.MapPost("/api/updates/download",()=>MaintenanceResult(()=>{releaseUpdates.StartDownload();return Task.FromResult<object?>(releaseUpdates.Status());}));
+app.MapPost("/api/updates/queue",()=>MaintenanceResult(()=>{
+    if(noShell||backendElevated)throw new IOException("当前后台无法启动自动更新，请从安装器检查更新。");
+    if(releaseUpdates.QueueUpdate(dataDir,app.Lifetime.ApplicationStopping))_ = StopAfterUpdateHandoff(gameExited:false);
+    return Task.FromResult<object?>(releaseUpdates.Status());
+}));
 app.MapPost("/api/updates/cancel",()=>{releaseUpdates.CancelDownload();return Results.Ok(releaseUpdates.Status());});
 app.MapPost("/api/updates/install",(HttpContext ctx,CancellationToken cancellation)=>MaintenanceResult(async()=>{
     if(noShell||backendElevated)throw new IOException("请退出游戏后从本机更新缓存手动打开已下载的安装器。");

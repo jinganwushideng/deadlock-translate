@@ -73,6 +73,34 @@ using(var captured=JsonDocument.Parse(capturedHttp.Body!)){
 capturedHttp.Reply="魔力装填（Quicksilver Reload）还在冷却。";
 var glossaryQuality=await glossaryTranslator.Quality("QSR on cooldown",[],glossaryConfig.Current,CancellationToken.None);
 Check(glossaryQuality==capturedHttp.Reply,"incoming quality path preserves the expanded abbreviation's canonical name");
+var lastRequest=capturedHttp.Body;
+await using(var localChat=new JobEngine(glossaryConfig,glossaryTranslator)){
+    var shortcuts=localChat.Exchange("local-chat",[new("gg","ＧＧ！"),new("ez","ez"),new("glhf","glhf"),new("spaced","GG   WP!")],[]);
+    Check(shortcuts.All(view=>view is { Done:true,Stage:"local" }) &&
+        shortcuts.Select(view=>view.Text).SequenceEqual(new[]{"打得好","轻松","祝好运，玩得开心","打得好，精彩对局"}),
+        "standalone game phrases use the runtime glossary before provider queues");
+    Check(capturedHttp.Body==lastRequest && localChat.Scheduling.Unfinished==0,"local messages issue no provider requests");
+    Check(terms.Exact("gg we still have a chance",false)==null && terms.Exact("diff",false)==null,
+        "long messages and ambiguous standalone terms can use context");
+    Check(await glossaryTranslator.TranslateOutgoing("ez",glossaryConfig.Current,false,CancellationToken.None)=="ez" &&
+        capturedHttp.Body==lastRequest,"an English shortcut sent to English issues no model request");
+
+    Check(!glossaryConfig.Current.IncomingSkipChinese,"Chinese skip defaults off");
+    glossaryConfig.Save(glossaryConfig.Current with{Mode="quality",OutgoingUseContext=true});
+    localChat.Exchange("local-chat",[new("off","先去中路集合。","","team")],[]);
+    await Poll(localChat,"local-chat",["off"],views=>views[0].Done);
+    Check(capturedHttp.Body!=lastRequest,"already-Chinese incoming text is eligible for translation when the switch is off");
+    lastRequest=capturedHttp.Body;
+    glossaryConfig.Save(glossaryConfig.Current with{IncomingSkipChinese=true});
+    var skippedChinese=localChat.Exchange("local-chat",[new("on","中文为主的队伍报点，等CD。","","team")],[]);
+    Check(skippedChinese[0] is { Done:true, Stage:"skipped" } && capturedHttp.Body==lastRequest &&
+        localChat.OutgoingContext("local-chat","team",glossaryConfig.Current).Contains("中文为主的队伍报点，等CD。"),
+        "Chinese is skipped only with the option on and remains in channel context");
+    glossaryConfig.Save(glossaryConfig.Current with{IncomingTargetLanguage="en"});
+    var translatedChinese=localChat.Exchange("local-chat",[new("other","准备往左边集合。","","team")],[]);
+    Check(translatedChinese[0].Stage!="skipped","the Chinese skip option fits the target language");
+    await Poll(localChat,"local-chat",["other"],views=>views[0].Done);
+}
 var termTimer=System.Diagnostics.Stopwatch.StartNew();
 for(var pass=0;pass<100;pass++)terms.Match("mcg no ult, buy qsr, defend blue, 7 seconds");
 termTimer.Stop();

@@ -130,12 +130,27 @@ public sealed class Terms {
         var map=pairs.ToDictionary(t=>t.Target,t=>t.LegacyTarget.Length>0?t.LegacyTarget:t.Target,StringComparer.Ordinal);
         return Regex.Replace(translated,string.Join("|",pairs.Select(t=>Pattern(t.Target))),m=>map[m.Value],RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(50));
     }
+    private Term? FindExact(string text)
+    {
+        var normalized = text.Normalize(System.Text.NormalizationForm.FormKC).Replace('’', '\'')
+            .Trim().Trim('!', '?', '.', '。', '…').Trim();
+        var snapshot = Volatile.Read(ref current);
+        if (snapshot.Exact.TryGetValue(normalized, out var term)) return term;
+        return snapshot.Exact.GetValueOrDefault(Regex.Replace(normalized, @"\s+", " ", RegexOptions.CultureInvariant));
+    }
+
     public string? Exact(string text, bool bilingual,bool chinese=true) {
-        var normalized = text.Trim().TrimEnd('!','?','.', '！','？','。').Trim();
-        var term = Volatile.Read(ref current).Exact.GetValueOrDefault(normalized);
+        var term = FindExact(text);
         if(term?.Ambiguous==true)return null;
         if(!chinese&&(term?.Kind!="name"||string.IsNullOrEmpty(term.English)))return null;
         return term == null ? null : Display(term,bilingual,chinese);
+    }
+    internal string? ExactChatPhrase(string text, TranslationLanguage target)
+    {
+        if (FindExact(text) is not { Kind: "phrase", Ambiguous: false } term) return null;
+        if (target.ChineseGlossary) return term.Target;
+        if (target.Id == "en" && term.English.Equals(term.Source, StringComparison.OrdinalIgnoreCase)) return text;
+        return null;
     }
     public static bool HasGameContext(string text, Term term) {
         if(!term.Ambiguous) return true;

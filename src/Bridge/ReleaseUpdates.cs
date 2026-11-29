@@ -19,7 +19,9 @@ internal sealed record UpdateCache(DateTimeOffset? LastAttempt = null, DateTimeO
     UpdateMirrors? Mirrors = null);
 internal sealed record UpdateStatus(string CurrentVersion, bool Available, string? Version, string? Summary, long Size,
     DateTimeOffset? LastChecked, DateTimeOffset? RetryAt, string? CheckError, string Download, long Downloaded, string? DownloadError, bool Automatic,
-    UpdateMirrors? Mirrors, string? MirrorVersion, bool MirrorAvailable, string? PublishedVersion = null);
+    UpdateMirrors? Mirrors, string? MirrorVersion, bool MirrorAvailable, string? PublishedVersion = null,
+    QueuedUpdateStatus? Queue = null);
+internal sealed record QueuedUpdateStatus(string State, string? Version = null, string? Error = null);
 internal sealed record UpdateDownloadRoute(string Source,string Url,string Reason,double? BytesPerSecond,long SampleBytes,string Message);
 
 internal sealed class ReleaseUpdates : IDisposable
@@ -44,6 +46,10 @@ internal sealed class ReleaseUpdates : IDisposable
     private readonly Func<DateTimeOffset> now;
     private readonly object gate = new();
     private CancellationTokenSource? downloadCancellation;
+    private Task? downloadWork;
+    private CancellationTokenSource? queuedCancellation;
+    private Task queuedWork = Task.CompletedTask;
+    private QueuedUpdateStatus? queued;
     private string download = "idle";
     private string? downloadError;
     private long downloaded;
@@ -181,7 +187,7 @@ internal sealed class ReleaseUpdates : IDisposable
                 state, downloadVersion == release?.Version ? downloaded : 0, downloadVersion == release?.Version ? downloadError : null, cache.Automatic,
                 mirrors, mirrorVersion, ParseVersion(mirrorVersion) > ParseVersion(cache.Dismissed) &&
                     ParseVersion(mirrorVersion) > ParseVersion(release?.Version),
-                lite && cache.Release is { } published && ValidReleaseUrls(published) ? published.Version : null);
+                lite && cache.Release is { } published && ValidReleaseUrls(published) ? published.Version : null, queued);
         }
     }
 
@@ -422,12 +428,88 @@ internal sealed class ReleaseUpdates : IDisposable
     {
         var release = Read().Release;
         if (!IsNew(release) || !ValidReleaseUrls(release!)) throw new IOException("请先检查可用的正式更新。");
+        _ = BeginDownload(release!);
+    }
+
+    private Task BeginDownload(UpdateRelease release)
+    {
         lock (gate) {
-            if (downloadCancellation != null) return;
+            if (downloadCancellation != null) {
+                if (downloadVersion == release.Version) return downloadWork!;
+                throw new IOException("另一版本正在下载。");
+            }
             var held = TryLock("download.lock") ?? throw new IOException("另一窗口正在下载更新。");
             var operation = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            downloadCancellation = operation;downloadVersion = release!.Version;download = "downloading";downloadError = null;downloaded = 0;
-            _ = Task.Run(() => Download(release, held, operation));
+            downloadCancellation = operation;downloadVersion = release.Version;download = "downloading";downloadError = null;downloaded = 0;
+            return downloadWork = Task.Run(() => Download(release, held, operation));
+        }
+    }
+
+    public bool QueueUpdate(string dataRoot, CancellationToken stopping,
+        Func<bool>? gameRunning = null, Action<ProcessStartInfo>? launch = null)
+    {
+        lock (gate) {
+            if (queuedCancellation != null || queued?.State == "launched") return false;
+            var record = Path.Combine(dataRoot, "install-manifest.json");
+            NoLinks(record);
+            if (!File.Exists(record) || new FileInfo(record).Length > 1024 * 1024)
+                throw new IOException("无法确认现有安装。请通过安装器检查安装记录。");
+            var recordHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(record))).ToLowerInvariant();
+            var operation = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+            queuedCancellation = operation;
+            queued = new("checking");
+            queuedWork = Task.Run(() => DownloadAndInstall(recordHash, operation, gameRunning ?? GameRunning, launch ?? Launch));
+            return true;
+        }
+    }
+
+    public Task WaitForQueuedHandoff()
+    {
+        lock (gate) return queuedWork;
+    }
+
+    public bool QueuedInstallerLaunched
+    {
+        get { lock (gate) return queued?.State == "launched"; }
+    }
+
+    private async Task DownloadAndInstall(string recordHash, CancellationTokenSource operation,
+        Func<bool> gameRunning, Action<ProcessStartInfo> launch)
+    {
+        var ct = operation.Token;
+        string? version = null;
+        void Publish(string state, string? error = null) { lock (gate) queued = new(state, version, error); }
+        try {
+            var view = await Check(false, ct);
+            var release = Read().Release;
+            if (view.CheckError != null) throw new IOException(view.CheckError);
+            if (!IsNew(release) || !ValidReleaseUrls(release!)) {
+                Publish("current");
+                return;
+            }
+            version = release!.Version;
+            Publish("downloading");
+            await BeginDownload(release).WaitAsync(ct);
+            lock (gate) {
+                if (download != "ready" || downloadVersion != version)
+                    throw new IOException(downloadError ?? "安装包未通过校验。");
+            }
+            Publish("waiting");
+            while (gameRunning()) await Task.Delay(500, ct);
+            ct.ThrowIfCancellationRequested();
+            var args = new[] { "--queued-update", current, recordHash, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture), "--wait-previous" };
+            await LaunchInstaller(release, ct, args, gameRunning, launch);
+            Publish("launched");
+        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            Publish("cancelled");
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or
+            InvalidOperationException or HttpRequestException or OperationCanceledException) {
+            Publish("failed", e.Message);
+        } finally {
+            lock (gate) {
+                queuedCancellation = null;
+                operation.Dispose();
+            }
         }
     }
 
@@ -482,7 +564,13 @@ internal sealed class ReleaseUpdates : IDisposable
     }
 
     internal static bool HashEquals(byte[] hash, string expected) => Convert.ToHexString(hash).Equals(expected, StringComparison.OrdinalIgnoreCase);
-    public void CancelDownload() { lock (gate) downloadCancellation?.Cancel(); }
+    public void CancelDownload()
+    {
+        lock (gate) {
+            queuedCancellation?.Cancel();
+            downloadCancellation?.Cancel();
+        }
+    }
 
     public static bool GameRunning()
     {
@@ -496,11 +584,17 @@ internal sealed class ReleaseUpdates : IDisposable
 
     public async Task StartInstaller(CancellationToken ct, bool waitPrevious = false)
     {
-        if (GameRunning()) throw new IOException("请先正常退出 Deadlock，再打开已下载的安装器。");
         var release = Read().Release;
         if (!IsNew(release) || !ValidReleaseUrls(release!)) throw new IOException("请先下载可用的正式更新。");
+        await LaunchInstaller(release!, ct, waitPrevious ? ["--wait-previous"] : [], GameRunning, Launch);
+    }
+
+    private async Task LaunchInstaller(UpdateRelease release, CancellationToken ct, string[] arguments,
+        Func<bool> gameRunning, Action<ProcessStartInfo> launch)
+    {
+        if (gameRunning()) throw new IOException("请先正常退出 Deadlock，再打开已下载的安装器。");
         using var held = TryLock("download.lock") ?? throw new IOException("下载仍在进行。");
-        var path = PackagePath(release!.Version);
+        var path = PackagePath(release.Version);
         var checksum = HashPath(release.Version);
         NoLinks(path);NoLinks(checksum);
         if (!File.Exists(checksum) || new FileInfo(checksum).Length != 64) throw new IOException("请重新下载并校验安装器。");
@@ -508,8 +602,16 @@ internal sealed class ReleaseUpdates : IDisposable
         if (release.Installer.Digest is { } digest && digest != expected) throw new IOException("已下载的安装器与正式发布不一致。");
         await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (file.Length != release.Installer.Bytes || !HashEquals(await SHA256.HashDataAsync(file, ct), expected)) throw new IOException("已下载的安装器校验失败，请重新下载。");
-        if (GameRunning()) throw new IOException("Deadlock 仍在运行。");
-        using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Arguments = waitPrevious ? "--wait-previous" : "" });
+        if (gameRunning()) throw new IOException("Deadlock 仍在运行。");
+        ct.ThrowIfCancellationRequested();
+        var start = new ProcessStartInfo(path) { UseShellExecute = true };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        launch(start);
+    }
+
+    private static void Launch(ProcessStartInfo start)
+    {
+        using var process = Process.Start(start) ?? throw new IOException("无法启动已校验的安装器。");
     }
 
     public void Dispose() { CancelDownload();http.Dispose(); }

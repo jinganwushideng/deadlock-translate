@@ -12,10 +12,10 @@ public sealed class ReleaseNotesWindow : Form
     public string RenderedText => body.Text;
     public int VersionCount => versions.Items.Count;
 
-    public ReleaseNotesWindow(bool announcement=false)
+    public ReleaseNotesWindow()
     {
         history = ReleaseHistory.Load();
-        Text = announcement?"同频 · 本次更新与反馈群":"同频 · 更新日志与反馈群"; Font = new Font("Microsoft YaHei UI", 10);
+        Text = "同频 · 更新日志与反馈群"; Font = new Font("Microsoft YaHei UI", 10);
         BackColor = InstallerColors.Paper; ForeColor = InstallerColors.Ink;
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(980, 650); MinimumSize = new Size(620, 440); StartPosition = FormStartPosition.CenterParent;
@@ -24,7 +24,7 @@ public sealed class ReleaseNotesWindow : Form
         main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         main.RowStyles.Add(new RowStyle(SizeType.AutoSize)); main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         main.RowStyles.Add(new RowStyle(SizeType.AutoSize)); main.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        main.Controls.Add(new Label { Text = announcement?"本次更新":"更新日志", Font = new Font(Font.FontFamily, 21, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, 8) }, 0, 0);
+        main.Controls.Add(new Label { Text = "更新日志", Font = new Font(Font.FontFamily, 21, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, 8) }, 0, 0);
         main.Controls.Add(new Label { Text = "当前安装包 v" + InstallerVersion.Current + " · 内置 " + history.Entries.Count + " 个版本记录，离线可看", AutoSize = true, ForeColor = InstallerColors.Muted, Margin = new Padding(0, 0, 0, 18) }, 0, 1);
         versions.Margin = new Padding(0, 0, 0, 16); versions.Font = Font; versions.BackColor = InstallerColors.Card; versions.ForeColor = InstallerColors.Ink;
         foreach (var entry in history.Entries) versions.Items.Add(entry);
@@ -45,7 +45,7 @@ public sealed class ReleaseNotesWindow : Form
         };
         project.Click += (_, _) => OpenProject(this);
         footer.Controls.Add(project, 0, 0);
-        var close = new ActionButton(ButtonKind.Primary) { Text = announcement?"知道了，继续":"关闭", Font = Font, MinimumSize = new Size(120, 40), Margin = Padding.Empty, DialogResult = DialogResult.Cancel };
+        var close = new ActionButton(ButtonKind.Primary) { Text = "关闭", Font = Font, MinimumSize = new Size(120, 40), Margin = Padding.Empty, DialogResult = DialogResult.Cancel };
         close.Click += (_, _) => Close(); footer.Controls.Add(close, 1, 0); main.Controls.Add(footer, 0, 4);
         Controls.Add(main); CancelButton = close; versions.SelectedIndex = 0;
     }
@@ -104,10 +104,10 @@ public sealed class ReleaseNotesWindow : Form
         versions.SelectedItem = history.Entries.Single(e => e.Version == version);
     }
     protected override void OnShown(EventArgs e){base.OnShown(e);var area=Screen.FromControl(this).WorkingArea;MinimumSize=new Size(Math.Min(MinimumSize.Width,area.Width),Math.Min(MinimumSize.Height,area.Height));Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));}
-    public static void SavePreviews(string folder,bool announcement=false)
+    public static void SavePreviews(string folder)
     {
         Directory.CreateDirectory(folder);
-        using var window = new ReleaseNotesWindow(announcement) { StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), ShowInTaskbar = false };
+        using var window = new ReleaseNotesWindow { StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000), ShowInTaskbar = false };
         window.Show();
         void Save(string name)
         {

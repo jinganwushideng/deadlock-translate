@@ -6,6 +6,11 @@ var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../
 void Check(bool v,string n){if(!v)throw new Exception(n);passed++;Console.WriteLine("PASS "+n);}
 var history=ReleaseHistory.Load();
 Check(history.Current.Version==InstallerVersion.Current,"embedded release notes select current installer version");
+var queuedArgs = new[] { "--queued-update", "0.0.0", new string('a', 64), "1234" };
+Check(QueuedInstallRequest.Parse(queuedArgs,0).BackendPid==1234,"installer recognizes a newer queued update and its backend process");
+queuedArgs[1]=InstallerVersion.Current;
+try { QueuedInstallRequest.Parse(queuedArgs,0); throw new InvalidOperationException("same-version queued update accepted"); }
+catch(ArgumentException) { Console.WriteLine("PASS same-version queued launch is rejected"); }
 var announcements=new InstallerAnnouncement(Path.Combine(temp,"announcement-marker"));
 Check(announcements.ShouldShow("0.6.24"),"first launch of a version needs an announcement");announcements.MarkSeen("0.6.24");
 Check(!new InstallerAnnouncement(Path.Combine(temp,"announcement-marker")).ShouldShow("0.6.24"),"moving or reopening an installer version cannot repeat its announcement");
@@ -21,6 +26,11 @@ Check(announcements.ShouldShow("0.6.24",secondRevision),"same version with chang
 announcements.MarkSeen("0.6.24",secondRevision);
 Check(!announcements.ShouldShow("0.6.24",firstRevision)&&!announcements.ShouldShow("0.6.24",secondRevision),"alternating same-version revisions keep their read state");
 Check(!announcements.ShouldShow("0.6.24"),"revision-aware marker remains compatible with version-only checks");
+var noticeRevision=InstallerAnnouncement.ContentRevision(history.Current,GameUpdateNoticeWindow.Content);
+announcements.MarkSeen(history.Current.Version,firstRevision);
+Check(announcements.ShouldShow(history.Current.Version,noticeRevision),"users who read the old release notes still see the new update reminder");
+announcements.MarkSeen(history.Current.Version,noticeRevision);
+Check(!announcements.ShouldShow(history.Current.Version,noticeRevision),"the new update reminder appears once per version and content");
 Check(history.Entries.Any(e=>e.Version=="0.7.3"&&e.Title.Contains("体检")&&e.Changes.Any(x=>x.Contains("中断"))&&e.Changes.Any(x=>x.Contains("更新"))),"0.7.3 announcement retains interruption recovery and update checks");
 Check(history.Entries.Any(e=>e.Version=="0.7.4"&&e.Changes.Any(x=>x.Contains("DeepSeek"))&&e.Changes.Any(x=>x.Contains("Steam"))),"0.7.4 announcement includes presets and Steam launch fixes");
 Check(history.Entries.Any(e=>e.Version=="0.6.24"&&e.Changes.Any(x=>x.Contains("备份"))),"previous backup-cleanup update remains in history");
@@ -119,6 +129,29 @@ var uiThread=new Thread(()=>{
   notes.SelectVersion("0.4.0");Check(notes.RenderedText.Contains("历史源码版本记录"),"source-only history is distinguished from an installer release");
   var notesFolder=Path.Combine(temp,"release-notes");ReleaseNotesWindow.SavePreviews(notesFolder);
   Check(new[]{"current","history","small"}.All(n=>File.Exists(Path.Combine(notesFolder,n+".png"))),"current history and compact release notes layouts render offline");
+  IWin32Window? checkOwner=null, notesOwner=null;
+  using var notice=new GameUpdateNoticeWindow(owner=>checkOwner=owner,owner=>notesOwner=owner)
+  {
+      StartPosition=FormStartPosition.Manual, Location=new System.Drawing.Point(-32000,-32000)
+  };
+  notice.Show();
+  Control NoticeField(string name)=>notice.Controls.Find(name,true).Single();
+  var reminder=new[]{"crashHeading","updateInstruction","updateContext","updateNextStep"}.Select(NoticeField).ToArray();
+  var dismiss=NoticeField("closeUpdateNotice");
+  foreach(var size in new[]{notice.ClientSize,new System.Drawing.Size(540,386)})
+  {
+      notice.ClientSize=size;
+      notice.PerformLayout();
+      Application.DoEvents();
+      var screen=notice.RectangleToScreen(notice.ClientRectangle);
+      var bounds=reminder.Select(field=>field.RectangleToScreen(field.ClientRectangle)).ToArray();
+      var copyVisible=reminder.All(field=>field.Parent!.RectangleToScreen(field.Parent.ClientRectangle).Contains(field.RectangleToScreen(field.ClientRectangle)));
+      Check(copyVisible&&bounds.All(screen.Contains)&&bounds[^1].Bottom<dismiss.RectangleToScreen(dismiss.ClientRectangle).Top,
+          $"the update reminder fits above the buttons at {size.Width}x{size.Height}");
+  }
+  ((Button)NoticeField("checkModUpdate")).PerformClick();
+  ((Button)NoticeField("showCurrentNotes")).PerformClick();
+  Check(ReferenceEquals(checkOwner,notice)&&ReferenceEquals(notesOwner,notice),"update check and release notes open from the reminder");
  }catch(Exception e){uiError=e;}
 });uiThread.SetApartmentState(ApartmentState.STA);uiThread.Start();uiThread.Join();if(uiError!=null)throw uiError;
 File.WriteAllText(Path.Combine(root,"artifacts","gui-package-tests.json"),JsonSerializer.Serialize(new{passed,realInstallation=false,certificateTrustChanged=false}));

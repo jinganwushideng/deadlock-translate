@@ -258,6 +258,7 @@ def prepare(lite=False):
 
 def conflicts():
     targets={'panorama/scripts/dlt_native_bubble.vjs_c','panorama/layout/citadel_hud_top_bar_chat.vxml_c','panorama/styles/dlt_native_bubble.vcss_c','panorama/layout/chat.vxml_c','panorama/layout/dlt_menu.vxml_c','panorama/scripts/dlt_chat.vjs_c','panorama/styles/dlt_chat.vcss_c','panorama/scripts/dlt_menu.vjs_c','panorama/styles/dlt_menu.vcss_c','panorama/layout/dlt_settings_window.vxml_c','panorama/scripts/dlt_settings_window.vjs_c','panorama/styles/dlt_settings_window.vcss_c'}
+    targets.add('panorama/layout/dlt_voice_captions.vxml_c')
     targets.update(BUILD_TEXT_RESOURCES)
     results=[]
     for file in (game/'addons').glob('*.vpk'):

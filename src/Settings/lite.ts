@@ -70,7 +70,8 @@ function markTermsDraft() {
 }
 
 const fields = [
-    'enabled', 'incomingTargetLanguage', 'incomingCustomLanguage', 'incomingCustomLanguageCode', 'mode',
+    'enabled', 'incomingTargetLanguage', 'incomingSkipChinese', 'incomingCustomLanguage', 'incomingCustomLanguageCode', 'mode',
+    'incomingTone', 'incomingCustomTone', 'outgoingTone', 'outgoingCustomTone',
     'outgoingEnabled', 'outgoingTargetLanguage', 'outgoingCustomLanguage', 'outgoingCustomLanguageCode',
     'outgoingHotkey', 'outgoingMode', 'outgoingDisplayMode', 'llmBaseUrl', 'model'
 ];
@@ -181,8 +182,12 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) void 
 window.addEventListener('pagehide', () => void stopRecording());
 
 function refreshVisibility() {
-    for (const direction of ['incoming', 'outgoing'])
+    for (const direction of ['incoming', 'outgoing']) {
         $(direction + 'CustomFields').hidden = input(direction + 'TargetLanguage').value !== 'custom';
+        const customTone = input(direction + 'Tone').value === 'custom';
+        $(direction + 'CustomToneFields').hidden = !customTone;
+        $<HTMLTextAreaElement>(direction + 'CustomTone').disabled = !customTone;
+    }
     const quality = activePage === 'incoming' ? input('mode').value === 'quality'
         : activePage === 'outgoing' && input('outgoingMode').value === 'quality';
     $('providerCard').hidden = !quality;
@@ -220,6 +225,10 @@ async function saveConfig() {
     if (saving) await saving;
     if (!dirty) return;
     const values = settingsValues(), key = input('llmKey').value.trim();
+    for (const [direction, label] of [['incoming', '接收'], ['outgoing', '发送']]) {
+        if (values[direction + 'Tone'] === 'custom' && !values[direction + 'CustomTone'])
+            throw new Error(`请填写${label}自定义提示词，或选择「不调整」。`);
+    }
     saving = (async () => {
         try {
             const result = await api('config', 'PUT', {...current, ...values, ...llmPresetFields(values), ...(key ? {llmKey: key} : {})});
@@ -245,7 +254,8 @@ function scheduleAutoSave() {
     clearTimeout(saveTimer);
     if (!dirty || settingsClosing) return;
     saveTimer = setTimeout(() => {
-        if (settingsComposing || nativeEditorSession || document.activeElement instanceof HTMLInputElement) return;
+        if (settingsComposing || nativeEditorSession || document.activeElement instanceof HTMLInputElement ||
+            document.activeElement instanceof HTMLTextAreaElement) return;
         void saveConfig().catch(error => notice(error.message, true));
     }, 500);
 }
@@ -298,23 +308,38 @@ bind('pasteLiteKey', async () => {
     notice('密钥已粘贴，请点击「保存翻译设置」。');
 });
 
-function renderUpdate(view: {currentVersion: string; version?: string; available: boolean; checkError?: string; lastChecked?: string; publishedVersion?: string}) {
+let updateTimer: ReturnType<typeof setTimeout> | undefined;
+async function refreshLiteUpdate() {
+    if (settingsClosing) return;
+    try { renderUpdate(await api('updates')); }
+    catch { updateTimer = setTimeout(refreshLiteUpdate, 3000); }
+}
+function renderUpdate(view: QueuedUpdateView & {currentVersion: string; version?: string; available: boolean; checkError?: string; lastChecked?: string; publishedVersion?: string}) {
     $('installedLiteVersion').textContent = view.currentVersion;
     let status = '尚未检查更新';
     if (view.checkError) status = view.checkError;
     else if (view.available) status = '可更新到精简版 ' + view.version;
     else if (view.publishedVersion) status = '已发布精简版 ' + view.publishedVersion + '，暂无可用更新。';
     else if (view.lastChecked) status = 'GitHub 暂无精简版安装包。';
-    $('releaseState').textContent = status;
-    $('openUpdate').hidden = !view.available;
+    $('releaseState').textContent = queuedUpdateText(view) || status;
+    const queued = queuedUpdateActive(view);
+    $('openUpdate').hidden = inGame ? queued : !view.available;
+    $('cancelLiteUpdate').hidden = !queued;
     $('updateBadge').hidden = !view.available;
+    clearTimeout(updateTimer);
+    updateTimer = setTimeout(refreshLiteUpdate, queued ? 750 : 30000);
 }
 bind('checkUpdates', async () => {
     $('releaseState').textContent = '正在检查精简版更新…';
     try { renderUpdate(await api('updates/check', 'POST')); }
     catch (error) { $('releaseState').textContent = (error as Error).message; }
 });
-bind('openUpdate', () => api('updates/open/lite', 'POST'));
+if(inGame)$('openUpdate').textContent='更新（退出游戏后安装）';
+bind('openUpdate', async () => {
+    if(inGame)renderUpdate(await api('updates/queue','POST'));
+    else await api('updates/open/lite','POST');
+});
+bind('cancelLiteUpdate', async () => renderUpdate(await api('updates/cancel','POST')));
 bind('bilibili', () => api('community/bilibili', 'POST'));
 bind('github', () => api('community/github', 'POST'));
 
@@ -364,8 +389,5 @@ void Promise.all([api('config'), api('terms'), api('languages'), api('updates')]
     $('connection').textContent = '后台已连接';
     settingsInitialized = true;
     publishSettingsState('ready');
-    const updateTimer = setInterval(() => {
-        if (!settingsClosing && !document.hidden) void api('updates').then(renderUpdate).catch(() => {});
-    }, 30000);
-    window.addEventListener('pagehide', () => clearInterval(updateTimer), {once:true});
+    window.addEventListener('pagehide', () => clearTimeout(updateTimer), {once:true});
 }).catch(error => { notice(error.message, true); publishSettingsState('error'); });

@@ -47,7 +47,9 @@ function Readiness([string]$game,[string]$runtime,$install,[switch]$Apply){
     if($change){$checks+=Get-DltFileCheck $gi 'gameinfo' -AllowReadOnly}else{$checks+=@{path=$gi;stage='gameinfo';code='preserved';message='配置已满足要求，保留原文件';blocking=$false;requiresReadOnlyConsent=$false}}
     $checks+=Get-DltFileCheck (Join-Path $state 'install-manifest.json') 'installation-record'
     if($install){$taskVpkState=Get-DltGameVpkState $install (Join-Path $game 'game\citadel\addons') $runtime
-        if($taskVpkState.state -in @('ready','renamed')){$checks+=Get-DltFileCheck $taskVpkState.target 'game-vpk'}
+        if($q.mode -eq 'uninstall' -and -not $taskVpkState.blocked){
+            foreach($path in @(Get-DltUninstallVpkTargets $taskVpkState)){$checks+=Get-DltFileCheck $path 'game-vpk'}
+        }elseif($taskVpkState.state -in @('ready','renamed')){$checks+=Get-DltFileCheck $taskVpkState.target 'game-vpk'}
         if($taskVpkState.blocked){$checks+=@{path=$taskVpkState.recordedTarget;stage='game-vpk';code='vpk-ambiguous';message=$taskVpkState.message;blocking=$true;requiresReadOnlyConsent=$false;remedy='导出安装日志并核对列出的文件。'}}
     }
     if($q.mode -in @('install','repair')){
@@ -159,6 +161,20 @@ function ResolveInstall([string]$game,[string]$runtime){
         if($migration){$migration.oldRuntime=$oldRuntime;$record=$migration.record}
     }
     return @{install=$record;runtime=$runtime;requestedRuntime=$requestedRuntime;reinstall=$reinstall;migration=$migration;recordState=$issue;recordHash=$originalHash;runtimeChoice=$runtimeChoice;runtimeMove=$runtimeMove;defaulted=$defaulted}
+}
+function Assert-DltQueuedUpdate($Decision){
+    if(-not $q.queuePreviousVersion){return}
+    if($q.mode -ne 'install' -or $q.configureSteam -or $Decision.recordState -ne 'ready' -or
+       -not $Decision.install -or $Decision.runtimeMove -or $Decision.runtimeChoice -or $Decision.migration -or
+       $q.reviewedRecordHash -notmatch '^[a-fA-F0-9]{64}$' -or $Decision.recordHash -ne $q.reviewedRecordHash){
+        Throw-DltFault 'file-changed' 'queued-update' (Join-Path $state 'install-manifest.json') '自动更新对应的安装记录已变化，请重新检查。'
+    }
+    $installed=Get-DltInstalledEditionInfo $Decision.install $Decision.runtime
+    $next=Read-DltJournalJson (Join-Path $payload 'package-manifest.json')
+    if($installed.version -ne $q.queuePreviousVersion -or ($installed.edition -eq 'lite') -ne ($next.edition -eq 'lite') -or
+       $next.version -notmatch '^\d+\.\d+\.\d+(?:\.\d+)?$' -or [version]$next.version -le [version]$installed.version){
+        Throw-DltFault 'queued-update-version' 'queued-update' '' '自动更新只能覆盖同一版本类型的已安装旧版。'
+    }
 }
 function ResolveGame {
     $script:DltGameCorrection=$null
@@ -506,8 +522,14 @@ function Invoke-SteamBatchApply([string]$runtime,[object[]]$plans){
 }
 function RemoveSteamPrefixes([string]$runtime,[string]$backup){
     if(-not $q.steam){throw '请选择 Steam 目录。'}
+    $userData=Join-Path $q.steam 'userdata'
+    NoLinks $userData
+    if(-not(Test-Path -LiteralPath $userData)){
+        if(-not(Test-Path -LiteralPath (Join-Path $q.steam 'Steam.exe') -PathType Leaf)){throw '所选位置不是 Steam 目录。'}
+        return @{changes=@();stopped=$false}
+    }
     $plans=@();$committed=@();$stopped=$false
-    foreach($dir in @(Get-ChildItem -LiteralPath (Join-Path $q.steam 'userdata') -Directory)){
+    foreach($dir in @(Get-ChildItem -LiteralPath $userData -Directory)){
         if($dir.Name -notmatch '^\d+$' -or -not(Test-Path -LiteralPath (Join-Path $dir.FullName 'config\localconfig.vdf'))){continue}
         $result=Join-Path $backup ('steam-'+$dir.Name+'.json')
         try{Run 'Configure-Steam.ps1' @('-RuntimeFolder',$runtime,'-SteamPath',$q.steam,'-UserId',$dir.Name,'-RemoveTranslator','-ResultFile',$result)}
@@ -557,15 +579,37 @@ function Recover([string]$game,[string]$runtime){
 function RemoveOwnedRuntime([string]$runtime,[string]$backup){
     $metaPath=Join-Path $runtime 'package-manifest.json';if(-not(Test-Path -LiteralPath $metaPath)){throw '缺少程序文件清单，保留程序目录；可人工检查后删除。'}
     NoLinks $metaPath;$meta=Get-Content -LiteralPath $metaPath -Raw -Encoding UTF8|ConvertFrom-Json;$removed=0;$kept=0
+    $ownedDirectories=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($entry in @($meta.files)+@([pscustomobject]@{file='package-manifest.json';sha256=(Hash $metaPath)})){
         $parts=$entry.file.Replace('\','/').Split('/')
         if([IO.Path]::IsPathRooted($entry.file) -or @($parts|Where-Object {$_ -in @('','.','..') -or $_.TrimEnd(' ','.') -cne $_ -or $_.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0}).Count){throw '文件清单有越界路径，停止清理。'}
         if($parts[-1].ToLowerInvariant() -in @('settings.json','secrets.dpapi','install-manifest.json','localhost-certificate.cer','localhost-certificate.dpapi') -or [IO.Path]::GetExtension($parts[-1]).ToLowerInvariant() -in @('.pfx','.cer','.dpapi')){$kept++;continue}
         if($parts.Count -gt 1 -and $parts[0] -notin @('data','wwwroot','LICENSES','source','voice')){$kept++;continue}
         if($parts[0] -eq 'voice' -and ($parts -join '/') -notmatch '^voice/(DeadlockVoiceWorker\.exe|runtimes/(?:cuda/|vulkan/)?win-x64/(?:whisper|ggml(?:-(?:base|cpu|cuda|vulkan))?-whisper)\.dll)$'){$kept++;continue}
-        if($parts.Count -eq 1 -and $parts[0] -notmatch '^(DeadlockTranslate\.(exe|pdb|staticwebassets\.endpoints\.json)|dlt_translate_dir\.vpk|pairing\.key|package-manifest\.json|Install\.cmd|Uninstall\.cmd|Launch(?:-Admin)?\.cmd|Settings\.cmd|Manage-Mod\.ps1|Find-Deadlock\.ps1|Game-SearchPaths\.ps1|Install-Safety\.ps1|Installer-(?:Transaction|Workflow)\.ps1|Vpk-Recovery\.ps1|Configure-Steam\.ps1|Export-Diagnostics\.cmd|Repair-GameConfig\.cmd|Trust-Local-Https\.(ps1|cmd)|Renew-Local-Https\.cmd|LICENSE|NOTICE|SOURCE\.txt|web\.config|README\.md|GUI-INSTALLER\.md|USER-GUIDE\.md|AI-INSTALL-GUIDE\.md|TEST-REPORT\.md|VALIDATION\.md|CHANGELOG\.md|THIRD-PARTY-NOTICES\.md|Steam-Launch-Options\.txt|使用说明-先读我\.txt|AI安装说明书\.txt)$'){$kept++;continue}
+        if($parts.Count -eq 1 -and $parts[0] -notmatch '^(DeadlockTranslate\.(exe|pdb|staticwebassets\.endpoints\.json)|dlt_translate_dir\.vpk|pairing\.key|package-manifest\.json|build-info\.json|Install\.cmd|Uninstall\.cmd|Launch(?:-Admin)?\.cmd|Settings\.cmd|Manage-Mod\.ps1|Find-Deadlock\.ps1|Game-SearchPaths\.ps1|Install-Safety\.ps1|Installer-(?:Transaction|Workflow)\.ps1|Vpk-Recovery\.ps1|Configure-Steam\.ps1|Backup-Maintenance\.(ps1|md)|UPDATE-\d+\.\d+\.\d+(?:\.\d+)?\.md|Export-Diagnostics\.cmd|Repair-GameConfig\.cmd|Trust-Local-Https\.(ps1|cmd)|Renew-Local-Https\.cmd|LICENSE|NOTICE|SOURCE\.txt|web\.config|README\.md|GUI-INSTALLER\.md|USER-GUIDE\.md|AI-INSTALL-GUIDE\.md|TEST-REPORT\.md|VALIDATION\.md|CHANGELOG\.md|THIRD-PARTY-NOTICES\.md|Steam-Launch-Options\.txt|使用说明-先读我\.txt|AI安装说明书\.txt)$'){$kept++;continue}
         $path=Full (Join-Path $runtime ($parts -join '\'));if(-not $path.StartsWith($runtime+'\',[StringComparison]::OrdinalIgnoreCase)){throw '清理目标超出程序目录。'};NoLinks $path
-        if(Test-Path -LiteralPath $path -PathType Leaf){if((Hash $path) -ne $entry.sha256.ToLowerInvariant()){$kept++;continue};$saved=Join-Path (Join-Path $backup 'removed-runtime') ($parts -join '\');[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($saved))|Out-Null;[IO.File]::Copy($path,$saved);if((Hash $saved) -ne $entry.sha256.ToLowerInvariant()){throw '删除前备份校验失败，保留原程序文件。'};if((Hash $path) -ne $entry.sha256.ToLowerInvariant()){$kept++;continue};Remove-DltTrackedFile $path $entry.sha256 'uninstall-runtime';$removed++}
+        if(Test-Path -LiteralPath $path -PathType Leaf){
+            if((Hash $path) -ne $entry.sha256.ToLowerInvariant()){$kept++;continue}
+            $saved=Join-Path (Join-Path $backup 'removed-runtime') ($parts -join '\')
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($saved))|Out-Null
+            [IO.File]::Copy($path,$saved)
+            if((Hash $saved) -ne $entry.sha256.ToLowerInvariant()){throw '删除前备份校验失败，保留原程序文件。'}
+            if((Hash $path) -ne $entry.sha256.ToLowerInvariant()){$kept++;continue}
+            Remove-DltTrackedFile $path $entry.sha256 'uninstall-runtime'
+            $removed++
+            for($folder=[IO.Path]::GetDirectoryName($path);$folder -ine $runtime;$folder=[IO.Path]::GetDirectoryName($folder)){
+                $null=$ownedDirectories.Add($folder)
+            }
+        }
+    }
+    # A clean runtime should be reusable on the first-install path. Prune only
+    # empty parents of verified files, without removing the chosen runtime root.
+    foreach($folder in $ownedDirectories | Sort-Object Length -Descending){
+        Test-DltStop
+        NoLinks $folder
+        if((Test-Path -LiteralPath $folder -PathType Container) -and -not @(Get-ChildItem -LiteralPath $folder -Force).Count){
+            [IO.Directory]::Delete($folder,$false)
+        }
     }
     return "已备份并移除 $removed 个原程序文件；保留 $kept 个不符合清单或被改动的文件。个人设置未删除。"
 }
@@ -673,6 +717,7 @@ try{
         'plan'{
             $game=ResolveGame;NoLinks $game
             $decision=ResolveInstall $game $q.runtime
+            Assert-DltQueuedUpdate $decision
             if($decision.runtimeChoice){$result=@{runtimeChoice=$decision.runtimeChoice;game=$game;runtime=$decision.runtime};break}
             $install=$decision.install;$runtime=$decision.runtime;$q.runtime=$runtime
             ValidateTargets $game $runtime $install -NewRuntime:([bool]$decision.runtimeMove)
@@ -730,10 +775,17 @@ try{
             if(Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue){throw '请退出 Deadlock 后再开始；不会强制结束游戏。'}
             $game=ResolveGame;NoLinks $game
             $decision=ResolveInstall $game $q.runtime
+            Assert-DltQueuedUpdate $decision
             if($decision.runtimeChoice){Throw-DltFault 'runtime-choice-required' 'runtime-preflight' $decision.runtime '程序目录未确认或已经变化，请重新选择并预览。'}
             $install=$decision.install;$runtime=$decision.runtime;$q.runtime=$runtime;$backup=Join-Path $state ('backups\gui-'+[Guid]::NewGuid().ToString('N'))
             if($q.reviewedRecordHash -and $q.reviewedRecordHash -ne $decision.recordHash){Throw-DltFault 'file-changed' 'record-review' (Join-Path $state 'install-manifest.json') '安装记录在预览后变化，请重新检查；尚未修改文件。'}
             ValidateTargets $game $runtime $install -NewRuntime:([bool]$decision.runtimeMove)
+            if($q.queuePreviousVersion){
+                $gameVpk=Get-DltGameVpkState $install (Join-Path $game 'game\citadel\addons') $runtime
+                if($gameVpk.state -ne 'ready' -or -not (Get-DltRuntimeIntegrity $runtime $install).healthy -or @(Conflicts $game $install).Count){
+                    Throw-DltFault 'queued-update-review' 'queued-update' '' '检测到文件变动或资源冲突，请在安装器中检查并确认。'
+                }
+            }
             if($q.reviewFingerprint){
                 $currentTarget=if($install){(Get-DltGameVpkState $install (Join-Path $game 'game\citadel\addons') $runtime).target}else{''}
                 if((Get-ReviewedFingerprint $game $runtime $currentTarget) -ne $q.reviewFingerprint){
@@ -814,12 +866,14 @@ try{
                     # Do not remove files while Steam still points to the translator unless manual mode was chosen.
                     if($q.configureSteam){Emit '正在移除此 Steam 目录中指向本程序的启动前缀…';$steamCleanup=RemoveSteamPrefixes $runtime $backup;$steamDone=$true}
                     if(-not (Normalize-DeadlockPath $game)){
-                        Emit '旧游戏已不完整，正在备份清理本程序的失效安装记录…';$recordFile=Join-Path $state 'install-manifest.json';$oldTarget=$install.target;NoLinks $oldTarget
-                        $savedVpk=$null
+                        Emit '旧游戏已不完整，正在备份清理本程序的失效安装记录…';$recordFile=Join-Path $state 'install-manifest.json'
+                        $oldVpk=Get-DltGameVpkState $install (Join-Path $game 'game\citadel\addons') $runtime
+                        $removedGame=@()
                         try{
-                            if(Test-Path -LiteralPath $oldTarget -PathType Leaf){if((Hash $oldTarget) -eq $install.vpkHash.ToLowerInvariant()){$savedVpk=$oldTarget+'.dlt-uninstalled-'+[Guid]::NewGuid().ToString('N')+'.bak';Move-DltTrackedFile $oldTarget $savedVpk 'uninstall-orphan-vpk'}else{$warnings+='旧 VPK 槽位内容已变更，已保留该文件。'}}
+                            foreach($path in @(Get-DltUninstallVpkTargets $oldVpk)){$removedGame+=Save-DltRemovedVpk $path (Join-Path $backup 'removed-game') $oldVpk.expectedHash}
+                            if($oldVpk.state -eq 'occupied'){$warnings+='旧 VPK 槽位内容已变更，已保留该文件。'}
                             if((Hash $recordFile) -ne $decision.recordHash){throw '安装记录在检查后变化。'};Move-DltTrackedFile $recordFile (Join-Path $backup 'uninstalled-install-manifest.json') 'uninstall-orphan-record'
-                        }catch{if($savedVpk -and -not(Test-Path -LiteralPath $oldTarget) -and (Hash $savedVpk) -eq $install.vpkHash.ToLowerInvariant()){[IO.File]::Move($savedVpk,$oldTarget)};throw}
+                        }catch{foreach($item in $removedGame){Write-DltAtomic $item.source ([IO.File]::ReadAllBytes($item.saved)) -ExpectedHash '-' -Stage 'rollback-uninstall-vpk'};throw}
                         $warnings+='旧游戏已移除或不完整，未改写其游戏配置；个人数据保留，可直接重新安装。'
                     }else{Emit '正在卸载本程序 VPK…';Run 'Manage-Mod.ps1' @('-Action','Uninstall','-PackageFolder',$runtime,'-GamePath',$game,'-StateDirectory',$state,'-NonInteractive')};$coreDone=$true
                     if($q.restoreConflicts){foreach($c in @($install.disabledConflicts|Where-Object {$_})){
@@ -832,8 +886,7 @@ try{
                         try{Run 'Trust-Local-Https.ps1' @('-RuntimeFolder',$runtime,'-StateDirectory',$state,'-RemoveTrust','-ConfirmTrust') 'remove-certificate'}
                         catch{$warnings+='证书信任未移除；可稍后使用原程序的证书脚本重试。'}
                     }
-                    # Runtime files are retained intentionally so repair, diagnostics and rollback remain available.
-                    if($q.removeRuntime){try{$warnings+=RemoveOwnedRuntime $runtime $backup}catch{$warnings+='程序清理未全部完成；已移除文件有备份，剩余文件保留。'}}else{$warnings+='程序文件和个人设置已保留；游戏 Mod 已卸载。可从完成页打开原目录。'}
+                    if($q.removeRuntime){try{Emit (RemoveOwnedRuntime $runtime $backup)}catch{$warnings+='游戏内组件已卸载，程序文件未全部清理。请查看卸载日志和备份。'}}else{Emit '游戏组件已卸载，可从完成页打开程序目录。'}
 
                 }else{throw '未知操作。'}
                 if($coreDone -and $q.mode -ne 'uninstall'){Set-DltTransactionPhase 'steam'}
@@ -851,7 +904,7 @@ try{
                     }catch{$optionalFailures+=Get-DltFault $_ 'steam-configuration';$warnings+='程序操作已完成，但 Steam 启动项未配置。请复制界面给出的启动项手动设置，或重试。'}
                 }
                 if($decision.runtimeMove -and -not $steamHandled){$warnings+='请在启动游戏前，将所选 Steam 账号的启动项切换到本次程序目录。'}
-                if(-not $q.configureSteam){$warnings+=if($q.mode -eq 'uninstall'){'请从所有相关 Steam 账号手动移除翻译启动前缀，避免残留启动项。'}else{'已按选择跳过 Steam 配置，请复制启动项到 Steam 后再启动游戏。'}}
+                if(-not $q.configureSteam -and -not $q.queuePreviousVersion){$warnings+=if($q.mode -eq 'uninstall'){'请从所有相关 Steam 账号手动移除翻译启动前缀，避免残留启动项。'}else{'已按选择跳过 Steam 配置，请复制启动项到 Steam 后再启动游戏。'}}
                 Test-DltStop
                 if($q.mode -eq 'uninstall' -or -not $q.configureSteam -or $steamHandled -or -not $env:DLT_INSTALL_JOURNAL){Complete-DltTransaction}
                 $result=@{pendingSteam=[bool]($env:DLT_INSTALL_JOURNAL -and $q.configureSteam -and -not $steamHandled -and $q.mode -ne 'uninstall');complete=($warnings.Count -eq 0);coreDone=$coreDone;steamDone=$steamDone;steamAccounts=@($script:DltSteamAccounts|Where-Object {$_});warnings=@($warnings);failures=@($optionalFailures);runtime=$runtime;backup=$backup;mode=$q.mode;reinstalled=[bool]$decision.reinstall;migrated=[bool]$decision.migration}

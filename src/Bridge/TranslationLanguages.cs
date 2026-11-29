@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace DeadlockTranslate;
@@ -13,6 +14,25 @@ public static class TranslationLanguages {
     ];
     public static TranslationLanguage Incoming(Settings settings)=>Resolve(settings.IncomingTargetLanguage,settings.IncomingCustomLanguage,settings.IncomingCustomLanguageCode);
     public static TranslationLanguage Outgoing(Settings settings)=>Resolve(settings.OutgoingTargetLanguage,settings.OutgoingCustomLanguage,settings.OutgoingCustomLanguageCode);
+    internal static bool IsChinese(TranslationLanguage language) =>
+        string.Equals(language.ServiceCode?.Split('-')[0], "zh", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool SkipChineseIncoming(string text, Settings settings, string? detectedLanguage = null)
+    {
+        if (!settings.IncomingSkipChinese || !IsChinese(Incoming(settings))) return false;
+        if (!string.IsNullOrEmpty(detectedLanguage))
+            return detectedLanguage.Split('-')[0].Equals("zh", StringComparison.OrdinalIgnoreCase);
+
+        int han = 0, latin = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (!Rune.IsLetter(rune)) continue;
+            if (rune.Value is >= 0x3400 and <= 0x9fff or >= 0xf900 and <= 0xfaff or >= 0x20000 and <= 0x323af) han++;
+            else if (rune.Value is >= 0x41 and <= 0x7a or >= 0xc0 and <= 0x24f or >= 0xff21 and <= 0xff5a) latin++;
+            else return false;
+        }
+        return han > 0 && han * 2 >= latin;
+    }
     public static TranslationLanguage Resolve(string id,string customName="",string customCode="") {
         if(id==null||customName==null||customCode==null)throw new ArgumentException("目标语言字段不能为空值");
         var preset=Presets.FirstOrDefault(p=>p.Id==id);

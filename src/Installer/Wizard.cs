@@ -20,14 +20,14 @@ public sealed partial class Wizard : Form {
     readonly CheckBox configure=new(){Text="自动配置所选 Steam 账号的启动项",Checked=true,AutoSize=true},stopSteam=new(){Text="允许正常退出并重新打开 Steam（不会强制结束）",Checked=true,AutoSize=true},admin=new(){Text="游戏需要管理员权限：启用管理员兼容启动",AutoSize=true},related=new(){Text="保留相关聊天/HUD Mod，并确认共存需要游戏验证",AutoSize=true},restoreConflicts=new(){Text="卸载时恢复本安装器曾停用、且未被改动的冲突包",Checked=true,AutoSize=true},removeCertificate=new(){Text="卸载时移除本程序证书信任（Windows 可能要求确认）",AutoSize=true},renew=new(){Text="续期或重新生成损坏证书（会备份旧证书）",AutoSize=true};
     readonly CheckedListBox conflicts=new(){CheckOnClick=true,Height=150,IntegralHeight=false};
     readonly CheckBox repairMissing=new(){AutoSize=true,Text="同意修复缺失/损坏的程序文件；自定义词库保留原样"};
-    readonly CheckBox removeRuntime=new(){AutoSize=true,Text="同时备份并移除清单匹配的程序文件（保留修改过的文件和个人设置）"};
+    readonly CheckBox removeRuntime=new(){AutoSize=true,Checked=true,Text="同时卸载同频后台与程序文件"};
     readonly List<string> log=new();readonly string state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate");
     readonly string logFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate-Installer","installer.log");
     string completedRuntime="";
     readonly InstallerAudit audit=new();readonly ResumeState? resume;bool resumeApplied;
     readonly CheckBox allowReadOnly=new(){AutoSize=true,Text="允许临时解除 gameinfo.gi 的只读属性；完成或失败后恢复"};
     readonly CheckBox repairGameVpk=new(){AutoSize=true,Text="恢复游戏翻译包或修复改名关联；保留其他 Mod 文件"};
-    public Wizard(bool preview=false,ResumeState? resume=null,bool maintenance=false,string[]? steamIds=null){
+    public Wizard(bool preview=false,ResumeState? resume=null,bool maintenance=false,string[]? steamIds=null,QueuedInstallRequest? queuedUpdate=null){
         this.preview=preview;
         this.resume=resume;
         requestedSteamIds=steamIds??resume?.UserIds??[];
@@ -40,14 +40,22 @@ public sealed partial class Wizard : Form {
         MinimumSize=new Size(Math.Min(MinimumSize.Width,area.Width),Math.Min(MinimumSize.Height,area.Height));
         Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
         BuildLayout();
-        mode.Items.AddRange(["安装 / 覆盖更新","修复已有安装","卸载游戏组件"]);mode.SelectedIndex=0;
+        mode.Items.AddRange(["安装 / 覆盖更新","修复已有安装","卸载同频"]);mode.SelectedIndex=0;
         mode.SelectedIndexChanged+=(_,_)=>RefreshModeControls();
         conflicts.HorizontalScrollbar=true;
         conflicts.ItemCheck+=(_,e)=>{if(conflicts.Items[e.Index] is Conflict {Kind:"related"})e.NewValue=CheckState.Unchecked;};
         next.Click+=async(_,_)=>await Next();previous.Click+=(_,_)=>{if(!busy&&step>0){step--;Draw();}};
         cancelScan.Click+=(_,_)=>{cancelScan.Enabled=false;operationCancellation?.Cancel();};
         FormClosing+=(_,e)=>{if(busy){e.Cancel=true;if(writing&&!suppressDialogs&&MessageBox.Show("安全停止安装并恢复后关闭？",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;closeAfterWork=true;operationCancellation?.Cancel();}};
-        FormClosed+=(_,_)=>{package.Dispose();releaseUpdates.Dispose();};Draw();if(!preview)Shown+=async(_,_)=>{await Prepare();if(steamOnly&&ready&&!closeAfterWork){step=1;Draw();}else if(maintenance&&ready&&!closeAfterWork)await ShowHealth();};
+        FormClosed+=(_,_)=>{package.Dispose();releaseUpdates.Dispose();};
+        Draw();
+        if(!preview)Shown+=async(_,_)=>{
+            await Prepare();
+            if(!ready||closeAfterWork)return;
+            if(queuedUpdate!=null)await ApplyQueuedUpdate(queuedUpdate);
+            else if(steamOnly){step=1;Draw();}
+            else if(maintenance)await ShowHealth();
+        };
     }
     string Mode=>mode.SelectedIndex switch{1=>"repair",2=>"uninstall",_=>"install"};
     static string Str(JsonElement e,string n,string fallback="")=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(n,out var p)&&p.ValueKind==JsonValueKind.String?p.GetString()??fallback:fallback;
@@ -98,7 +106,7 @@ public sealed partial class Wizard : Form {
             if(step==3&&!closeAfterWork){step=0;await Work(Inspect);}
             return;
         }
-        if(step==4){step=0;reviewed=null;await Work(Inspect);}
+        if(step==4){step=0;reviewed=null;if(Mode=="uninstall")mode.SelectedIndex=0;await Work(Inspect);}
     }
     private async Task<JsonElement?> RunWithBackendConfirmation(Dictionary<string,object?> request)
     {
@@ -132,19 +140,21 @@ public sealed partial class Wizard : Form {
         Log("安装诊断已导出。" );
     }catch(Exception e){MessageBox.Show(e.Message,Text);}}
     void ShowNotices(){using var window=new Form{Text="同频 · 许可与说明",Size=new Size(820,600),StartPosition=FormStartPosition.CenterParent,BackColor=bg};var text=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=card,ForeColor=ink,Font=Font};using var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("installer-notices.txt");text.Text=stream==null?"同频安装器遵循项目 GPL-3.0-only 许可。完整源码位于内置运行包的 source 目录；运行库使用其各自许可。":new StreamReader(stream).ReadToEnd();window.Controls.Add(text);window.ShowDialog(this);}
-    void ShowReleaseNotes(){
-        try { using var window=new ReleaseNotesWindow(); window.ShowDialog(this); }
-        catch(Exception e) when(e is IOException or JsonException or InvalidOperationException or FormatException){ MessageBox.Show("无法读取内置更新日志："+e.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Information); }
+    void ShowReleaseNotes() => ShowReleaseNotes(this);
+    void ShowReleaseNotes(IWin32Window owner){
+        try { using var window=new ReleaseNotesWindow(); window.ShowDialog(owner); }
+        catch(Exception e) when(e is IOException or JsonException or InvalidOperationException or FormatException){ MessageBox.Show(owner,"无法读取内置更新日志："+e.Message,Text,MessageBoxButtons.OK,MessageBoxIcon.Information); }
     }
-    public void ShowFirstVersionNotes(){
+    public void ShowFirstLaunchNotice(){
         if(preview)return;
         var marker=new InstallerAnnouncement(Path.GetDirectoryName(logFile)!);
         var show=true;
         string? revision=null;
-        try{revision=InstallerAnnouncement.ContentRevision(ReleaseHistory.Load().Current);show=marker.ShouldShow(InstallerVersion.Current,revision);}catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException or FormatException){audit.Record("update-announcement-marker-unavailable",new{type=e.GetType().Name});}
+        try{revision=InstallerAnnouncement.ContentRevision(ReleaseHistory.Load().Current,GameUpdateNoticeWindow.Content);show=marker.ShouldShow(InstallerVersion.Current,revision);}catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException or FormatException){audit.Record("update-announcement-marker-unavailable",new{type=e.GetType().Name});}
         if(!show)return;
         try{
-            using var window=new ReleaseNotesWindow(announcement:true);window.ShowDialog(this);
+            using var window=new GameUpdateNoticeWindow(owner=>ShowUpdates(owner,checkOnOpen:true),ShowReleaseNotes);
+            window.ShowDialog(this);
             if(revision!=null)marker.MarkSeen(InstallerVersion.Current,revision);audit.Record("update-announcement",new{shown=true,version=InstallerVersion.Current});
         }catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException){
             // A broken/missing marker or image must not prevent certificate preparation/install.

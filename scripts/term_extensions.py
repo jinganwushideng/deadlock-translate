@@ -169,6 +169,70 @@ PHRASES = {
  'добиваем базу':'一波拆家', 'бьем заднюю линию':'切后排', 'бейте заднюю линию':'打后排',
 }
 
+
+# Common chat expressions reviewed against the supplied gaming phrase list.
+PHRASES.update({
+    'gl': '祝好运', 'hf': '玩得开心', 'glhf': '祝好运，玩得开心',
+    'ggwp': '打得好，精彩对局', 'ggez': '轻松拿下', 'gg ez': '轻松拿下',
+    'bg': '这把打得不好', 'good game': '打得好', 'well played': '打得漂亮',
+    'good job': '干得好', 'nice try': '尽力了', 'nt team': '队友尽力了',
+    'wp team': '队友打得好', 'good luck': '祝好运', 'have fun': '玩得开心',
+    'nice shot': '枪法真准', 'nice one': '漂亮', 'thx': '谢谢',
+    'tyvm': '非常感谢', 'tysm': '太感谢了', 'yw': '不客气',
+    'no problem': '没问题', 'no worries': '别在意', 'nw': '别在意',
+    'dw': '别担心', 'dont worry': '别担心', "don't worry": '别担心',
+    'my fault': '我的锅', 'my mistake': '我的失误', 'all good': '没事',
+    'np mate': '没事兄弟', 'gg go next': '这把寄了，下一把', 'go next': '下一把吧',
+    'ff15': '十五投', 'lagging': '我好卡', 'high ping': '延迟好高',
+    'packet loss': '丢包了', 'fps drop': '掉帧了', 'crashed': '游戏崩溃了',
+    'reconnecting': '正在重连', '1 sec': '等我一秒', 'one sec': '等我一秒',
+    'gtg': '我得走了', 'g2g': '我得走了', 'cya': '回头见',
+    'im back': '我回来了', 'im dead': '我死了', 'respawning': '正在复活',
+    'no mic': '我没麦', 'muted': '被静音了', 'mute all': '全员静音了',
+    'check chat': '看下聊天框', 'read chat': '看下聊天框', 'idk': '我不知道',
+    'imo': '我觉得', 'imho': '个人觉得', 'tbh': '说实话',
+    'ngl': '不瞒你说', 'asap': '尽快', 'fyi': '顺便说下',
+    'btw': '顺便一提', 'nvm': '算了没事', 'plz': '拜托',
+    'pls': '拜托', 'kk': '好的', 'aight': '行',
+    'ayt': '行', 'w8': '等等', 'wait up': '等等我',
+    'hold on': '等一下', 'lol': '哈哈', 'lmao': '笑死',
+    'lmfao': '笑死我了', 'rofl': '笑喷了', 'wtf': '什么鬼',
+    'wth': '搞什么', 'omg': '天哪', 'omfg': '我的天哪',
+    'bruh': '兄弟离谱', 'oof': '嘶，好痛', 'rip': '寄了',
+    'unlucky': '太倒霉了', 'so close': '差一点', 'be careful': '小心点',
+    'watch out': '小心', 'look out': '当心', 'behind you': '你后面有人',
+    'behind me': '我后面有人', 'on me': '人在我这', 'follow me': '跟我来',
+    'come here': '过来这里', 'come mid': '来中路', 'come left': '来左路',
+    'come right': '来右路', 'all in': '全上', 'go in': '上',
+    'follow up': '跟上输出', 'full send': '直接梭哈冲了', 'send it': '冲了',
+    'pull back': '往后拉', 'run away': '快跑', 'get out': '快撤',
+    'save me': '救我', 'need backup': '需要支援', 'cover me': '掩护我',
+    'group mid': '中路集合', 'group up mid': '中路集合', 'spread out': '分散站位',
+    'dont engage': '别开团', "don't engage": '别开团', 'dont feed': '别送了',
+    "don't feed": '别送了', 'stop feeding': '别再送了', 'play for late': '拖后期打',
+    'we win late': '我们后期能赢', 'end game': '直接结束比赛', 'rush base': '直接冲基地',
+    'hit patron': '打守护神', 'hit tower': '拆塔', 'hit walker': '打机甲',
+    'focus tank': '集火前排', 'focus healer': '集火奶妈', 'focus support': '集火辅助',
+    'kill him': '杀了他', 'kill her': '杀了她', 'finish him': '补掉他',
+    'one more hit': '再打一下就死', 'hes one': '他丝血', "he's one": '他丝血',
+    'shes one': '她丝血', "she's one": '她丝血', 'no ammo': '没子弹了',
+    'im low': '我残血了', 'low health': '残血了', 'need healing': '需要治疗',
+    'heal me': '奶我一口', 'stun him': '控住他', 'silence him': '沉默他',
+    'cc him': '控制他', 'team diff': '团队差距', 'lane diff': '对线差距',
+    'mid diff': '中路差距', 'jungle diff': '野区差距', 'hard carry': '大核心带飞',
+    'spawn camp': '堵泉水', 'report him': '举报他', 'gg already': '已经寄了',
+    'open mid': '放中路了', 'we are cooked': '我们完蛋了', 'aimbot': '自瞄外挂',
+    'wallhack': '透视外挂', 'smurfing': '炸鱼开小号', 'inting': '故意送人头',
+    'griefing': '恶意搞心态', 'tryhard': '太拼了', 'ez': '轻松',
+    'ns': '打得漂亮', 'rn': '现在', 'ff': '投降',
+    'diff': '差距', 'gap': '差距', 'int': '送人头',
+    'feed': '送人头', 'throw': '失误葬送好局', 'carry': '带飞',
+    'clutch': '残局极限操作', 'winnable': '还能赢', 'unwinnable': '赢不了了',
+    'comeback': '翻盘', 'toxic': '搞心态/喷人', 'kiting': '拉扯风筝',
+    'flank': '绕后',
+})
+PHRASES.update({'g g': '打得好', 'e z': '轻松'})
+
 # Match whole expressions, never rewrite bare colours into a lane or team identity.
 for en,ru,zh in [('yellow','желтой','黄路'),('blue','синей','蓝路'),('purple','фиолетовой','紫路'),('green','зеленой','绿路')]:
     for source,target in [(f'missing {en}',f'{zh}敌人消失'),(f'missing from {en}',f'在{zh}消失了'),
@@ -177,7 +241,7 @@ for en,ru,zh in [('yellow','желтой','黄路'),('blue','синей','蓝路
                           (f'на {ru}',f'在{zh}'),(f'пушим по {ru}',f'推{zh}'),(f'пропал с {ru}',f'从{zh}消失了')]:
         PHRASES[source]=target
 
-AMBIGUOUS_PHRASES = {'lm','hm','inc','care','ss','re','dot','dps','cc','hp','regen','lifesteal','los'}
+AMBIGUOUS_PHRASES = {'lm','hm','inc','care','ss','re','dot','dps','cc','hp','regen','lifesteal','los', 'bg', 'carry', 'diff', 'feed', 'ff', 'flank', 'gap', 'int', 'ns', 'rn', 'throw'}
 AMBIGUOUS_HINTS = {
     'ss':'可能表示敌人消失；也可能是装备简称，须结合上下文',
     'ms':'可能表示移速（movement speed）或铜皮铁骨（Metal Skin），须结合上下文',

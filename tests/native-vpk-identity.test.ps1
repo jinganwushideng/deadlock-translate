@@ -11,6 +11,11 @@ Assert-Identity (Test-DltIndependentResources ($taskBase+$taskNative)) 'twelve-r
 Assert-Identity (Test-DltIndependentResources ($taskBase+$taskNative+$taskBuild)) 'eighteen-resource build translation package is accepted'
 $taskBrowser=@('panorama/scripts/dlt_build_transport.vjs_c','panorama/scripts/dlt_build_browser.vjs_c','panorama/layout/citadel_ui_build_selector.vxml_c')
 Assert-Identity (Test-DltIndependentResources ($taskBase+$taskNative+$taskBuild+$taskBrowser)) 'twenty-one-resource source and browser package is accepted'
+$taskToast=@('panorama/layout/dlt_toast.vxml_c','panorama/styles/dlt_toast.vcss_c')
+$taskVoice='panorama/layout/dlt_voice_captions.vxml_c'
+Assert-Identity (Test-DltIndependentResources ($taskBase+$taskNative+$taskToast)) 'Lite with the toast resources is accepted'
+Assert-Identity (Test-DltIndependentResources ($taskBase+$taskNative+$taskBuild+$taskBrowser+$taskToast+$taskVoice)) 'Full with the voice overlay and toast resources is accepted'
+Assert-Identity (-not(Test-DltIndependentResources ($taskBase+$taskNative+$taskToast[0]+$taskVoice))) 'partial toast resources with a voice overlay are rejected'
 Assert-Identity (-not(Test-DltIndependentResources ($taskBase+$taskNative+$taskBuild+$taskBrowser[0..1]))) 'incomplete browser adapter is rejected'
 Assert-Identity (-not(Test-DltIndependentResources ($taskBase+$taskNative+$taskBuild[0..4]))) 'partial build translation package is rejected'
 Assert-Identity (-not(Test-DltIndependentResources ($taskBase+$taskNative+$taskBuild[0..4]+'models/foreign.vmdl_c'))) 'foreign resource cannot replace a build translation resource'

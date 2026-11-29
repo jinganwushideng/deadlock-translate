@@ -103,6 +103,8 @@ for term in terms.values():
     # Emit the optional field even when blank. API saves serialize blank defaults
     # too, so future three-way updates must not mistake that for a player edit.
     term['legacyTarget']=legacy_by_english.get(term['english'].casefold(),'') if term['kind']=='name' else ''
+    if term['kind']=='phrase' and term['source'].isascii() and re.search('[a-zA-Z]',term['source']) and not term['ambiguous']:
+        term['english']=term['source']
 provenance.append({'file':str(root/'scripts/term_extensions.py'),'sha256':hashlib.sha256((root/'scripts/term_extensions.py').read_bytes()).hexdigest()})
 output=root/'src/Bridge/data/terms.json';output.parent.mkdir(parents=True,exist_ok=True)
 output.write_text(json.dumps(list(terms.values()),ensure_ascii=False,indent=2),encoding='utf-8')

@@ -6,11 +6,21 @@ internal static class Program {
     [STAThread]static void Main(string[] args){
         ApplicationConfiguration.Initialize();
         if(args.Length==2&&args[0] is "--release-notes-preview" or "--announcement-preview"){
-            try{ReleaseNotesWindow.SavePreviews(args[1],args[0]=="--announcement-preview");}catch{Environment.ExitCode=1;}return;
+            try{
+                if(args[0]=="--announcement-preview")GameUpdateNoticeWindow.SavePreviews(args[1]);
+                else ReleaseNotesWindow.SavePreviews(args[1]);
+            }catch{Environment.ExitCode=1;}
+            return;
         }
         var ownerIndex=Array.IndexOf(args,"--owner");
         using var identity=WindowsIdentity.GetCurrent();
         if(ownerIndex>=0&&(ownerIndex+1>=args.Length||args[ownerIndex+1]!=identity.User?.Value)){MessageBox.Show("请使用原 Windows 用户确认 UAC，不能切换到另一个管理员账户。没有执行安装。","同频安装器");return;}
+        QueuedInstallRequest? queuedUpdate = null;
+        var queueIndex = Array.IndexOf(args, "--queued-update");
+        if(queueIndex>=0){
+            try{queuedUpdate=QueuedInstallRequest.Parse(args,queueIndex);}
+            catch(ArgumentException e){MessageBox.Show(e.Message,"同频安装器");return;}
+        }
         ResumeState? resume=null;var resumeIndex=Array.IndexOf(args,"--resume");
         if(resumeIndex>=0){try{if(ownerIndex<0||resumeIndex+1>=args.Length)throw new IOException("恢复选择需要原用户标识。");resume=ResumeState.Load(args[resumeIndex+1],identity.User!.Value,InstallerVersion.Current);}catch(Exception e){MessageBox.Show(e.Message,"同频安装器");return;}}
         if(args.Length==2&&args[0]=="--verify-package"){
@@ -42,8 +52,8 @@ internal static class Program {
                 MessageBox.Show("Steam 账号选择无效，请在游戏设置中重新选择。","同频安装器");mutex.ReleaseMutex();return;
             }
         }
-        using var form=new Wizard(shot>=0||smoke>=0,resume,args.Contains("--maintenance"),steamIds);
-        if(smoke<0&&steamIds==null){form.Shown+=(_,_)=>form.ShowFirstVersionNotes();}
+        using var form=new Wizard(shot>=0||smoke>=0,resume,args.Contains("--maintenance"),steamIds,queuedUpdate);
+        if(smoke<0&&steamIds==null&&queuedUpdate==null){form.Shown+=(_,_)=>form.ShowFirstLaunchNotice();}
         try{
             if(shot>=0&&shot+1<args.Length){form.SavePreview(args[shot+1]);return;}
             if(smoke>=0&&smoke+1<args.Length){

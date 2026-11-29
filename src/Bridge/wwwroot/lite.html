@@ -32,11 +32,19 @@
 <section id="incoming" class="page"><article class="card">
 <label class="switch-line">启用接收翻译<input id="enabled" type="checkbox"></label>
 <label>译文语言<select id="incomingTargetLanguage"></select></label>
+<label class="switch-line">接收目标为中文时跳过中文聊天<input id="incomingSkipChinese" type="checkbox"></label>
 <div id="incomingCustomFields" class="grid" hidden>
 <label>自定义语言名称<input id="incomingCustomLanguage" maxlength="80"></label>
 <label>免费服务语言代码<input id="incomingCustomLanguageCode" maxlength="32" placeholder="如 nl"></label>
 </div>
 <label>翻译引擎<select id="mode"><option value="fast">免费翻译</option><option value="quality">大模型翻译</option></select></label>
+<label>大模型接收风格
+<select id="incomingTone"><option value="none">不调整</option><option value="natural">自然游戏口语</option><option value="literal">贴近原文</option><option value="concise">简短战术</option><option value="casual">日常随意</option><option value="playful">轻松生动</option><option value="custom">自定义</option></select>
+</label>
+<label id="incomingCustomToneFields" hidden>接收自定义提示词
+<textarea id="incomingCustomTone" maxlength="500" rows="3" placeholder="例如：用中文游戏口语，句子简短，保留原文褒贬和语气"></textarea>
+</label>
+<p class="hint">风格提示词只在大模型接收翻译时使用。</p>
 <p class="hint">译文跟随原消息，打开聊天记录可回看。</p>
 </article></section>
 <section id="outgoing" class="page" hidden><article class="card">
@@ -57,6 +65,13 @@
 <p class="hint" id="sendKeyStatus" role="status"></p>
 <p class="hint">打开游戏聊天框输入文字，再按已保存的快捷键收起聊天框并发送译文。普通回车按游戏原文发送。</p>
 <label>翻译引擎<select id="outgoingMode"><option value="fast">免费翻译</option><option value="quality">大模型翻译</option></select></label>
+<label>大模型发送语气
+<select id="outgoingTone"><option value="none">不调整</option><option value="polite">礼貌合作</option><option value="casual">自然随意</option><option value="concise">简短战术</option><option value="assertive">坚定直接</option><option value="playful">轻松诙谐</option><option value="custom">自定义</option></select>
+</label>
+<label id="outgoingCustomToneFields" hidden>发送自定义提示词
+<textarea id="outgoingCustomTone" maxlength="500" rows="3" placeholder="例如：像熟悉的队友交流，简短但礼貌，保留报点信息"></textarea>
+</label>
+<p class="hint">语气提示词只在大模型发送翻译时使用。</p>
 <label class="switch-line">附上原文<input id="outgoingDisplayMode" type="checkbox"></label>
 <p class="hint">每条最多 80 个字符，较长内容会在当前频道分条发送，最多 8 条。</p>
 </article></section>
@@ -70,7 +85,7 @@
 <h3>精简版更新</h3>
 <p class="lite-release-version">已安装 <strong id="installedLiteVersion"></strong></p>
 <p id="releaseState" class="hint" role="status">正在读取发布状态…</p>
-<div class="toolbar"><button id="checkUpdates">检查更新</button><button id="openUpdate" hidden>下载新版精简版</button></div>
+<div class="toolbar"><button id="checkUpdates">检查更新</button><button id="openUpdate" hidden>下载新版精简版</button><button id="cancelLiteUpdate" hidden>取消更新</button></div>
 </article></div></section>
 <article id="providerCard" class="card page" hidden>
 <h3>大模型服务</h3>

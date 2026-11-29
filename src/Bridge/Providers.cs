@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 namespace DeadlockTranslate;
 internal sealed class FastProviderBusyException : Exception;
 public interface ITranslator {
+    string? LocalIncoming(string text, Settings config) => null;
     Task<string> Fast(string text, Settings config, CancellationToken ct);
     Task<string> Quality(string text, string[] context, Settings config, CancellationToken ct);
 }
@@ -32,12 +33,18 @@ public sealed partial class Translators : ITranslator, IDisposable {
     private readonly SemaphoreSlim bingLock = new(1);
     private sealed record BingCredentials(string Key,string Token,string Ig,Uri Origin,DateTime Until);
     private BingCredentials? bing;
+    public string? LocalIncoming(string text, Settings config)
+    {
+        var language = TranslationLanguages.Incoming(config);
+        var exact = language.Id == "en" ? terms.ExactChatPhrase(text, language) : null;
+        exact ??= terms.Exact(text, config.BilingualNames, language.ChineseGlossary);
+        return exact == null ? null : terms.RenderChineseStyle(exact, text, language.ChineseGlossary && config.ChineseNameStyle == "legacy");
+    }
     public Task<string> Fast(string text, Settings config, CancellationToken ct) => Fast(text,config,ct,false);
     internal async Task<string> Fast(string text, Settings config, CancellationToken ct, bool background) {
         var language=TranslationLanguages.Incoming(config);
-        var exact = terms.Exact(text,config.BilingualNames,language.ChineseGlossary);
-        if(exact != null && (!background||language.ChineseGlossary||language.Id=="en"))
-            return terms.RenderChineseStyle(exact,text,language.ChineseGlossary&&config.ChineseNameStyle=="legacy");
+        if (!background && TranslationLanguages.SkipChineseIncoming(text, config)) return text;
+        if ((!background||language.ChineseGlossary||language.Id=="en") && LocalIncoming(text,config) is string exact) return exact;
         var protectedText = language.ChineseGlossary?terms.Protect(text,config.BilingualNames,true):terms.ProtectOutgoing(text);
         var target=TranslationLanguages.RequireServiceCode(language);
         using var admission=background ? fastSlots.TryEnterBackground() ?? throw new FastProviderBusyException()
@@ -145,10 +152,9 @@ public sealed partial class Translators : ITranslator, IDisposable {
     public Task<string> Quality(string text,string[] context,Settings config,CancellationToken ct) =>
         Quality(text,context,config,ct,"incoming");
     internal async Task<string> Quality(string text,string[] context,Settings config,CancellationToken ct,string category,Action<string>? onPartial=null) {
+        if (category != "voice" && TranslationLanguages.SkipChineseIncoming(text, config)) return text;
         using var receipt=Spend.Begin(category);
-        var language=TranslationLanguages.Incoming(config);
-        var exact=terms.Exact(text,config.BilingualNames,language.ChineseGlossary);
-        if(exact!=null){receipt.CompletedWithoutCharge();return terms.RenderChineseStyle(exact,text,language.ChineseGlossary&&config.ChineseNameStyle=="legacy");}
+        if(LocalIncoming(text,config) is string exact){receipt.CompletedWithoutCharge();return exact;}
         if(store.LlmSecretFor(config).Length==0)throw new InvalidOperationException("未配置大模型密钥");
         var result=await qualityMemo.Get(MemoKey("zh",text,context,config),TimeSpan.FromSeconds(config.LlmTimeoutSeconds),
             (token,publish)=>QualityUncached(text,context,config,token,config.LlmStreaming?publish:null),ct,onPartial);
@@ -158,8 +164,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
     private async Task<string> QualityUncached(string text, string[] context, Settings config, CancellationToken ct,Action<string>? onPartial) {
         var epoch=Interlocked.Read(ref qualityEpoch);var previous=providerIssues.GetValueOrDefault("llm");
         var language=TranslationLanguages.Incoming(config);
-        var exact=terms.Exact(text,config.BilingualNames,language.ChineseGlossary);
-        if(exact!=null) return terms.RenderChineseStyle(exact,text,language.ChineseGlossary&&config.ChineseNameStyle=="legacy"); // A curated exact phrase does not need another cloud request.
+        if(LocalIncoming(text,config) is string exact)return exact;
         var key = store.LlmSecretFor(config); if(key.Length == 0) throw new InvalidOperationException("未配置大模型密钥");
         var prepareStarted=System.Diagnostics.Stopwatch.GetTimestamp();
         var protectedText=language.ChineseGlossary?terms.Prepare(text,config.BilingualNames):terms.PrepareOutgoingNames(text);
@@ -183,6 +188,9 @@ public sealed partial class Translators : ITranslator, IDisposable {
     private static string NormalizeNames(string text,Dictionary<string,string> names){try{return Terms.NormalizeQualityNames(text,names);}catch(InvalidDataException){throw new TranslationOutputException(TranslationOutputFailure.NamesMissing);}}
     public Task<string> TranslateOutgoing(string text,Settings config,bool forceFast,CancellationToken ct)=>TranslateOutgoing(text,[],config,forceFast,ct);
     public async Task<string> TranslateOutgoing(string text,string[] context,Settings config,bool forceFast,CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();
+        if (terms.ExactChatPhrase(text, TranslationLanguages.Outgoing(config)) is string local)
+            return OutgoingStyle.ApplyCase(local, config);
         using var receipt=Spend.Begin("outgoing");
         var result=await TranslateOutgoingRaw(text,context,config,forceFast,ct);
         if(!forceFast&&(config.OutgoingMode=="quality"||config.OutgoingMode=="auto"&&store.Secret("llm").Length>0))receipt.CompletedWithoutCharge();

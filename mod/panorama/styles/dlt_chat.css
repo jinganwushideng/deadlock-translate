@@ -4,3 +4,127 @@
 .DltBubbleLayout .bubble_bg { ignore-parent-flow: true; width: 100%; height: 100%; }
 .DltLobbyTranslationRow { flow-children: right-wrap; height: fit-children; }
 .DltLobbyTranslationRow > .DltTranslation { width: 100%; max-width: 100%; }
+
+.DltVoiceCaptionViewport {
+    ignore-parent-flow: true;
+    width: 100%;
+    height: 100%;
+}
+
+#DltVoiceCaptions {
+    horizontal-align: center;
+    vertical-align: bottom;
+    width: 500px;
+    height: fit-children;
+    margin-bottom: 92px;
+    flow-children: down;
+    z-index: 180;
+}
+
+.DltVoiceCaptionRow {
+    horizontal-align: center;
+    width: 500px;
+    height: fit-children;
+    min-height: 38px;
+    margin-top: 5px;
+    padding: 5px 9px 5px 13px;
+    flow-children: right;
+    background-color: #131a17ed;
+    border: 1px solid #586d66;
+    border-radius: 4px;
+    box-shadow: 0px 2px 7px #080e0bb0;
+}
+
+.DltVoiceCaptionOlder { opacity: 0.77; }
+.DltVoiceCaption-live { border-color: #4e9a6f; }
+.DltVoiceCaption-waiting, .DltVoiceCaption-fast { border-color: #686456; }
+.DltVoiceCaption-done { border-color: #698a95; }
+
+.DltVoiceCaptionAccent {
+    ignore-parent-flow: true;
+    horizontal-align: left;
+    vertical-align: center;
+    width: 9px;
+    height: 100%;
+    margin-left: -15px;
+    transform: skew(-15deg, 0deg);
+    background-color: #7da7b8;
+}
+
+.DltVoiceCaption-live .DltVoiceCaptionAccent { background-color: #4e9a6f; }
+.DltVoiceCaption-waiting .DltVoiceCaptionAccent, .DltVoiceCaption-fast .DltVoiceCaptionAccent { background-color: #8a8578; }
+
+.DltVoiceCaptionMeta {
+    width: 61px;
+    height: fit-children;
+    margin-right: 9px;
+    flow-children: down;
+}
+
+.DltVoiceCaptionBody {
+    width: 400px;
+    height: fit-children;
+    flow-children: down;
+}
+
+.DltVoiceCaptionBadge {
+    width: 61px;
+    height: 24px;
+    padding: 0px 5px;
+    flow-children: right;
+    border-radius: 3px;
+    background-color: #536f78;
+}
+
+.DltVoiceCaption-live .DltVoiceCaptionBadge { background-color: #315b46; }
+.DltVoiceCaption-waiting .DltVoiceCaptionBadge, .DltVoiceCaption-fast .DltVoiceCaptionBadge { background-color: #625f53; }
+
+.DltVoiceCaptionMic {
+    width: 14px;
+    height: 16px;
+    margin-right: 4px;
+    vertical-align: center;
+    background-image: url("s2r://panorama/images/icons/icon_mic.vsvg");
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    wash-color: #fff7e6;
+}
+
+.DltVoiceCaptionLanguage {
+    vertical-align: center;
+    color: #fff7e6;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.DltVoiceCaptionText {
+    width: 400px;
+    color: #fff7e6;
+    font-size: 19px;
+    font-weight: bold;
+    white-space: normal;
+    text-overflow: ellipsis;
+    max-height: 96px;
+}
+
+.DltVoiceCaption-waiting .DltVoiceCaptionText, .DltVoiceCaption-fast .DltVoiceCaptionText { color: #d6d0c2; }
+
+.DltVoiceCaptionOriginal {
+    width: 400px;
+    margin-top: 1px;
+    color: #b9b5a8;
+    font-size: 13px;
+    white-space: normal;
+    text-overflow: ellipsis;
+    max-height: 30px;
+}
+
+.DltVoiceCaptionChip {
+    horizontal-align: center;
+    margin-top: 3px;
+    padding: 2px 5px;
+    color: #e2ddcf;
+    font-size: 11px;
+    border-radius: 2px;
+    background-color: #46453c;
+}

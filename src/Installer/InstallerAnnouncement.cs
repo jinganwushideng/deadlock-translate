@@ -18,7 +18,9 @@ public sealed class InstallerAnnouncement(string directory) {
         return parts.Length is 1 or 2&&System.Version.TryParse(parts[0],out _)&&(parts.Length==1||parts[1].Length==64&&parts[1].All(c=>char.IsAsciiDigit(c)||c is >= 'a' and <= 'f'));
     }
     static string Key(string version,string? revision){var key=revision==null?version:version+"|"+revision;if(!Valid(key))throw new ArgumentException("Invalid announcement version or revision");return key;}
-    public static string ContentRevision(ReleaseEntry entry)=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new{entry.Version,entry.Date,entry.Title,entry.Changes,entry.Notes}))).ToLowerInvariant();
+    public static string ContentRevision(ReleaseEntry entry, string? notice = null) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { entry.Version, entry.Date, entry.Title, entry.Changes, entry.Notes, Notice = notice }))).ToLowerInvariant();
     public bool ShouldShow(string version,string? revision=null){
         var key=Key(version,revision);var seen=Read();
         return revision==null?!seen.Any(k=>k.Split('|')[0]==version):!seen.Contains(key);

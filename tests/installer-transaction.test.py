@@ -59,6 +59,25 @@ class TransactionTests(unittest.TestCase):
         self.assertFalse((self.folder/'payload').exists())
         self.assertEqual(self.f.target.read_bytes(),self.f.vpk)
 
+    def test_interrupted_uninstall_restores_active_game_package(self):
+        installed = self.f.call('apply',transactionId=uuid.uuid4().hex)
+        self.assertTrue(installed['ok'],installed)
+        record = self.f.state/'install-manifest.json'
+        before = record.read_bytes()
+        marker = "else{Emit '游戏组件已卸载，可从完成页打开程序目录。'}"
+        self.interrupt_after(marker, mode='uninstall',removeRuntime=True)
+        self.assertFalse(self.f.target.exists())
+        self.assertFalse(record.exists())
+        self.assertEqual(list(self.f.runtime.iterdir()),[])
+        self.assertFalse(list(self.f.target.parent.glob('*.dlt-uninstall*')))
+        self.assertEqual(next(self.f.state.glob('backups/uninstall-*/removed-game/*.vpk')).read_bytes(), self.f.vpk)
+        result = self.f.call('restore-transaction',recoveryId=self.transaction)
+        self.assertTrue(result['ok'] and result['data']['restored'],result)
+        self.assertEqual(self.f.target.read_bytes(),self.f.vpk)
+        self.assertEqual(record.read_bytes(),before)
+        self.assertEqual((self.f.runtime/'data/terms.json').read_bytes(),b'[]')
+        self.assertTrue((self.f.runtime/'wwwroot/app.js').is_file())
+
     def test_second_operation_cannot_write_while_install_lock_is_held(self):
         lock = self.f.state/'installation-operation.lock'
         create = ctypes.windll.kernel32.CreateFileW

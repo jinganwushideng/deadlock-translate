@@ -53,9 +53,8 @@ public sealed partial class Wizard
         }
         if (Flag(plan, "reinstallSuggested"))
         {
-            mode.SelectedIndex = 0;
-            step = 0;
-            Log("没有可验证的安装记录。已切换重新安装，继续即可检查并恢复缺失文件。");
+            errorMessage = "没有可验证的安装记录。请先在本页恢复安装记录，再预览卸载。";
+            Log(errorMessage);
             return;
         }
         allowReadOnly.Checked = related.Checked = false;
