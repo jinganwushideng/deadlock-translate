@@ -1,5 +1,5 @@
 {
-  "version": "0.7.6.1",
+  "version": "0.7.6.2",
   "files": [
     {
       "file": ".gitattributes",
@@ -23,11 +23,11 @@
     },
     {
       "file": "build-info.json",
-      "sha256": "338200e086746ff6f83ec6a0873495c983d2e4c84a690ec3f7b989732ac3c109"
+      "sha256": "f4285d62df1fa3b0fd1d1e8a6adc9515032446c38680160c5161ed432677ff02"
     },
     {
       "file": "CHANGELOG.md",
-      "sha256": "4e2ec1d45a593f8d75c87c271ee0c0e1c544a2ff0b46a50a1d5bfeec3e3b2b53"
+      "sha256": "e0681a72d562294fa82965d88eb102d80ae7b116d083d725b05b0d4bb14811fb"
     },
     {
       "file": "CONTRIBUTING.md",
@@ -162,12 +162,16 @@
       "sha256": "9d2be42197e93a62a4ba4fb9dbf4fa8c8704a5c7c29c5b242d898c843e161488"
     },
     {
+      "file": "docs/UPDATE-0.7.6.2.md",
+      "sha256": "167d9f7a9a77dfba0948a7556aaca9cd699b80f6176a47aa233e5e0591df0f3a"
+    },
+    {
       "file": "docs/UPDATE-0.7.6.md",
       "sha256": "fc3077ba6012f83f9a7846c249a716552155b043742fcba656ac3524c4c567f9"
     },
     {
       "file": "docs/UPDATE-HISTORY.json",
-      "sha256": "b88a3c5da8a32dfe7058e8f61325a4def0b94363bc27329e56180e4e4b0141c9"
+      "sha256": "403e961187f23086bc3e1fddc85c933201f5ea16604a40647a3aace37da84b6b"
     },
     {
       "file": "docs/USER-GUIDE.md",
@@ -267,7 +271,7 @@
     },
     {
       "file": "mod/panorama/scripts/dlt_chat.js",
-      "sha256": "796ffa7493213f104ae7b48dea9b5c0e4e331d47be96c5fbe5ae94cadcb1bb5e"
+      "sha256": "6eac1f69a3134cca2544e6a037980e8d0b9cae8f6275a60050278d444522865f"
     },
     {
       "file": "mod/panorama/scripts/dlt_menu.js",
@@ -311,7 +315,7 @@
     },
     {
       "file": "README.md",
-      "sha256": "0971bf06532b3d665705422afc13a60fc541dc5ecf42878069c8c40e6545ef2a"
+      "sha256": "0c9219f91b093af2333904b368b89f4d4f9e3cb3f8049ab01ab886dbf672e0cd"
     },
     {
       "file": "scripts/Backup-Maintenance.ps1",
@@ -355,7 +359,7 @@
     },
     {
       "file": "scripts/export_source.py",
-      "sha256": "8ec28347418844989f781e7bab202d370defcc7dbb90a2969b13eb11bb9e8ffe"
+      "sha256": "afd7f2e314b7c4ec459d233c06819aff1e73b0564c7db3f3c1facf81724919f3"
     },
     {
       "file": "scripts/Find-Deadlock.ps1",
@@ -483,11 +487,11 @@
     },
     {
       "file": "src/Bridge/Bridge.csproj",
-      "sha256": "d2d0f20a98ba3d565ab87b7af4a5ab452c026392861e469e8df806f4d882b519"
+      "sha256": "9c51fb30e8eea29de15438b5affdc21f3f7b74f4030a3be0c831aeb5c16efd06"
     },
     {
       "file": "src/Bridge/BuildInfo.Generated.cs",
-      "sha256": "6ffd3f0b42c4a620dd6190ad621d3338177ee59711258a77fca37b91e9f2e59f"
+      "sha256": "a85cabfcad5493c3802e1688c40b7b9908e14208c6469e7362621ed571a37c85"
     },
     {
       "file": "src/Bridge/BuildRankNames.cs",
@@ -819,7 +823,7 @@
     },
     {
       "file": "src/Installer/Installer.csproj",
-      "sha256": "bc469c08674141e8619814f1e2c8f9e1256164c6909caf34e502fcc520310734"
+      "sha256": "238492aecac26eae88f204289e9335b39f301266a9c20ee7e0572eb6e251367b"
     },
     {
       "file": "src/Installer/InstallerAnnouncement.cs",
@@ -1751,7 +1755,7 @@
     },
     {
       "file": "version.json",
-      "sha256": "65232c6c362ecdf57266c92ef7d79b5125b5d5a529381a57260828ff2fc1cbc0"
+      "sha256": "f5f4d88ee2190a6f23b9848d763752b27f4bb17804532d06d42b51655411035d"
     }
   ],
   "scan": "known credential formats and personal Windows paths; not an exhaustive secret audit"
