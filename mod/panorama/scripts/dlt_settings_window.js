@@ -27,7 +27,7 @@ var DLTSettingsKeepOpen = function () { return true; };
     context = host;
     var page = context.FindChildTraverse('DltSettingsPage');
     root.__dltActiveSettingsHost = host; root.__dltActiveSettingsWindow = context;
-    var backgroundMode = '', unsavedSettings = false, sceneLease = null, surfaceProbeUntil = 0, consumedProbeTitle = '', probeOpacity = null, backdropPainted = false;
+    var backgroundMode = '', unsavedSettings = false, webOwnsSaveFeedback = false, sceneLease = null, surfaceProbeUntil = 0, consumedProbeTitle = '', probeOpacity = null, backdropPainted = false;
     var backdrop = context.FindChildTraverse('DltWindowBackdrop');
     // Source 2 forbids IDs on a layout root. The parent of our known backdrop is
     // the actual stylesheet root, independent of the script execution context.
@@ -134,9 +134,12 @@ var DLTSettingsKeepOpen = function () { return true; };
         paintBackdrop(); backgroundEvidence();
     }
     function backgroundFromTitle(title) {
-        var save = /:save:(clean|dirty|saving|error)$/.exec(String(title || ''));
-        if(save)unsavedSettings=save[1]!=='clean';
-        title=String(title || '').replace(/:save:(clean|dirty|saving|error)$/, '');
+        var save = /:save:(clean|dirty|saving|error|glossary|lite)$/.exec(String(title || ''));
+        if (save) {
+            unsavedSettings = save[1] !== 'clean';
+            webOwnsSaveFeedback = save[1] === 'glossary' || save[1] === 'lite';
+            title = title.slice(0, save.index);
+        }
         var match = /:background:(static|translucent|blur)$/.exec(String(title || ''));
         if (match) applyBackground(match[1]);
         return String(title || '').replace(/:background:(static|translucent|blur)$/, '');
@@ -156,7 +159,7 @@ var DLTSettingsKeepOpen = function () { return true; };
         help.SetHasClass('ShowHelp', !!kind);
         if(context.SetHasClass)context.SetHasClass('DltShowNativeHelp',!!kind);
         if (!kind || !valid(helpTitle) || !valid(helpText)) return;
-        if (kind === 'unsaved') { helpTitle.text = '修改尚未保存'; helpText.text = '请在页面重试自动保存、处理配置冲突，或明确撤销未保存修改后再关闭。词库需要单独保存。'; return; }
+        if (kind === 'unsaved') { helpTitle.text = '修改尚未保存'; helpText.text = '请在页面重试保存、处理冲突，或撤销未保存修改后再关闭。'; return; }
         helpTitle.text = kind === 'unknown' ? '未收到页面状态：若页面可操作，可继续使用' : '设置页连接未完成';
         helpText.text = '若下方空白或不可操作，先点“重新加载”，或在程序目录运行 Settings.cmd。游戏与同频应使用同一 Windows 用户。从 Steam 启动时会自动匹配权限，Windows 如弹出 UAC，请由原 Windows 用户确认。首次信任证书后请完整重启 Steam。';
     }
@@ -495,6 +498,7 @@ var DLTSettingsKeepOpen = function () { return true; };
     DLTSettingsClose = function (reason) {
         if (closed) return;
         if (editor && (reason === 'escape' || reason === 'page-escape')) { DLTEditorCancel(); return; }
+        if (webOwnsSaveFeedback && reason === 'escape') { DLTSettingsFocus(); return; }
         if(unsavedSettings && reason !== 'page-escape' && reason !== 'menu-hidden' && reason !== 'page-destroyed'){status.text='修改尚未保存，请在页面重试或撤销修改后关闭';connectionHelp('unsaved');return;}
         var canDelete = valid(host) && host.__dltSettingsHost === true && valid(parent(host));
         release();

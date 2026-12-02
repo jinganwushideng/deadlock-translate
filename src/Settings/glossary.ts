@@ -75,7 +75,8 @@ function showTermConflicts(remoteTag:string,remote:Term[]){
   try{await commitNativeEditor();}catch(e){setTermSaveStatus((e as Error).message,true);return;}
   if(JSON.stringify(terms)!==revision){showTermConflicts(remoteTag,remote);notice('词库草稿已变化，请重新核对冲突。',true);return;}
   conflicts.forEach((item,i)=>{const value=choices[i].value==='mine'?item.mine:item.theirs;if(value)merged.set(item.key,value);else merged.delete(item.key);});
-  terms=Array.from(merged.values());savedTerms=remote;termsTag=remoteTag;box.hidden=true;drawTerms();markTermsDraft();setTermSaveStatus('已合并，请点击「保存词库」。');
+  terms=Array.from(merged.values());savedTerms=remote;termsTag=remoteTag;box.hidden=true;drawTerms();markTermsDraft();
+  setTermSaveStatus(glossaryAutoSave?'词库已合并，等待自动保存。':'已合并，请点击「保存词库」。');
  };
  box.append(apply);
 }
@@ -125,7 +126,7 @@ function focusTerm(index:number){
   else row.scrollIntoView({block:'center'});
  }
 }
-bind('saveTerms',async()=>{
+async function persistTermsDraft(){
  if(!settingsInitialized)return;
  termsSaving=true;$<HTMLButtonElement>('discardTermsDraft').disabled=true;
  try{
@@ -142,7 +143,7 @@ bind('saveTerms',async()=>{
     savedTerms=snapshot;termsDirty=JSON.stringify(terms)!==JSON.stringify(snapshot);
     $('termConflicts').hidden=true;updateTermsHint();
     const message=termsDirty?'词库已保存，后续修改仍待保存。':addedAliases.length===1?'词库已保存。'+addedAliases[0]+'。':'词库已保存，发送翻译已使用新词库。';
-    setTermSaveStatus(message);notice(message);
+    setTermSaveStatus(message);if(!glossaryAutoSave)notice(message);
     return;
    }catch(e){
     if(!(e instanceof ApiError)||e.status!==409){
@@ -164,7 +165,7 @@ bind('saveTerms',async()=>{
  }finally{
   termsSaving=false;$<HTMLButtonElement>('discardTermsDraft').disabled=false;
  }
-});
+}
 bind('exportTerms',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(terms,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='deadlock-terms.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 bind('importTerms',()=>$<HTMLInputElement>('termFile').click());
 $('termFile').addEventListener('change',async()=>{
@@ -174,7 +175,9 @@ $('termFile').addEventListener('change',async()=>{
   const values=JSON.parse(await fileText(file));
   if(!Array.isArray(values)||values.length>5000||values.some(t=>!t||typeof t.source!=='string'||typeof t.target!=='string'||typeof t.english!=='string'||!['name','phrase'].includes(t.kind)||typeof t.ambiguous!=='boolean'||(t.legacyTarget!==undefined&&(typeof t.legacyTarget!=='string'||t.legacyTarget.length>150))||(t.outgoingStandalone!==undefined&&typeof t.outgoingStandalone!=='boolean')))throw new Error('词库格式不正确');
   await commitNativeEditor();
-  terms=values;drawTerms();markTermsDraft();notice('已载入词库，点击「保存词库」后生效。');
+  terms=values;drawTerms();markTermsDraft();
+  if(glossaryAutoSave)setTermSaveStatus('已载入词库，等待自动保存。');
+  else notice('已载入词库，点击「保存词库」后生效。');
  }catch(e){setTermSaveStatus((e as Error).message,true);notice((e as Error).message,true);}
  finally{input.value='';}
 });

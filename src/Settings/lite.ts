@@ -5,13 +5,47 @@ const inGame = location.pathname.startsWith('/in-game/');
 const loadId = new URLSearchParams(location.search).get('windowLoad') || '';
 const windowLoadSuffix = () => /^\d{1,9}$/.test(loadId) ? ':load:' + loadId : '';
 const backgroundSuffix = () => inGame ? ':background:static' : '';
-const saveSuffix = () => ':save:' + (dirty || termsDirty ? 'dirty' : 'clean');
+const saveSuffix = () => ':save:' + (termsDirty ? 'glossary' : dirty ? 'lite' : 'clean');
 let settingsClosing = false, settingsInitialized = false, settingsSignal = 0;
 let clipboardInProgress = false, settingsComposing = false;
 let dirty = false, saving: Promise<void> | null = null, activePage = 'incoming';
 let terms: Term[] = [], savedTerms: Term[] = [], termsTag = '', termsDirty = false, termsSaving = false;
+const glossaryAutoSave = true;
+let termsSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let termsSaveInFlight: Promise<void> | null = null, termsSaveFailed = false;
 let settingsRevision = '', current: Record<string, unknown> = {};
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let configSaveFailed = false;
+
+const saveLabels = {
+    loading: '正在读取', clean: '无待保存修改', pending: '待保存', editing: '编辑中',
+    saving: '正在保存', saved: '已保存', invalid: '需补全或修正', conflict: '有保存冲突',
+    failed: '保存失败', unavailable: '读取失败'
+};
+type SaveState = keyof typeof saveLabels;
+type SaveArea = 'config' | 'terms';
+const saveBadgeStates: Record<SaveArea, SaveState> = {config: 'loading', terms: 'loading'};
+
+function renderSaveBadge(area: SaveArea) {
+    const field = nativeEditorSession?.field;
+    const editing = area === 'terms' ? field?.closest('#termRows') : field && fields.includes(field.id);
+    const state = editing ? 'editing' : saveBadgeStates[area];
+    const badge = $(area + 'SaveBadge');
+    if (badge.dataset.state !== state) badge.dataset.state = state;
+    const label = (area === 'config' ? '翻译设置' : '词库') + ' · ' + saveLabels[state];
+    if (badge.textContent !== label) badge.textContent = label;
+}
+
+function setSaveBadge(area: SaveArea, state: SaveState) {
+    saveBadgeStates[area] = state;
+    renderSaveBadge(area);
+}
+
+function setConfigSaveStatus(state: SaveState, message: string) {
+    setSaveBadge('config', state);
+    $('configSaveDetail').textContent = message;
+    $('reloadLiteConfig').hidden = state !== 'conflict';
+}
 
 interface Window {
     DltSettingsNavigation?: {locateElement(element: HTMLElement): void};
@@ -30,9 +64,10 @@ async function api(path: string, method = 'GET', value?: unknown) {
     const headers: Record<string, string> = {'Content-Type': 'application/json', 'X-DLT-Request': '1'};
     if (method === 'PUT' && path === 'config') headers['If-Match'] = '"' + settingsRevision + '"';
     if (method === 'PUT' && path === 'terms') headers['If-Match'] = termsTag;
-    const bounded = path.startsWith('native-editor') || path.startsWith('hotkey/recording');
+    const settingsRequest = path === 'terms' || path === 'config';
+    const bounded = settingsRequest || path.startsWith('native-editor') || path.startsWith('hotkey/recording');
     const controller = bounded && typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), 5000) : undefined;
+    const timer = controller ? setTimeout(() => controller.abort(), settingsRequest ? 10000 : 5000) : undefined;
     try {
         const response = await fetch('/api/' + path, {
             method, headers, body: value === undefined ? undefined : JSON.stringify(value), signal: controller?.signal
@@ -44,6 +79,10 @@ async function api(path: string, method = 'GET', value?: unknown) {
         if (method === 'GET') return {items: body, tag};
         termsTag = tag;
         return body;
+    } catch (error) {
+        if (settingsRequest && controller?.signal.aborted) throw new Error('后台未及时响应，请重试。');
+        if (settingsRequest && error instanceof TypeError) throw new Error('无法连接翻译后台，请先恢复连接。');
+        throw error;
     } finally { clearTimeout(timer); }
 }
 
@@ -59,14 +98,72 @@ function bind(id: string, action: () => unknown | Promise<unknown>) {
 
 function publishSettingsState(state: 'ready' | 'error') {
     if (!inGame || settingsClosing) return;
+    renderSaveBadge('config');
+    renderSaveBadge('terms');
     if (nativeEditorSession?.id) publishNativeGeometry(true);
     else document.title = 'DLTSETTINGS:' + state + ':' + (++settingsSignal) + backgroundSuffix() + saveSuffix() + windowLoadSuffix();
 }
 
 function markTermsDraft() {
+    const wasDirty = termsDirty;
     termsDirty = true;
+    if ($('termConflicts').hidden) termsSaveFailed = false;
     updateTermsHint();
-    if (!termsSaving) setTermSaveStatus('词库有修改，请点击「保存词库」。');
+    if (!termsSaving && !termsSaveFailed) {
+        setSaveBadge('terms', 'pending');
+        setTermSaveStatus('词库修改待保存。填完词条并移开输入焦点后自动保存。');
+    }
+    if (!wasDirty) publishSettingsState('ready');
+    scheduleTermsAutoSave();
+}
+
+function scheduleTermsAutoSave() {
+    clearTimeout(termsSaveTimer);
+    if (!settingsInitialized || !termsDirty || settingsClosing || termsSaveInFlight || termsSaveFailed) return;
+    termsSaveTimer = setTimeout(() => {
+        const editingTerm = document.activeElement?.matches('#termRows input:not([type="checkbox"])');
+        if (settingsComposing || nativeEditorSession || editingTerm) {
+            setSaveBadge('terms', 'editing');
+            return;
+        }
+        // An empty row is still being created. Give it time to receive its first value.
+        if (terms.some(row => newTermRows.has(row) && !row.source.trim() && !row.target.trim() && !row.english.trim())) return;
+        void saveLiteTerms();
+    }, 500);
+}
+
+function showTermSaveFailure(message: string) {
+    termsSaveFailed = true;
+    if (activePage !== 'glossary') {
+        if (activePage === 'outgoing') void stopRecording();
+        showLitePage('glossary');
+    }
+    const conflict = !$('termConflicts').hidden;
+    const invalid = /第 \d+ 条|选词/.test(message);
+    setSaveBadge('terms', conflict ? 'conflict' : invalid ? 'invalid' : 'failed');
+    setTermSaveStatus(conflict ? '另一窗口也修改了词库。草稿已保留，请在下方核对并合并。' : message, true);
+}
+
+function saveLiteTerms(retry = false) {
+    if (termsSaveInFlight) return termsSaveInFlight;
+    clearTimeout(termsSaveTimer);
+    if (!termsDirty || (!retry && termsSaveFailed)) return Promise.resolve();
+    if (!$('termConflicts').hidden) return Promise.resolve();
+    termsSaveFailed = false;
+    setSaveBadge('terms', 'saving');
+    termsSaveInFlight = persistTermsDraft().then(() => {
+        setSaveBadge('terms', termsDirty ? 'pending' : 'saved');
+    }).catch(error => {
+        const message = (error as Error).message;
+        showTermSaveFailure(message);
+        const row = /第 (\d+) 条/.exec(message);
+        if (row) focusTerm(Number(row[1]) - 1);
+    }).finally(() => {
+        termsSaveInFlight = null;
+        publishSettingsState('ready');
+        scheduleTermsAutoSave();
+    });
+    return termsSaveInFlight;
 }
 
 const fields = [
@@ -109,9 +206,8 @@ function displaySendKey() {
 function stageSendKey(binding: string) {
     input('outgoingHotkey').value = binding;
     syncSendOptions(binding);
-    dirty = true;
+    markConfigDraft();
     displaySendKey();
-    scheduleAutoSave();
 }
 
 for (const name of sendOptions) input('send' + name).addEventListener('change', () => {
@@ -145,7 +241,7 @@ async function pollRecording(id: string, generation: number) {
     if (result.state === 'completed' && typeof result.binding === 'string' && result.binding) {
         void stopRecording();
         stageSendKey(result.binding);
-        await saveConfig().catch(error => notice(error.message,true));
+        await saveConfig().catch(() => {});
         return;
     }
     if (result.state !== 'arming' && result.state !== 'recording') {
@@ -220,15 +316,26 @@ function llmPresetFields(values: Record<string, unknown>) {
 
 async function saveConfig() {
     if (!settingsInitialized) return;
-    if (settingsComposing) throw new Error('请先完成输入法选词。');
-    await commitNativeEditor();
+    try {
+        if (settingsComposing) throw new Error('请先完成输入法选词。');
+        await commitNativeEditor();
+    } catch (error) {
+        setConfigSaveStatus('editing', (error as Error).message);
+        throw error;
+    }
     if (saving) await saving;
     if (!dirty) return;
     const values = settingsValues(), key = input('llmKey').value.trim();
     for (const [direction, label] of [['incoming', '接收'], ['outgoing', '发送']]) {
-        if (values[direction + 'Tone'] === 'custom' && !values[direction + 'CustomTone'])
-            throw new Error(`请填写${label}自定义提示词，或选择「不调整」。`);
+        if (values[direction + 'Tone'] === 'custom' && !values[direction + 'CustomTone']) {
+            const message = `请填写${label}自定义提示词，或选择「不调整」。`;
+            configSaveFailed = true;
+            setConfigSaveStatus('invalid', message);
+            throw new Error(message);
+        }
     }
+    configSaveFailed = false;
+    setConfigSaveStatus('saving', '正在将收发设置写入本机…');
     saving = (async () => {
         try {
             const result = await api('config', 'PUT', {...current, ...values, ...llmPresetFields(values), ...(key ? {llmKey: key} : {})});
@@ -243,21 +350,43 @@ async function saveConfig() {
             if (key && input('llmKey').value.trim() === key) input('llmKey').value = '';
             input('llmKey').placeholder = result.hasLlmKey ? '已保存 · 留空保持不变' : '填写密钥';
             dirty = JSON.stringify(settingsValues()) !== JSON.stringify(values) || !!input('llmKey').value.trim();
-            notice(dirty ? '已保存，后续修改待写入。' : '翻译设置已保存。');
+            setConfigSaveStatus(dirty ? 'pending' : 'saved', dirty ? '还有新修改，等待自动保存。' : '收发设置已保存到本机。');
+        } catch (error) {
+            configSaveFailed = true;
+            const conflict = error instanceof ApiError && error.status === 409;
+            setConfigSaveStatus(conflict ? 'conflict' : 'failed', conflict
+                ? '另一窗口已保存翻译设置。当前草稿仍保留。如需采用已保存的设置，可放弃本页草稿后重新读取。'
+                : '当前草稿已保留。' + (error as Error).message + ' 可以点击「保存翻译设置」重试。');
+            throw error;
+        } finally {
+            saving = null;
             publishSettingsState('ready');
-        } finally { saving = null; }
+            scheduleAutoSave();
+        }
     })();
     await saving;
 }
 
 function scheduleAutoSave() {
     clearTimeout(saveTimer);
-    if (!dirty || settingsClosing) return;
+    if (!dirty || settingsClosing || saving || configSaveFailed) return;
     saveTimer = setTimeout(() => {
-        if (settingsComposing || nativeEditorSession || document.activeElement instanceof HTMLInputElement ||
-            document.activeElement instanceof HTMLTextAreaElement) return;
-        void saveConfig().catch(error => notice(error.message, true));
+        const editingText = document.activeElement?.matches('textarea, input:not([type="checkbox"])');
+        if (settingsComposing || nativeEditorSession || editingText) {
+            setSaveBadge('config', 'editing');
+            return;
+        }
+        void saveConfig().catch(() => {});
     }, 500);
+}
+
+function markConfigDraft() {
+    const wasDirty = dirty;
+    dirty = true;
+    configSaveFailed = false;
+    if (!saving) setConfigSaveStatus('pending', '收发设置有修改。完成输入后会自动保存，也可以手动保存。');
+    if (!wasDirty) publishSettingsState('ready');
+    scheduleAutoSave();
 }
 
 for (const event of ['input', 'change']) document.addEventListener(event, e => {
@@ -265,47 +394,93 @@ for (const event of ['input', 'change']) document.addEventListener(event, e => {
     if (!settingsInitialized || clipboardInProgress) return;
     if (target.closest('#termRows')) { markTermsDraft(); return; }
     if (fields.includes(target.id) || target.id === 'llmKey') {
-        dirty = true;
+        markConfigDraft();
         refreshVisibility();
-        scheduleAutoSave();
     }
 });
-document.addEventListener('focusout', scheduleAutoSave);
+document.addEventListener('focusout', () => { scheduleAutoSave(); scheduleTermsAutoSave(); });
 document.addEventListener('compositionstart', () => { settingsComposing = true; });
-document.addEventListener('compositionend', () => { settingsComposing = false; scheduleAutoSave(); });
+document.addEventListener('compositionend', () => { settingsComposing = false; scheduleAutoSave(); scheduleTermsAutoSave(); });
 
-async function leaveSettings() {
+let leavingSettings: Promise<void> | null = null;
+function leaveSettings() {
+    if (settingsClosing) return Promise.resolve();
+    if (leavingSettings) return leavingSettings;
+    leavingSettings = finishLeavingSettings().finally(() => { leavingSettings = null; });
+    return leavingSettings;
+}
+
+async function finishLeavingSettings() {
     await stopRecording();
-    await saveConfig();
-    if (termsDirty || termsSaving) throw new Error('请先保存或撤销词库修改。');
+    if (nativeEditorSession?.field.closest('#termRows')) {
+        try { await commitNativeEditor(); }
+        catch (error) { showTermSaveFailure((error as Error).message); return; }
+    }
+    while (settingsInitialized && termsDirty && !termsSaveFailed) await saveLiteTerms();
+    if (termsDirty && termsSaveFailed) {
+        if (activePage !== 'glossary') showLitePage('glossary');
+        return;
+    }
+    try { while (settingsInitialized && !configSaveFailed && (dirty || saving || nativeEditorSession)) await saveConfig(); }
+    catch {
+        if (activePage !== 'incoming' && activePage !== 'outgoing') showLitePage('incoming');
+        return;
+    }
+    if (configSaveFailed && dirty) {
+        if (activePage !== 'incoming' && activePage !== 'outgoing') showLitePage('incoming');
+        return;
+    }
     if (!inGame) { window.close(); return; }
     settingsClosing = true;
     document.title = 'DLTSETTINGS:close' + windowLoadSuffix();
 }
 
-bind('saveLite', saveConfig);
+bind('saveLite', () => saveConfig().catch(() => {}));
 bind('closeLite', leaveSettings);
+bind('reloadLiteConfig', async () => {
+    const draft = JSON.stringify(settingsValues());
+    const key = input('llmKey').value;
+    const settings = await api('config');
+    if (draft !== JSON.stringify(settingsValues()) || key !== input('llmKey').value || saving) return;
+    clearTimeout(saveTimer);
+    dirty = configSaveFailed = false;
+    input('llmKey').value = '';
+    loadConfigFields(settings);
+    setConfigSaveStatus('clean', '已重新读取上次保存的收发设置。');
+    publishSettingsState('ready');
+});
+bind('saveTerms', async () => {
+    try { await commitNativeEditor(); }
+    catch (error) { showTermSaveFailure((error as Error).message); return; }
+    await saveLiteTerms(true);
+});
 document.addEventListener('keydown', event => {
     if (!inGame || event.key !== 'Escape') return;
     event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat || leavingSettings || settingsClosing) return;
     if (nativeEditorSession) void cancelNativeEditor();
     else if (recordingActive) void stopRecording();
     else void leaveSettings().catch(error => notice(error.message, true));
 });
 bind('discardTermsDraft', async () => {
+    clearTimeout(termsSaveTimer);
+    if (termsSaveInFlight) return;
     await cancelNativeEditor();
     terms = clone(savedTerms);
     termsDirty = false;
+    termsSaveFailed = false;
     $('termConflicts').hidden = true;
     drawTerms();
+    setSaveBadge('terms', 'clean');
     setTermSaveStatus('已恢复到上次保存的词库。');
+    publishSettingsState('ready');
 });
 
 bind('pasteLiteKey', async () => {
     const result = await api('settings/paste-secret', 'POST', {field: 'llmKey'});
     input('llmKey').value = result.value;
-    dirty = true;
-    notice('密钥已粘贴，请点击「保存翻译设置」。');
+    markConfigDraft();
 });
 
 let updateTimer: ReturnType<typeof setTimeout> | undefined;
@@ -344,30 +519,31 @@ bind('bilibili', () => api('community/bilibili', 'POST'));
 bind('github', () => api('community/github', 'POST'));
 
 const pages = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-lite-page]'));
+function showLitePage(page: string) {
+    activePage = page;
+    const configPage = page === 'incoming' || page === 'outgoing';
+    $('configSaveBadge').hidden = $('configSavePanel').hidden = $('saveLite').hidden = !configPage;
+    $('termsSaveBadge').hidden = page !== 'glossary';
+    for (const entry of pages) {
+        const active = entry.dataset.litePage === page;
+        entry.classList.toggle('active', active);
+        $(entry.dataset.litePage!).hidden = !active;
+        if (active) $('pageTitle').textContent = entry.textContent;
+    }
+    $('contentScroll').scrollTop = 0;
+    refreshVisibility();
+}
 bind('updateBadge', () => pages.find(button => button.dataset.litePage === 'author')?.click());
 for (const button of pages) button.addEventListener('click', async () => {
     try {
         await commitNativeEditor();
         if (activePage === 'outgoing' && button.dataset.litePage !== 'outgoing') await stopRecording();
-        activePage = button.dataset.litePage!;
-        for (const entry of pages) {
-            const active = entry === button;
-            entry.classList.toggle('active', active);
-            $(entry.dataset.litePage!).hidden = !active;
-        }
-        $('pageTitle').textContent = button.textContent;
-        $('contentScroll').scrollTop = 0;
-        refreshVisibility();
+        showLitePage(button.dataset.litePage!);
         if (activePage === 'author') renderUpdate(await api('updates'));
     } catch (error) { notice((error as Error).message, true); }
 });
 
-void Promise.all([api('config'), api('terms'), api('languages'), api('updates')]).then(([settings, glossary, languages, update]) => {
-    for (const direction of ['incoming', 'outgoing']) {
-        const select = $<HTMLSelectElement>(direction + 'TargetLanguage');
-        for (const language of languages) select.add(new Option(language.name, language.id));
-        select.add(new Option('自定义语言', 'custom'));
-    }
+function loadConfigFields(settings: {settings: Record<string, unknown>; revision: string; hasLlmKey: boolean}) {
     current = settings.settings;
     settingsRevision = settings.revision;
     for (const key of fields) {
@@ -379,15 +555,33 @@ void Promise.all([api('config'), api('terms'), api('languages'), api('updates')]
     input('llmKey').placeholder = settings.hasLlmKey ? '已保存 · 留空保持不变' : '填写密钥';
     syncSendOptions(input('outgoingHotkey').value);
     displaySendKey();
+    refreshVisibility();
+}
+
+void Promise.all([api('config'), api('terms'), api('languages'), api('updates')]).then(([settings, glossary, languages, update]) => {
+    for (const direction of ['incoming', 'outgoing']) {
+        const select = $<HTMLSelectElement>(direction + 'TargetLanguage');
+        for (const language of languages) select.add(new Option(language.name, language.id));
+        select.add(new Option('自定义语言', 'custom'));
+    }
+    loadConfigFields(settings);
     terms = glossary.items;
     termsTag = glossary.tag;
     savedTerms = clone(terms);
     drawTerms();
-    refreshVisibility();
     renderUpdate(update);
     if (update.available) notice('同频精简版 ' + update.version + ' 已发布，在「作者信息」查看。');
     $('connection').textContent = '后台已连接';
     settingsInitialized = true;
+    setConfigSaveStatus('clean', '收发设置已从本机读取。');
+    setSaveBadge('terms', 'clean');
+    setTermSaveStatus('词库已从本机读取。');
     publishSettingsState('ready');
     window.addEventListener('pagehide', () => clearTimeout(updateTimer), {once:true});
-}).catch(error => { notice(error.message, true); publishSettingsState('error'); });
+}).catch(error => {
+    $('connection').textContent = '设置未加载';
+    setConfigSaveStatus('unavailable', '无法读取当前设置。' + error.message + ' 可重新打开设置再试。');
+    setSaveBadge('terms', 'unavailable');
+    setTermSaveStatus('设置页未能读取词库，请重新打开设置。', true);
+    publishSettingsState('error');
+});

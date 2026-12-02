@@ -23,7 +23,7 @@
     },
     {
       "file": "build-info.json",
-      "sha256": "b59f411d0358e2f606118573240f0d86ee7da8df6e134ad749027f1c4f91b7f7"
+      "sha256": "e8c0e4a4f8e42509cccc7eaba36b0519668ce36f436c06ed93561dd95c66c8f9"
     },
     {
       "file": "CHANGELOG.md",
@@ -83,15 +83,15 @@
     },
     {
       "file": "docs/LITE-CHANGELOG.md",
-      "sha256": "60caaf7b5e484a23f3897216de5a9eac5f972dcb9b66e6f68ad3573cffa8e27f"
+      "sha256": "0433b3ff98c149a610e59c5e6e133e2c242df9de283d5f4081c3b5a9e97c5b8f"
     },
     {
       "file": "docs/LITE-UPDATE-HISTORY.json",
-      "sha256": "7c9b1a141b5f791982eb34b2e94616abf42e89afa9ed20cf9dd95a2abd6b0095"
+      "sha256": "01063813e68555223c6156a5d4a8cc87d1e7d992631cdd37cc0d9b6468fe24cb"
     },
     {
       "file": "docs/LITE.md",
-      "sha256": "8dc34f94b11994485fb614c011953c47fa46e1bf3e3958fb7c1141ae15c037e6"
+      "sha256": "2639953d530c193464a979638825596b9f4491f044f4955710c51517eeb08720"
     },
     {
       "file": "docs/NATIVE-BUBBLE-ANALYSIS-0.6.20.md",
@@ -275,7 +275,7 @@
     },
     {
       "file": "mod/panorama/scripts/dlt_chat.js",
-      "sha256": "147aead714e006180bc1ba3def56f8af75b358017fdd6a03c2890cb281a708f7"
+      "sha256": "aa199ebfc9381d016bf1efca330a9098088b89c588b0d0484081273948df5af9"
     },
     {
       "file": "mod/panorama/scripts/dlt_menu.js",
@@ -287,7 +287,7 @@
     },
     {
       "file": "mod/panorama/scripts/dlt_settings_window.js",
-      "sha256": "512dc072cbd49f2b2a1e13791d11c35f92b5fc71f1058277bc67cce51fcd27cf"
+      "sha256": "5b40feccdf971b2255661aca318d5de070d10c70c1ac3ecd1dea20fb0433b8b5"
     },
     {
       "file": "mod/panorama/styles/dlt_build_text.css",
@@ -319,7 +319,7 @@
     },
     {
       "file": "README.md",
-      "sha256": "25b52e8b79399b1d9e2968becc71884862da299588df29a26f7f7f94125ce13a"
+      "sha256": "0aac38fdc72e4c78eb679919901e843d125f17b896674cfa795ca552ae2c189a"
     },
     {
       "file": "scripts/Backup-Maintenance.ps1",
@@ -387,7 +387,7 @@
     },
     {
       "file": "scripts/Installer-Workflow.ps1",
-      "sha256": "e4f5e6c78191ff5427e24faa250ae2c714eb7aa1060988124cdc73efe000123d"
+      "sha256": "d75678a84c63e55c3c9e311df08c8d6c1f39fef227aab3ed1fadc2963db4ade8"
     },
     {
       "file": "scripts/Launch-Admin.cmd",
@@ -495,7 +495,7 @@
     },
     {
       "file": "src/Bridge/BuildInfo.Generated.cs",
-      "sha256": "386eeb2df3642da57074ea9050060ca246b5c1c4c8256afb31f99f093647802a"
+      "sha256": "69aa71097e489c878352a79ef21a17ed3de3647f5ddbfbf3c8b7bd66e5d9de0f"
     },
     {
       "file": "src/Bridge/BuildRankNames.cs",
@@ -791,7 +791,7 @@
     },
     {
       "file": "src/Bridge/wwwroot/lite.html",
-      "sha256": "4f297fa6d0e6df0bdba4fc3a6a9f460e2f9727f635d566f11a5bdca25195bad1"
+      "sha256": "82988db09e2239a52d2cdb805b9f3b05f05dc89c4be1329c52bb4234309f7cb9"
     },
     {
       "file": "src/Bridge/wwwroot/settings-background-v3-flat.png",
@@ -811,7 +811,7 @@
     },
     {
       "file": "src/Bridge/wwwroot/style.css",
-      "sha256": "625ac0a1ad7882e727b85d54246d3c561cbc77b297a785ca9d75aa80f8e6ed52"
+      "sha256": "30960fcd180f4c1653339e7d715ee6292510f353a965119691df485e34a25d70"
     },
     {
       "file": "src/Bridge/wwwroot/voice-benchmark.json",
@@ -883,7 +883,7 @@
     },
     {
       "file": "src/Installer/Wizard.Maintenance.cs",
-      "sha256": "f3f5be1717afc6d8daea20b152fe9098d9bdeefe8c1e2cd2becc6220444dade2"
+      "sha256": "feaa88a8ed15f5f6f4995e323150162c771be18ec07278223e3e61bf41a8db18"
     },
     {
       "file": "src/Installer/Wizard.QueuedUpdate.cs",
@@ -907,15 +907,15 @@
     },
     {
       "file": "src/Settings/glossary.ts",
-      "sha256": "2dcce1cb80d36ea999411f42c3a2d265e23a53200c88ba274463265e8b15ad16"
+      "sha256": "cf504fe17c3a68094c1b7cfe9765ac115b563fc6059b7a26d2c757c34615da08"
     },
     {
       "file": "src/Settings/lite.ts",
-      "sha256": "7ddd43acc22492be521fcc7ff7a581bb9816af12b4c3a06612e03c5e839cb8cf"
+      "sha256": "30269079cdac420b50843541638a6e0ff0db9559dc4252be5936483459326c68"
     },
     {
       "file": "src/Settings/native-input.ts",
-      "sha256": "336bbe87de07f3e881dba39e4be675a3d103659bb219af80f5e2aaf0790ae455"
+      "sha256": "199c9b3041405a40d1cfa2c270b61ea08de0d20548be1c220fd6c277d36f2952"
     },
     {
       "file": "src/Settings/package-lock.json",
@@ -927,7 +927,7 @@
     },
     {
       "file": "src/Settings/persistence.ts",
-      "sha256": "42041dba6af240a44c1bcdb36af53871bdfaa57e3fd7b32b820f6f9d9eb93dd9"
+      "sha256": "717e699a5f3cddb87922ed64dc989386d32da3deedd7b637ffcbdb8640260c16"
     },
     {
       "file": "src/Settings/tsconfig.json",
@@ -1371,7 +1371,7 @@
     },
     {
       "file": "tests/lite-settings.test.cjs",
-      "sha256": "08c4deca89b3586b0245ae428a6620e565963ae7e82627408e671c03598c35b2"
+      "sha256": "143f9f880c2003bef7d60d86abff085717bd96a1bc554ab0aa2685ab7f85a034"
     },
     {
       "file": "tests/live-corpus.cjs",
@@ -1643,7 +1643,7 @@
     },
     {
       "file": "tests/settings-reload.test.cjs",
-      "sha256": "ec11bca08bf554a74e8befe83cfffea53a115ec31a2c46b2612bdb43eb3c965b"
+      "sha256": "8fc9e7773a8c1054690c30a77da3e96d103f0244cca954709a97749dec8e45bf"
     },
     {
       "file": "tests/settings-surface-alpha.test.cjs",
@@ -1763,7 +1763,7 @@
     },
     {
       "file": "version.json",
-      "sha256": "800458432e47f14f2d47b5a8bda2b3bb5c618b5ac84e865f11d6d3929baa889f"
+      "sha256": "cfcdc74abc61b0592339fb8a5c04559ec3cbc3bbd12e15d655215e8bc8688b5a"
     }
   ],
   "scan": "known credential formats and personal Windows paths; not an exhaustive secret audit"

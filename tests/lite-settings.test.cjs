@@ -45,6 +45,7 @@ const port = () => new Promise(resolve => {
         page.on('pageerror', error => errors.push(error.message));
         await page.goto(base+'/in-game/'+key+'?windowProtocol=2&windowLoad=1');
         await page.waitForFunction(() => document.title.startsWith('DLTSETTINGS:ready:'));
+        assert.equal(await page.locator('#configSaveBadge').getAttribute('data-state'),'clean');
         assert.equal(await page.locator('[data-lite-page]').count(),4);
         assert.equal(await page.locator('#mode').inputValue(),'fast');
         assert.equal(await page.locator('#incomingTargetLanguage').inputValue(),'ja');
@@ -52,6 +53,7 @@ const port = () => new Promise(resolve => {
         await page.locator('#incomingSkipChinese').check();
         await page.locator('#saveLite').click();
         await page.waitForFunction(async()=> (await (await fetch('/api/config')).json()).settings.incomingSkipChinese === true);
+        await page.waitForFunction(() => document.querySelector('#configSaveBadge').dataset.state === 'saved');
         assert(await page.locator('#providerCard').isHidden());
         await page.locator('#mode').selectOption('quality');
         await page.locator('#providerCard').waitFor({state:'visible'});
@@ -101,7 +103,12 @@ const port = () => new Promise(resolve => {
         assert.equal(config.voiceInputEnabled,false);
         assert.equal(config.buildTextAutoEnabled,false);
         await page.locator('[data-lite-page="glossary"]').click();
+        assert.equal(await page.locator('#termsSaveBadge').getAttribute('data-state'),'clean');
         assert.equal(await page.locator('#termRows input').first().inputValue(),'尖尖头');
+        await page.locator('#termRows input').first().click();
+        await page.waitForFunction(() => document.querySelector('#termsSaveBadge').dataset.state === 'editing');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.querySelector('#termsSaveBadge').dataset.state === 'clean');
         await page.locator('#addTerm').click();
         await page.locator('#inputRecoveryButton').click();
         await page.locator('#directSettingsInput').click();
@@ -109,8 +116,9 @@ const port = () => new Promise(resolve => {
         await row.getByRole('textbox',{name:'匹配词',exact:true}).fill('大和哥');
         await row.getByRole('textbox',{name:'中文译名',exact:true}).fill('大和');
         await row.getByRole('textbox',{name:'标准英文名',exact:true}).fill('Yamato');
-        await page.locator('#saveTerms').click();
+        await page.locator('#termSearch').click();
         await page.waitForFunction(() => document.querySelector('#termSaveStatus').textContent.includes('词库已保存'));
+        assert.equal(await page.locator('#termsSaveBadge').getAttribute('data-state'),'saved');
         const reply = await page.evaluate(async () => (await (await fetch('/api/test',{
             method:'POST',headers:{'Content-Type':'application/json','X-DLT-Request':'1'},
             body:JSON.stringify({direction:'outgoing',provider:'fast',text:'大和哥'})
@@ -212,8 +220,73 @@ const port = () => new Promise(resolve => {
         assert.deepEqual(await page.evaluate(async key => [
             (await fetch('/api/voice')).status, (await fetch('/build-text/'+key)).status
         ],key),[404,404]);
+
+        let failedGlossaryWrites = 0, finishFailure, reportFailedWrite;
+        const allowFailure = new Promise(resolve => { finishFailure = resolve; });
+        const failedWrite = new Promise(resolve => { reportFailedWrite = resolve; });
+        const failGlossarySave = async route => {
+            if (route.request().method() !== 'PUT') return route.fallback();
+            failedGlossaryWrites++;
+            reportFailedWrite();
+            await allowFailure;
+            return route.fulfill({status:503,json:{error:'模拟词库暂不可写'}});
+        };
+        await page.route('**/api/terms', failGlossarySave);
+        await page.locator('[data-lite-page="glossary"]').click();
+        await page.locator('#inputRecoveryButton').click();
+        await page.locator('#directSettingsInput').click();
+        const edited = page.locator('#termRows tr').first().getByRole('textbox',{name:'中文译名',exact:true});
+        await edited.fill('大和测试');
+        await page.locator('[data-lite-page="outgoing"]').click();
+        await page.keyboard.press('Escape');
+        await Promise.race([failedWrite, delay(3000).then(() => assert.fail('Escape did not submit the glossary'))]);
+        assert.equal(await page.locator('#termsSaveBadge').getAttribute('data-state'),'saving');
+        await page.keyboard.press('Escape');
+        assert(await page.locator('#outgoing').isVisible());
+        finishFailure();
+        await page.locator('#glossary').waitFor({state:'visible'});
+        assert.equal(await page.locator('#termsSaveBadge').getAttribute('data-state'),'failed');
+        assert.match(await page.locator('#termSaveStatus').innerText(),/草稿已保留.*模拟词库暂不可写/);
+        assert.equal(await edited.inputValue(),'大和测试');
+        for (let i=0; i<3; i++) await page.keyboard.press('Escape');
+        assert.equal(failedGlossaryWrites,1);
+        assert.match(await page.title(),/:save:glossary:load:1$/);
+        await page.unroute('**/api/terms',failGlossarySave);
+        await page.locator('#saveTerms').click();
+        await page.waitForFunction(() => document.title.endsWith(':save:clean:load:1'));
+
+        const rejectConfigSave = route => route.request().method() === 'PUT'
+            ? route.fulfill({status:409,json:{error:'fixture conflict'}}) : route.fallback();
+        await page.route('**/api/config',rejectConfigSave);
+        await page.locator('[data-lite-page="incoming"]').click();
+        const skipChinese = page.locator('#incomingSkipChinese');
+        assert(await skipChinese.isChecked());
+        await skipChinese.uncheck();
+        assert.equal(await page.locator('#configSaveBadge').getAttribute('data-state'),'pending');
+        await page.waitForFunction(() => document.querySelector('#configSaveBadge').dataset.state === 'conflict');
+        assert(!(await skipChinese.isChecked()));
+        assert.match(await page.locator('#configSaveDetail').innerText(),/草稿仍保留/);
+        await page.locator('#reloadLiteConfig').click();
+        await page.waitForFunction(() => document.querySelector('#configSaveBadge').dataset.state === 'clean');
+        assert(await skipChinese.isChecked());
+        await page.unroute('**/api/config',rejectConfigSave);
+
+        await page.locator('[data-lite-page="glossary"]').click();
+        await page.locator('#addTerm').click();
+        assert.equal(await page.locator('#termsSaveBadge').getAttribute('data-state'),'pending');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.querySelector('#termsSaveBadge').dataset.state === 'invalid');
+        assert.match(await page.locator('#termSaveStatus').innerText(),/请填写匹配词/);
+        await page.locator('#discardTermsDraft').click();
+        await page.waitForFunction(() => document.querySelector('#termsSaveBadge').dataset.state === 'clean');
+        assert.match(await page.locator('#termSaveStatus').innerText(),/已恢复到上次保存/);
+        await edited.fill('大和已保存');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.title === 'DLTSETTINGS:close:load:1');
+        const persisted = await page.evaluate(async () => (await fetch('/api/terms')).json());
+        assert(persisted.some(term => term.source==='大和哥' && term.target==='大和已保存'));
         assert.deepEqual(errors,[]);
-        console.log('PASS four settings pages, profile migration, shortcut choice and recording, held native send, live glossary and omitted voice/shop endpoints');
+        console.log('PASS Lite settings, profile migration, translated send, glossary autosave, pending/saving/saved states, invalid rows, failure recovery, config conflicts, and repeated Escape');
         await page.evaluate(() => fetch('/api/stop',{method:'POST',headers:{'X-DLT-Request':'1'}}));
     } finally {
         if (browser) await browser.close();

@@ -54,7 +54,9 @@ bind('resolveSettingsConflict',async()=>{
  loadFields({...remote,settings:{...remote.settings,...patch}});lastPublicConfig=remote;savedSettings=clone(remote.settings);conflictPublic=null;$('saveConflict').hidden=true;saveFailed=false;settingsEpoch++;await save();
 });
 bind('useRemoteSettings',async()=>{const remote=await api('config');await cancelNativeEditor();clearAzure=clearLlm=false;$<HTMLInputElement>('azureKey').value='';$<HTMLInputElement>('llmKey').value='';loadFields(remote);savedSettingsEpoch=++settingsEpoch;saveFailed=false;conflictPublic=null;$('saveConflict').hidden=true;setSaveStatus('已采用另一窗口的设置');});
+const glossaryAutoSave=false;
 function markTermsDraft(){termsDirty=true;updateTermsHint();if(!termsSaving)setTermSaveStatus('词库有修改，请点击「保存词库」。');}
+bind('saveTerms',persistTermsDraft);
 bind('discardTermsDraft',async()=>{
  if(termsSaving)return;
  await cancelNativeEditor();terms=clone(savedTerms);termsDirty=false;$('termConflicts').hidden=true;drawTerms();

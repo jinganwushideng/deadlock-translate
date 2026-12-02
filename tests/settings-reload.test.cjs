@@ -48,6 +48,13 @@ check('explicit restore-connection remains a separate one-shot forced recovery',
 check('native reload refuses unsaved configuration and keeps the page intact',()=>{
  const w=world();ready(w);title(w,'DLTSETTINGS:ready:2:background:static:save:error:load:1');assert.equal(w.sandbox.DLTSettingsRetry(),false);assert.equal(w.urls.length,1);assert(w.helpText.text.includes('未保存修改'));
 });
+check('native Escape leaves Lite save feedback in the web page without flashing help',()=>{
+ for(const state of ['glossary','lite']){
+  const w=world();ready(w);title(w,'DLTSETTINGS:ready:2:background:static:save:'+state+':load:1');
+  for(let i=0;i<4;i++){w.sandbox.DLTSettingsClose('escape');assert(w.visible);assert(!w.help.shown);repeat(w,1);}
+  title(w,'DLTSETTINGS:close:load:1');assert(!w.visible);
+ }
+});
 check('navigation failure allows a later explicit retry without another polling loop',()=>{
  const w=world();ready(w);let failed=0,normal=w.page.SetURL;w.page.SetURL=()=>{failed++;throw Error('fixture SetURL failed');};w.sandbox.DLTSettingsRetry();assert(w.help.shown);w.page.SetURL=normal;w.sandbox.DLTSettingsRetry();assert.equal(failed,1);assert.equal(w.urls.length,2);repeat(w,10);assert.equal(w.queue.length,1);
 });

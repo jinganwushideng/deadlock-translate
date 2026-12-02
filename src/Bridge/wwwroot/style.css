@@ -125,4 +125,10 @@ textarea{max-width:min(100%,850px)}.table-wrap{max-width:100%;overflow:auto}.tab
 .lite-author-qr{display:block;width:min(100%,180px);height:auto;margin:14px 0 0;border-radius:6px}
 .lite-release-version{font-size:1.05em}
 .lite-release-version strong{margin-left:6px;color:var(--mint)}
+.lite-save-badge{white-space:nowrap;border:1px solid #777c70;border-radius:99px;padding:3px 10px;color:#eee9db;background:#2d322c;font-weight:700}
+.lite-save-badge[data-state=saved]{color:#a7f8bc;border-color:#507959;background:#233e2d}
+.lite-save-badge:is([data-state=pending],[data-state=editing],[data-state=saving]){color:#ffe1a3;border-color:#8a7041;background:#3b3124}
+.lite-save-badge:is([data-state=invalid],[data-state=conflict],[data-state=failed],[data-state=unavailable]){color:#ffd3cb;border-color:#b67a70;background:#482d29}
+.lite-save-panel{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding:9px 12px;border-left:2px solid #777c70;background:#262a26;color:#efece2;font-size:.92rem}
+.lite-save-panel .error{color:#ffd3cb}.lite-save-panel button{margin:0}.lite-save-panel .hint{margin:0;color:inherit}.lite-save-panel .hint.error{color:#ffd3cb}
 @media(max-width:960px){.lite-author-grid{grid-template-columns:1fr}}

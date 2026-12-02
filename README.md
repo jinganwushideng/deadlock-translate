@@ -18,7 +18,7 @@
 
 ## 直接下载安装
 
-- 精简版 0.1.1 提供文字聊天收发翻译、自定义提示词和个人词库。从完整版切换时，运行精简版安装器可迁移常用设置。[GitHub 下载](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.1) · [使用说明](docs/LITE.md)
+- 精简版 0.1.2 提供文字聊天收发翻译、自定义提示词和个人词库，支持词库自动保存与游戏权限跟随。从完整版切换时，运行精简版安装器可迁移常用设置。[GitHub 下载](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.2) · [使用说明](docs/LITE.md)
 - [GitHub Releases](https://github.com/jinganwushideng/deadlock-translate/releases)
 - [夸克网盘](https://pan.quark.cn/s/edde8867941a)
 - [百度网盘](https://pan.baidu.com/s/5vlaAkKuSSR2eTMtVUgCWdQ)

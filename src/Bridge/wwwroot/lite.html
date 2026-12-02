@@ -15,6 +15,8 @@
 <main>
 <header><h1 id="pageTitle">接收翻译</h1><div class="header-status">
 <span id="connection" role="status">连接后台中…</span>
+<span id="configSaveBadge" class="lite-save-badge" data-state="loading" role="status">翻译设置 · 正在读取</span>
+<span id="termsSaveBadge" class="lite-save-badge" data-state="loading" role="status" hidden>词库 · 正在读取</span>
 <button id="updateBadge" type="button" hidden>有新版</button>
 <button id="inputRecoveryButton" type="button">输入修复</button>
 <button id="saveLite" type="button">保存翻译设置</button>
@@ -22,6 +24,10 @@
 </div></header>
 <div id="contentScroll">
 <p id="notice" role="status"></p>
+<div id="configSavePanel" class="page lite-save-panel">
+<p id="configSaveDetail" role="status">正在读取收发设置…</p>
+<button id="reloadLiteConfig" class="subtle" type="button" hidden>放弃草稿并读取已保存设置</button>
+</div>
 <div id="nativeInputHelp" class="page" hidden>
 <label hidden><input type="checkbox" id="nativeInputEnabled" checked> 使用原位中文输入</label>
 <p id="nativeInputStatus" class="hint" role="status"></p><button id="cancelNativeInput" type="button" hidden>取消输入</button>
@@ -75,7 +81,7 @@
 <label class="switch-line">附上原文<input id="outgoingDisplayMode" type="checkbox"></label>
 <p class="hint">每条最多 80 个字符，较长内容会在当前频道分条发送，最多 8 条。</p>
 </article></section>
-<section id="glossary" class="page" hidden><article class="card" id="glossary-section-3"><div class="section-head"><div><h3>术语词库</h3><p class="hint"><strong>匹配词（原词）</strong>是聊天里实际出现的文字，可以是中文昵称、英文或缩写。<strong>中文译名</strong>用于显示中文翻译。<strong>标准英文名</strong>是发送翻译时使用的游戏英文名。</p><p class="hint">例如想把「尖尖头」译成 Yamato，就把它们分别填到匹配词和标准英文名。有内置英文名时，中文译名可以留空自动补齐。编辑完点「保存词库」。</p></div><button id="addTerm">添加词条</button></div><div class="toolbar"><input id="termSearch" placeholder="搜索新旧名称、英雄、装备或缩写" aria-label="搜索词库"><button id="exportTerms">导出</button><button id="importTerms">导入 JSON</button><input id="termFile" type="file" accept="application/json" hidden=""></div><div class="table-wrap"><table><thead><tr><th>匹配词</th><th>中文译名</th><th>旧中文</th><th>标准英文名</th><th>类型</th><th>歧义</th><th></th></tr></thead><tbody id="termRows"></tbody></table></div><p class="hint" id="termHint"></p><div id="termConflicts" class="save-conflict" hidden></div><button id="saveTerms" class="primary">保存词库</button><button id="discardTermsDraft" type="button" class="subtle">撤销词库修改</button><p id="termSaveStatus" class="hint" role="status">多个昵称可以使用同一个标准英文名。</p></article></section>
+<section id="glossary" class="page" hidden><article class="card" id="glossary-section-3"><div class="section-head"><div><h3>术语词库</h3><p class="hint"><strong>匹配词（原词）</strong>是聊天里实际出现的文字，可以是中文昵称、英文或缩写。<strong>中文译名</strong>用于显示中文翻译。<strong>标准英文名</strong>是发送翻译时使用的游戏英文名。</p><p class="hint">例如想把「尖尖头」译成 Yamato，就把它们分别填到匹配词和标准英文名。有内置英文名时，中文译名可以留空自动补齐。填完词条并移开输入焦点后会自动保存。保存失败时，草稿会保留，可以重试保存或撤销修改。</p></div><button id="addTerm">添加词条</button></div><div class="lite-save-panel"><p id="termSaveStatus" class="hint" role="status">正在读取词库…</p><button id="saveTerms" type="button">保存词库</button><button id="discardTermsDraft" type="button" class="subtle">撤销词库修改</button></div><div id="termConflicts" class="save-conflict" hidden></div><div class="toolbar"><input id="termSearch" placeholder="搜索新旧名称、英雄、装备或缩写" aria-label="搜索词库"><button id="exportTerms">导出</button><button id="importTerms">导入 JSON</button><input id="termFile" type="file" accept="application/json" hidden=""></div><div class="table-wrap"><table><thead><tr><th>匹配词</th><th>中文译名</th><th>旧中文</th><th>标准英文名</th><th>类型</th><th>歧义</th><th></th></tr></thead><tbody id="termRows"></tbody></table></div><p class="hint" id="termHint"></p></article></section>
 <section id="author" class="page" hidden><div class="lite-author-grid"><article class="card">
 <h3>ともり_一生</h3>
 <div class="toolbar"><button id="bilibili">打开 B 站主页</button><button id="github">打开 GitHub 项目</button></div>
