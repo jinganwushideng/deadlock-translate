@@ -2,7 +2,7 @@
   "schema": 1,
   "entries": [
     {
-      "version": "0.1.2",
+      "version": "0.1.2.1",
       "date": "2026-12-02",
       "title": "词库自动保存与启动权限匹配",
       "changes": [

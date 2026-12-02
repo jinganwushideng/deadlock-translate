@@ -13,4 +13,4 @@
 
 ## 发布约定
 
-GitHub 正式发布使用 `lite-v0.1.2` 这样的标签，上传 `DeadlockTranslate-Lite-Setup-0.1.2.exe` 与对应的 `.exe.sha256`。发布时取消仓库的「最新发布」标记，完整版由仓库的最新正式发布提供更新。
+GitHub 正式发布使用 `lite-v0.1.2.1` 这样的标签，上传 `DeadlockTranslate-Lite-Setup-0.1.2.exe` 与对应的 `.exe.sha256`。发布时取消仓库的「最新发布」标记，完整版由仓库的最新正式发布提供更新。

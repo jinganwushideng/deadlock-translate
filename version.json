@@ -1,6 +1,6 @@
 {
   "version": "0.7.6.3",
-  "liteVersion": "0.1.2",
+  "liteVersion": "0.1.2.1",
   "chatPipelineFix": "native-parent-size-nudge",
   "featureRevision": "game-permission-watch"
 }

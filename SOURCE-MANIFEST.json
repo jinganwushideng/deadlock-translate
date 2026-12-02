@@ -23,7 +23,7 @@
     },
     {
       "file": "build-info.json",
-      "sha256": "e8c0e4a4f8e42509cccc7eaba36b0519668ce36f436c06ed93561dd95c66c8f9"
+      "sha256": "d96df713b0d95d8f19909d9fa2769e90276653a33da7776d0c6ee83e353d1863"
     },
     {
       "file": "CHANGELOG.md",
@@ -83,15 +83,15 @@
     },
     {
       "file": "docs/LITE-CHANGELOG.md",
-      "sha256": "0433b3ff98c149a610e59c5e6e133e2c242df9de283d5f4081c3b5a9e97c5b8f"
+      "sha256": "9d3bf40ecd44f3e10bf3adadcd13d8b0639fe1076b07b52afc5a10f215a25b90"
     },
     {
       "file": "docs/LITE-UPDATE-HISTORY.json",
-      "sha256": "01063813e68555223c6156a5d4a8cc87d1e7d992631cdd37cc0d9b6468fe24cb"
+      "sha256": "efce344fa26618bb53d6ef0f418485f093d3b54ffc93fe400a280604297379cd"
     },
     {
       "file": "docs/LITE.md",
-      "sha256": "2639953d530c193464a979638825596b9f4491f044f4955710c51517eeb08720"
+      "sha256": "e7ef47aaa06d4756bed81340099d1726e4f00d0e6eadbe4320a18d85ab8bf4e4"
     },
     {
       "file": "docs/NATIVE-BUBBLE-ANALYSIS-0.6.20.md",
@@ -275,7 +275,7 @@
     },
     {
       "file": "mod/panorama/scripts/dlt_chat.js",
-      "sha256": "aa199ebfc9381d016bf1efca330a9098088b89c588b0d0484081273948df5af9"
+      "sha256": "d3d9fb09daeb1cc7a2011e378bbcc791f0ce14b7a2a481a8ad088863fdf4d211"
     },
     {
       "file": "mod/panorama/scripts/dlt_menu.js",
@@ -319,7 +319,7 @@
     },
     {
       "file": "README.md",
-      "sha256": "0aac38fdc72e4c78eb679919901e843d125f17b896674cfa795ca552ae2c189a"
+      "sha256": "f608b734db99f78f93842017d721be33b532ba67767d09c38ad836181c261dcd"
     },
     {
       "file": "scripts/Backup-Maintenance.ps1",
@@ -495,7 +495,7 @@
     },
     {
       "file": "src/Bridge/BuildInfo.Generated.cs",
-      "sha256": "69aa71097e489c878352a79ef21a17ed3de3647f5ddbfbf3c8b7bd66e5d9de0f"
+      "sha256": "d67578f3487dd9729732c6ff8ea0c7d60f08653e2e3cf476158d63c8f5e5213e"
     },
     {
       "file": "src/Bridge/BuildRankNames.cs",
@@ -1763,7 +1763,7 @@
     },
     {
       "file": "version.json",
-      "sha256": "cfcdc74abc61b0592339fb8a5c04559ec3cbc3bbd12e15d655215e8bc8688b5a"
+      "sha256": "f65b06994bef7261e82095d85a1d059b0d8862628cce47e75558219118092e43"
     }
   ],
   "scan": "known credential formats and personal Windows paths; not an exhaustive secret audit"
