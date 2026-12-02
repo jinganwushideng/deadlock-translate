@@ -16,7 +16,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('Content-Type','ap
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({channel:'msedge',headless:true});try{
  const page=await browser.newPage({viewport:{width:1120,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/in-game/fixture');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));await page.locator('#nativeInputEnabled').evaluate(el=>{el.checked=false;el.dispatchEvent(new Event('change',{bubbles:true}));});
  const owner=async id=>page.locator('#'+id).evaluate(el=>el.closest('section.page').id);
- check(await owner('adminRestart')==='diagnostics'&&await owner('stop')==='diagnostics'&&await owner('copyAdminLaunch')==='diagnostics','runtime permissions launch and stop grouped in diagnostics');
+ check(await owner('adminRestart')==='diagnostics'&&await owner('stop')==='diagnostics'&&await owner('copyNormalLaunch')==='diagnostics','runtime permissions, unified Steam launch and stop grouped in diagnostics');
  check(await owner('llmConcurrency')==='performance'&&await owner('reserveSendSlot')==='performance'&&await owner('fastTimeoutSeconds')==='performance','shared service limits stay in performance and queue page');
  check(await owner('outgoingUseContext')==='outgoing'&&await owner('outgoingTone')==='outgoing'&&await owner('outgoingEnglishCase')==='outgoing','send context tone and casing belong to outgoing');
  check(await owner('scanIntervalMs')==='performance'&&await owner('transport')==='diagnostics','scan budget and bridge troubleshooting have separate locations');

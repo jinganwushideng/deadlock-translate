@@ -1011,7 +1011,7 @@
     },
     {
       "file": "tests/admin-ui.test.cjs",
-      "sha256": "ba1a630d614efe3fc095d8e60b451c2f941278a5f486efe19a4a999173875509"
+      "sha256": "4803212eead0c9963edc972ce5d60b1755adcc3e10e0ffe03f6ddf15fa53d04e"
     },
     {
       "file": "tests/api-config-ui.test.cjs",
@@ -1499,7 +1499,7 @@
     },
     {
       "file": "tests/outgoing-style-ui.test.cjs",
-      "sha256": "2c19b55f57bfb3d80f1667cbc8bf970ebaa27bcf370bfe2e00f18e130e0c946a"
+      "sha256": "514c974ee53a87f3e549c370b6159b4a4cafbf140f8a6bf01c4dc69af7ffe312"
     },
     {
       "file": "tests/outgoing-ui.test.cjs",
