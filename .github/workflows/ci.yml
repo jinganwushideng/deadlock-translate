@@ -136,6 +136,8 @@ jobs:
         run: dotnet run --project tests/DiagnosticsTests
       - name: Scoped native hotkey recording and release ownership
         run: dotnet run --project tests/RecordingTests
+      - name: Steam launch and same-user permission handoff
+        run: dotnet run --project tests/CompatibilityTests -c Release
       - name: Cached game permissions and sending diagnosis tests
         run: dotnet run --project tests/RuntimeAlertTests
       - name: Bing official redirects and provider diagnostic privacy

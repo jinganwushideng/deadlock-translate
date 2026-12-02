@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),https=require('node:https'),assert=require('node:assert/strict'),{spawn,spawnSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..'),version=JSON.parse(fs.readFileSync(path.join(root,'version.json'))).version;
-const runtime=path.join(root,'dist','DeadlockTranslate-'+version),exe=path.join(runtime,'DeadlockTranslate.exe'),key=fs.readFileSync(path.join(runtime,'pairing.key'),'utf8').trim();
+const runtime=process.env.DLT_TEST_RUNTIME||path.join(root,'dist','DeadlockTranslate-'+version),exe=path.join(runtime,'DeadlockTranslate.exe'),key=fs.readFileSync(path.join(runtime,'pairing.key'),'utf8').trim();
 const state=path.join(root,'artifacts','compat-http-'+Date.now()),base='http://localhost:17875',tls='https://127.0.0.1:17876';let child,passed=0;
 const check=(v,n)=>{assert(v,n);passed++;console.log('PASS '+n);};const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function ready(){for(let i=0;i<80;i++){try{const r=await fetch(base+'/health',{signal:AbortSignal.timeout(500)});if(r.ok)return await r.json();}catch{}await sleep(100);}throw Error('Backend did not become ready');}
@@ -20,7 +20,7 @@ function invoke(args){return spawnSync(exe,args,{windowsHide:true,timeout:20000,
  check((await fetch(base+'/api/admin-restart',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:'{}'})).status===401,'elevation restart requires settings session');
  check((await fetch(base+'/api/admin-restart',{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:'{}'})).status===403,'elevation restart rejects foreign origins');
  check((await fetch(base+'/api/admin-restart',{method:'POST',headers,body:'{}'})).status===409,'noninteractive test never displays UAC or elevates');
- const options=await(await fetch(base+'/api/launch-options',{headers})).json();check(options.admin===options.normal.replace(' --steam-game',' --admin-compatible --steam-game'),'normal and explicit administrator launch options remain distinct');
+ const options=await(await fetch(base+'/api/launch-options',{headers})).json();check(options.command===options.normal&&options.command===options.admin&&!options.command.includes('--admin-compatible'),'all clients receive the unified Steam launch option');
  check((await fetch(base+'/api/providers/deepseek/key',{method:'POST',headers:{Origin:base,'X-DLT-Request':'1'}})).status===401,'DeepSeek platform launch requires a settings session');
  check((await fetch(base+'/api/providers/deepseek/key',{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:'{}'})).status===403,'DeepSeek platform launch rejects a foreign origin');
  const keyLink=await fetch(base+'/api/providers/deepseek/key',{method:'POST',headers,body:JSON.stringify({url:'https://evil.example'})});
@@ -28,6 +28,7 @@ function invoke(args){return spawnSync(exe,args,{windowsHide:true,timeout:20000,
  check(keyLink.status===409&&linkReply.error.includes('https://platform.deepseek.com/usage')&&!linkReply.error.includes('evil.example'),'fixed DeepSeek destination cannot be replaced and no-shell test does not open a browser');
  check((await fetch(base+'/control/'+key+'/launch-game',{method:'POST',headers,body:'{}'})).status===404,'the backend no longer accepts delegated game launches');
  check((await fetch(base+'/control/'+key+'/admin-handoff',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({owner:'wrong',data:'wrong',runtime:'wrong'})})).status===409,'wrong-scope handoff cannot stop backend');
+ check((await fetch(base+'/control/'+key+'/permission-handoff',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({owner:'wrong',data:'wrong',runtime:'wrong'})})).status===409,'unified privilege handoff requires the same instance scope');
  check((await fetch(base+'/control/'+key+'/instance',{method:'POST',headers:{Origin:'https://evil.example','Content-Type':'application/json'},body:'{}'})).status===404,'native control endpoints reject forged web origins');
  const stale=await fetch(base+'/game/'+key,{method:'POST',headers,body:JSON.stringify({session:'stale-fixture',seq:1,serverId:'previous-backend',messages:[],poll:[],outgoing:[{id:'old-send',text:'must not be translated or sent',channel:'all'}]})});
  check(stale.status===200&&(await stale.json()).outgoing.length===0,'previous backend queue is rejected before translating during handoff');

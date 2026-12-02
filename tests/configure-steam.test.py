@@ -79,17 +79,17 @@ class SteamConfigTests(unittest.TestCase):
         self.assertEqual(actual, self.expected('-novid'))
         self.assertEqual(actual.count('%command%'), 1)
 
-    def test_admin_compatible_option_is_explicit(self):
+    def test_legacy_admin_switch_generates_unified_option(self):
         self.fixture('-novid')
         self.assertEqual(self.run_script('-Apply', '-AdministratorCompatibility'), 0, self.output)
-        self.assertEqual(self.saved()['actual'], self.expected('-novid').replace(' --steam-game', ' --admin-compatible --steam-game'))
+        self.assertEqual(self.saved()['actual'], self.expected('-novid'))
 
-    def test_admin_option_preserved_when_updating_runtime(self):
+    def test_legacy_admin_option_removed_when_updating_runtime(self):
         self.fixture('"D:\\Old Mod\\DeadlockTranslate.exe" --admin-compatible --steam-game %command% -novid')
         self.assertEqual(self.run_script('-Apply'), 0, self.output)
-        self.assertEqual(self.saved()['actual'], self.expected('-novid').replace(' --steam-game', ' --admin-compatible --steam-game'))
+        self.assertEqual(self.saved()['actual'], self.expected('-novid'))
 
-    def test_admin_option_removed_only_on_explicit_request(self):
+    def test_old_normal_permissions_switch_remains_compatible(self):
         self.fixture('"D:\\Old Mod\\DeadlockTranslate.exe" --admin-compatible --steam-game %command% -novid')
         self.assertEqual(self.run_script('-Apply', '-NormalPermissions'), 0, self.output)
         self.assertEqual(self.saved()['actual'], self.expected('-novid'))

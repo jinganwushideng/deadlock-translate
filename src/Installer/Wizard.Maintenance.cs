@@ -82,7 +82,7 @@ public sealed partial class Wizard
                 steam.Text=Str(selection,"steam",steam.Text);
                 mode.SelectedIndex=Str(selection,"mode") switch {"uninstall"=>2,"repair"=>1,_=>0};
                 configure.Checked=Flag(selection,"configureSteam");stopSteam.Checked=Flag(selection,"stopSteam");
-                admin.Checked=Flag(selection,"admin");restoreConflicts.Checked=Flag(selection,"restoreConflicts");
+                restoreConflicts.Checked=Flag(selection,"restoreConflicts");
                 removeRuntime.Checked=Flag(selection,"removeRuntime");removeCertificate.Checked=Flag(selection,"removeCertificate");
                 step=1;
             }

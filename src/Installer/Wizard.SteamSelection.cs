@@ -11,13 +11,13 @@ public sealed partial class Wizard
     private bool steamManagementSubmitted;
 
     private sealed record SteamManagementReturn(int Step,string Game,string Runtime,string Steam,
-        Account[] Accounts,string[] Selected,bool AccountsLoaded,bool StopSteam,bool Admin,string Error);
+        Account[] Accounts,string[] Selected,bool AccountsLoaded,bool StopSteam,string Error);
 
     private void OpenSteamManagement()
     {
         if(!ready || busy || writing || steamOnly)return;
         steamManagementReturn=new(step,game.Text,runtime.Text,steam.Text,user.Items.Cast<Account>().ToArray(),
-            SelectedSteamIds(),accountChoicesLoaded,stopSteam.Checked,admin.Checked,errorMessage);
+            SelectedSteamIds(),accountChoicesLoaded,stopSteam.Checked,errorMessage);
         steamManagementSubmitted=false;
         steamOnly=true;
         step=1;
@@ -40,7 +40,7 @@ public sealed partial class Wizard
             try{user.Items.Clear();user.Items.AddRange(previousState.Accounts.Cast<object>().ToArray());SetSteamSelection(previousState.Selected);}
             finally{user.EndUpdate();}
             accountChoicesLoaded=previousState.AccountsLoaded;
-            stopSteam.Checked=previousState.StopSteam;admin.Checked=previousState.Admin;
+            stopSteam.Checked=previousState.StopSteam;
         }
         if(steamManagementSubmitted && step==2){
             // An open install preview may have bound the previous Steam file hashes.
@@ -94,9 +94,7 @@ public sealed partial class Wizard
         Row(card,"Steam 目录",steam,Button("浏览…",()=>Browse(steam)),AsyncButton("读取账号",async()=>await Work(Inspect)));
         DrawSteamAccounts(card);
         Check(card,stopSteam);
-        admin.Text="管理员兼容启动（游戏需要管理员权限时勾选；未勾选沿用账号设置）";
-        Check(card,admin);
-        Note(card,"普通游戏使用普通启动；已设置管理员运行或出现 Windows 740 时使用兼容启动，并确认 Windows UAC。");
+        Note(card,"使用统一启动项。游戏需要管理员权限时，由当前 Windows 用户确认 UAC。");
         if(errorMessage.Length==0)Note(card,"只调整所选账号的 Deadlock 启动项。原文件会先备份。");
         ButtonRow(card,Button("返回安装器",CloseSteamManagement));
     }

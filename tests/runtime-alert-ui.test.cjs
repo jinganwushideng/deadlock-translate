@@ -34,12 +34,13 @@ const server=http.createServer((req,res)=>{
   status.diagnostics.gamePrivileges={detected:true,elevated:true,sameUser:true};
   await page.waitForSelector('[data-issue="privilege"]');
   check((await page.locator('[data-issue="privilege"]').innerText()).includes('原 Windows 用户'),'permission mismatch explains the correct UAC user');
-  check(adminCalls===0,'detecting a mismatch never requests automatic elevation');
+  check((await page.locator('[data-issue="privilege"]').innerText()).includes('自动申请一次 UAC'),'the warning explains the one-time backend request');
+  check(adminCalls===0,'settings polling does not send its own elevation request');
   check(await page.locator('[data-issue="privilege"] [data-help-action="admin"]').isVisible(),'verified same-user mismatch offers opt-in admin restart');
   await page.locator('[data-page="providers"]').click();check(await page.locator('[data-issue="privilege"]').isVisible(),'warning remains visible across settings tabs');
   await page.evaluate(()=>{window.savedAction=document.querySelector('[data-issue="privilege"] [data-help-action="admin"]');window.savedAction.focus();});
   await page.waitForTimeout(1300);check(await page.evaluate(()=>window.savedAction===document.querySelector('[data-issue="privilege"] [data-help-action="admin"]')&&document.activeElement===window.savedAction),'unchanged poll preserves focused warning actions');
-  await page.locator('[data-issue="privilege"] [data-help-action="copy-admin"]').click();await page.waitForFunction(()=>document.querySelector('#adminLaunchCommand').value.endsWith(' --steam-game %command%'));check((await page.locator('#adminLaunchCommand').inputValue()).includes('--admin-compatible --steam-game %command%'),'copy action selects the explicit administrator mode');
+  await page.locator('[data-issue="privilege"] [data-help-action="copy-launch"]').click();await page.waitForFunction(()=>document.querySelector('#adminLaunchCommand').value.endsWith(' --steam-game %command%'));check((await page.locator('#adminLaunchCommand').inputValue()).endsWith(' --steam-game %command%')&&!(await page.locator('#adminLaunchCommand').inputValue()).includes('--admin-compatible'),'copy action selects the unified launch option');
   await page.locator('[data-issue="privilege"] [data-help-action="admin"]').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('等待你确认'));check(adminCalls===1,'elevation request only occurs after the explicit action');
   status.diagnostics.gamePrivileges.sameUser=false;await page.waitForSelector('[data-issue="different-user"]');check(await page.locator('[data-issue="different-user"] [data-help-action="admin"]').count()===0,'cross-user problem never offers an elevation shortcut');
   status=healthy();status.diagnostics.gamePrivileges={detected:true,elevated:null,sameUser:null};status.diagnostics.phase='game-stale';await page.waitForSelector('[data-issue="unknown-permission"]');check(await page.locator('[data-issue="privilege"]').count()===0,'unknown token state is not declared an administrator mismatch');

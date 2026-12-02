@@ -10,21 +10,21 @@ var loggingArgs=steamMarker>=0?initialArgs[..steamMarker]:initialArgs;
 var dirIndex=Array.IndexOf(loggingArgs,"--data-dir");
 var dataDir=dirIndex>=0&&dirIndex+1<loggingArgs.Length?loggingArgs[dirIndex+1]:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate");
 var adminRequested=loggingArgs.Contains("--admin-compatible");
-// Ordinary launches never adopt an elevated backend's token. Explicit administrator
-// compatibility is separate and uses same-user Windows consent.
-var adminCompatible=adminRequested;
 var ownerIndex=Array.IndexOf(loggingArgs,"--elevation-owner");
 var noShell=loggingArgs.Contains("--no-shell");
+var backendElevated=StartupCompatibility.Elevated();
+var adminCompatible=ownerIndex>=0||StartupCompatibility.UseLegacyExplicitMode(adminRequested,steamMarker>=0,loggingArgs.Contains("--launch"));
 string owner;
 try {
     owner=StartupCompatibility.Owner();
     if(ownerIndex>=0&&ownerIndex+1>=loggingArgs.Length)throw new StartupFault("identity","管理员兼容启动参数不完整。");
     StartupCompatibility.ValidateOwner(ownerIndex>=0?loggingArgs[ownerIndex+1]:null,owner);
-    if(ownerIndex>=0)StartupCompatibility.RestoreSteamEnvironment(loggingArgs);
-    if(StartupCompatibility.RequiresElevation(adminCompatible,StartupCompatibility.Elevated())){
-        if(noShell)throw new StartupFault("elevation-required","管理员兼容模式需要用户确认 UAC；无交互模式不会自动请求权限。");
-        using var elevated=Process.Start(StartupCompatibility.ElevationInfo(Environment.ProcessPath!,initialArgs,dataDir,owner));
-        if(elevated==null)throw new StartupFault("elevation-failed","管理员兼容启动未完成。");
+    if(ownerIndex>=0){
+        if(!backendElevated)throw new StartupFault("elevation-loop","后台未获得 Windows 授权，已停止重试。");
+        StartupCompatibility.RestoreSteamEnvironment(loggingArgs);
+    }
+    if(StartupCompatibility.RequiresElevation(adminCompatible,backendElevated)){
+        StartupCompatibility.RequestElevation(initialArgs,dataDir,owner,noShell);
         return;
     }
 } catch(Exception ex){
@@ -61,10 +61,32 @@ if(!File.Exists(pairingPath))throw new StartupFault("pairing-missing","缺少 pa
 var pairing=File.ReadAllText(pairingPath).Trim();
 if(pairing.Length != 48 || !pairing.All(Uri.IsHexDigit)) throw new InvalidDataException("Invalid pairing key");
 var instanceScope=new InstanceScope(owner,StartupCompatibility.Scope(dataDir),StartupCompatibility.Scope(AppContext.BaseDirectory));
-var backendElevated=StartupCompatibility.Elevated();
+var installedGame=SafeGamePath();
+var followElevatedGame=Array.IndexOf(args,"--follow-elevated-game");
+if(followElevatedGame>=0){
+    // Recheck the exact process after Windows consent, before replacing the existing listener.
+    if(!backendElevated || installedGame.Length==0 || followElevatedGame+2>=args.Length ||
+        !int.TryParse(args[followElevatedGame+1],out var expectedPid) ||
+        !long.TryParse(args[followElevatedGame+2],out var expectedStart) ||
+        new GamePrivilegeDiagnostics(expectedExecutable:installedGame).Inspect().Process!=new GameProcessIdentity(expectedPid,expectedStart))
+        return;
+}
+var existingGame=false;
+bool? requiredElevation=steamGame!=null || adminCompatible ? backendElevated : null;
+if(steamGame==null && (followGame || args.Contains("--settings"))){
+    if(installedGame.Length>0 && (gameExecutable.Length==0 || string.Equals(gameExecutable,installedGame,StringComparison.OrdinalIgnoreCase))){
+        var privilege=new GamePrivilegeDiagnostics(expectedExecutable:installedGame).Inspect();
+        existingGame=privilege.Detected==true;
+        var gameElevation=StartupCompatibility.MatchRunningGame(privilege,backendElevated);
+        // The ordinary listener owns the prompt, including when another Settings.cmd opens.
+        if(gameElevation==backendElevated)requiredElevation=gameElevation;
+        if(existingGame){followGame=true;gameExecutable=installedGame;}
+    }
+}
 using var localControl=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(2),MaxResponseContentBufferSize=16*1024};
 var controlOrigin=$"http://localhost:{port}";
 if(steamGame!=null){
+    steamGame.Validate(gameExecutable);
     var verified=StartupCompatibility.CheckSteamContext(adminCompatible);
     if(!verified)
         audit.Record("backend",LogKind.PrivilegeMismatch,new(Reason:adminCompatible?LogReason.SteamAdminCompatibility:LogReason.SteamContextUnknown,Stage:"steam"));
@@ -74,7 +96,7 @@ async Task ReuseInstance(){
     if(args.Contains("--settings")){using var settings=await localControl.PostAsync(controlOrigin+"/control/"+pairing+"/settings",null);settings.EnsureSuccessStatusCode();}
     LaunchRequestedGame();
 }
-var existingInstance=await InstanceCoordinator.Prepare(localControl,controlOrigin,pairing,instanceScope,adminCompatible,backendElevated);
+var existingInstance=await InstanceCoordinator.Prepare(localControl,controlOrigin,pairing,instanceScope,requiredElevation,backendElevated);
 if(existingInstance!=null){
     await ReuseInstance();
     return;
@@ -119,7 +141,7 @@ var localBuilds=BuildInfo.IsLite?null:new LocalBuildCatalog();
 var maintenance=new MaintenanceInspection(dataDir,AppContext.BaseDirectory,port);
 if(!noShell)app.Lifetime.ApplicationStarted.Register(()=>_ = releaseUpdates.RunDaily(app.Lifetime.ApplicationStopping));
 await using var llmKeepAlive=new LlmKeepAlive(config,translators,()=>engine.Connected,audit,app.Lifetime.ApplicationStopping);
-if(gameExecutable.Length==0)gameExecutable=SafeGamePath();
+if(gameExecutable.Length==0)gameExecutable=installedGame;
 async Task StopAfterUpdateHandoff(bool gameExited)
 {
     await releaseUpdates.WaitForQueuedHandoff();
@@ -155,12 +177,12 @@ void LaunchRequestedGame(){
     if(steamGame!=null){
         try{using var child=steamGame.Start(gameExecutable);}
         catch(System.ComponentModel.Win32Exception ex) when(ex.NativeErrorCode==740&&!backendElevated&&!noShell){
-            if(!StartupCompatibility.ConfirmAdminGame())throw new System.ComponentModel.Win32Exception(1223);
-            using var elevated=Process.Start(StartupCompatibility.ElevationInfo(Environment.ProcessPath!,initialArgs,dataDir,owner));
-            if(elevated==null)throw new StartupFault("elevation-failed","管理员兼容启动未完成。");
+            if(!string.Equals(gameExecutable,SafeGamePath(),StringComparison.OrdinalIgnoreCase))throw;
+            audit.Record("backend",LogKind.PrivilegeMismatch,new(Reason:LogReason.ElevationRequired,Stage:"steam",Win32Error:740));
+            StartupCompatibility.RequestElevation(initialArgs,dataDir,owner,noShell);
         }
     }
-    else if(args.Contains("--launch"))Process.Start(new ProcessStartInfo("steam://rungameid/1422450"){UseShellExecute=true});
+    else if(args.Contains("--launch")&&!existingGame)Process.Start(new ProcessStartInfo("steam://rungameid/1422450"){UseShellExecute=true});
 }
 app.Use(async(ctx,next)=>{
     ctx.Response.Headers["Cache-Control"]="no-store";
@@ -184,7 +206,7 @@ app.Use(async(ctx,next)=>{
     catch(JsonException) {audit.Record("backend",LogKind.RequestRejected,new(Reason:LogReason.InvalidData));ctx.Response.StatusCode=400; await ctx.Response.WriteAsJsonAsync(new {error="JSON 格式无效"});}
     catch(Exception ex){audit.Record("backend",LogKind.RequestRejected,new(FailureType:ex.GetType().Name,HttpStatus:500));ctx.Response.StatusCode=500;await ctx.Response.WriteAsJsonAsync(new{error="后台请求失败，请导出诊断日志"});}
 });
-app.MapGet("/health",()=>new {app="DeadlockTranslate",version=BuildInfo.Version,buildId=BuildInfo.Id,clientBuildId=Volatile.Read(ref clientBuildId),featureRevision="optional-llm-keepalive-priority-warmup-installer-first-open-community",port,httpsPort,httpsReady=certificateDiagnostics.CanServe,certificateThumbprint=localCertificate?.Thumbprint,followingGame=gameLifecycle.Active,features=new[]{"auto-save-settings","full-screen-settings-navigation","settings-background-modes","native-settings-editor","optional-llm-keepalive","build-identity","native-nudge-telemetry","direction-profiles","bounded-discovery","term-preview","multipart-send","preset-messages","incoming-style","own-translation-display-filter","independent-feed-recovery","feed-layout-diagnostics","native-root-reflow","native-owned-birth","native-plain-text","native-layout-controller","native-direct-binding","bounded-hud-ancestry","native-prebuilt-bubble-template","native-roster-hero-identity","dual-incoming-display","hero-display-identity","game-display-preview","ten-incoming-lines","native-display-retry","independent-incoming-feed","typed-display-diagnostics","bridge-self-heal","receive-burst-threshold-2","bounded-hud-discovery","fair-incoming-polling","retired-session-protection","persisted-game-metrics","hotkey-noise-summary","outgoing-tone","outgoing-case-postprocess","stream-progress","send-context","thinking-controls","llm-usage-diagnostics","configurable-output-budget","typed-output-errors","compact-name-prompts","local-name-lists","translation-stage-timings","native-hotkey-recording","game-settings-focus","legacy-chinese-name-style","hero-aliases","api-config-diagnostics","escape-settings","outgoing-alt-space","native-chat-submit","independent-hud-intake","native-chat-target-restore","outgoing-display-mode","incoming-scope-all-players","strict-channel-wait-echo","game-linked-exit","steam-command-launch","native-chat-target-classes","multilingual-targets","persistent-diagnostics","custom-outgoing-hotkey"}});
+app.MapGet("/health",()=>new {app="DeadlockTranslate",version=BuildInfo.Version,buildId=BuildInfo.Id,clientBuildId=Volatile.Read(ref clientBuildId),featureRevision="optional-llm-keepalive-priority-warmup-installer-first-open-community",port,httpsPort,httpsReady=certificateDiagnostics.CanServe,certificateThumbprint=localCertificate?.Thumbprint,followingGame=gameLifecycle.Active,features=new[]{"auto-save-settings","full-screen-settings-navigation","settings-background-modes","native-settings-editor","optional-llm-keepalive","build-identity","native-nudge-telemetry","direction-profiles","bounded-discovery","term-preview","multipart-send","preset-messages","incoming-style","own-translation-display-filter","independent-feed-recovery","feed-layout-diagnostics","native-root-reflow","native-owned-birth","native-plain-text","native-layout-controller","native-direct-binding","bounded-hud-ancestry","native-prebuilt-bubble-template","native-roster-hero-identity","dual-incoming-display","hero-display-identity","game-display-preview","ten-incoming-lines","native-display-retry","independent-incoming-feed","typed-display-diagnostics","bridge-self-heal","receive-burst-threshold-2","bounded-hud-discovery","fair-incoming-polling","retired-session-protection","persisted-game-metrics","hotkey-noise-summary","outgoing-tone","outgoing-case-postprocess","stream-progress","send-context","thinking-controls","llm-usage-diagnostics","configurable-output-budget","typed-output-errors","compact-name-prompts","local-name-lists","translation-stage-timings","native-hotkey-recording","game-settings-focus","legacy-chinese-name-style","hero-aliases","api-config-diagnostics","escape-settings","outgoing-alt-space","native-chat-submit","independent-hud-intake","native-chat-target-restore","outgoing-display-mode","incoming-scope-all-players","strict-channel-wait-echo","game-linked-exit","steam-command-launch","game-permission-watch","native-chat-target-classes","multilingual-targets","persistent-diagnostics","custom-outgoing-hotkey"}});
 app.MapGet("/settings/{token}",(string token,HttpContext ctx)=>{
     if(!Same(token,settingsToken)) return Results.NotFound();
     ctx.Response.Cookies.Append(SessionCookie(ctx),settingsToken,new CookieOptions{Secure=ctx.Request.IsHttps,HttpOnly=true,SameSite=SameSiteMode.Strict,IsEssential=true,Path="/"});
@@ -349,21 +371,58 @@ app.MapPost("/api/backups/cleanup",async(BackupCleanupRequest request,HttpContex
     catch(InvalidOperationException ex){return Results.Conflict(new{error=ex.Message});}
 });
 app.MapGet("/api/launch-options",()=>{
-    return new{normal=StartupCompatibility.LaunchOption(Environment.ProcessPath!,false),
-        admin=StartupCompatibility.LaunchOption(Environment.ProcessPath!,true),backendElevated,adminCompatible};
+    var command=StartupCompatibility.LaunchOption(Environment.ProcessPath!);
+    return new{command,normal=command,admin=command,backendElevated,adminCompatible};
 });
-var adminRestartPending=0;
+var gameElevationRequest=new GameElevationRequest();
+var canFollowGamePermission=!noShell&&!backendElevated&&installedGame.Length>0&&
+    string.Equals(gameExecutable,installedGame,StringComparison.OrdinalIgnoreCase);
+bool QueueGameElevation(GameProcessIdentity game,bool manual)
+{
+    if(!gameElevationRequest.TryBegin(game,manual))return false;
+    _=Task.Run(async()=>{
+        try{
+            if(app.Lifetime.ApplicationStopping.IsCancellationRequested ||
+                gamePrivileges.Inspect(force:true).Process!=game)return;
+
+            var restart=new List<string>{
+                "--port",port.ToString(),"--https-port",httpsPort.ToString(),"--pairing-file",Path.GetFullPath(pairingPath),
+                "--follow-game","--follow-elevated-game",game.Id.ToString(),game.Started.ToString()
+            };
+            if(args.Contains("--no-hotkey"))restart.Add("--no-hotkey");
+            gameElevationRequest.MarkRequested(game);
+            audit.Record("backend",LogKind.PrivilegeMismatch,new(Reason:LogReason.ElevationRequired,Stage:"elevation"));
+            using var elevated=Process.Start(StartupCompatibility.ElevationInfo(Environment.ProcessPath!,restart.ToArray(),dataDir,owner));
+            if(elevated==null)throw new StartupFault("elevation-failed","管理员兼容启动未完成。");
+            await elevated.WaitForExitAsync(app.Lifetime.ApplicationStopping);
+        }
+        catch(OperationCanceledException) when(app.Lifetime.ApplicationStopping.IsCancellationRequested){}
+        catch(Exception ex){
+            audit.Record("backend",LogKind.StartupFailed,new(Reason:StartupCompatibility.Reason(ex),Stage:"elevation",
+                FailureType:ex.GetType().Name,Win32Error:ex is System.ComponentModel.Win32Exception w?w.NativeErrorCode:null));
+            if(manual)StartupCompatibility.Notify(ex,false);
+        }
+        finally{gameElevationRequest.Complete();}
+    });
+    return true;
+}
+async Task WatchGamePermission(CancellationToken stopping)
+{
+    using var timer=new PeriodicTimer(TimeSpan.FromSeconds(2));
+    try{
+        do{
+            if(gamePrivileges.Inspect().Process is {} game)
+                QueueGameElevation(game,manual:false);
+        }while(await timer.WaitForNextTickAsync(stopping));
+    }
+    catch(OperationCanceledException) when(stopping.IsCancellationRequested){}
+}
 app.MapPost("/api/admin-restart",()=>{
     if(noShell)return Results.Conflict(new{error="无交互模式不会请求管理员权限。"});
     if(backendElevated)return Results.Conflict(new{error="后台已经具有管理员权限，无需再次重启。"});
-    if(Interlocked.Exchange(ref adminRestartPending,1)!=0)return Results.Conflict(new{error="正在等待权限确认，请勿重复点击。"});
-    // UAC is user initiated; never replay pending translations after the new instance starts.
-    _=Task.Run(async()=>{await Task.Delay(300);try{
-        var restart=new List<string>{"--admin-compatible","--port",port.ToString(),"--https-port",httpsPort.ToString(),"--pairing-file",pairingPath};
-        if(gameExecutable.Length>0)restart.AddRange(["--follow-game","--game-exe",gameExecutable]);
-        using var elevated=Process.Start(StartupCompatibility.ElevationInfo(Environment.ProcessPath!,restart.ToArray(),dataDir,owner));
-        if(elevated==null)throw new StartupFault("elevation-failed","管理员兼容启动未完成。");
-    }catch(Exception ex){audit.Record("backend",LogKind.StartupFailed,new(Reason:StartupCompatibility.Reason(ex),Stage:"elevation",FailureType:ex.GetType().Name,Win32Error:ex is System.ComponentModel.Win32Exception w?w.NativeErrorCode:null));StartupCompatibility.Notify(ex,false);}finally{Interlocked.Exchange(ref adminRestartPending,0);}});
+    if(!canFollowGamePermission||gamePrivileges.Inspect(true).Process is not {} game)
+        return Results.Conflict(new{error="只有确认当前 Windows 用户的 Deadlock 正以管理员权限运行时，才能按游戏权限重启后台。"});
+    if(!QueueGameElevation(game,manual:true))return Results.Conflict(new{error="正在等待权限确认，请勿重复点击。"});
     return Results.Ok(new{requested=true});
 });
 app.MapPost("/api/hotkey/reinitialize",()=>{if(hotkey==null)return Results.Conflict(new{error="快捷键监听未启用"});hotkey.Reinitialize();return Results.Ok(new{requested=true});});
@@ -770,11 +829,17 @@ app.MapGet("/menu/{key}",(string key)=>{
 app.MapPost("/control/{key}/session",(string key,HttpContext ctx)=>{if(!Same(key,pairing) || (ctx.Request.Headers.Origin.Count>0 && ctx.Request.Headers.Origin!=Origin(ctx)))return Results.NotFound();return Results.Ok(new{url=SettingsUrl()});});
 app.MapPost("/control/{key}/instance",(string key,InstanceScope requested,HttpContext ctx)=>{
     if(!Same(key,pairing)||(ctx.Request.Headers.Origin.Count>0&&ctx.Request.Headers.Origin!=Origin(ctx)))return Results.NotFound();
-    return InstanceCoordinator.Matches(requested,instanceScope)?Results.Ok(new InstanceInfo(BuildInfo.Version,backendElevated,!backendElevated)):Results.Conflict();
+    return InstanceCoordinator.Matches(requested,instanceScope)?Results.Ok(new InstanceInfo(BuildInfo.Version,backendElevated,!backendElevated,true)):Results.Conflict();
 });
 app.MapPost("/control/{key}/admin-handoff",(string key,InstanceScope requested,HttpContext ctx)=>{
     if(!Same(key,pairing)||(ctx.Request.Headers.Origin.Count>0&&ctx.Request.Headers.Origin!=Origin(ctx)))return Results.NotFound();
     if(backendElevated||!InstanceCoordinator.Matches(requested,instanceScope))return Results.Conflict();
+    audit.Record("backend",LogKind.AdminHandoff,new(Stage:"handoff"));
+    _=Task.Run(async()=>{await Task.Delay(300);app.Lifetime.StopApplication();});return Results.Ok();
+});
+app.MapPost("/control/{key}/permission-handoff",(string key,InstanceScope requested,HttpContext ctx)=>{
+    if(!Same(key,pairing)||(ctx.Request.Headers.Origin.Count>0&&ctx.Request.Headers.Origin!=Origin(ctx)))return Results.NotFound();
+    if(!InstanceCoordinator.Matches(requested,instanceScope))return Results.Conflict();
     audit.Record("backend",LogKind.AdminHandoff,new(Stage:"handoff"));
     _=Task.Run(async()=>{await Task.Delay(300);app.Lifetime.StopApplication();});return Results.Ok();
 });
@@ -787,7 +852,7 @@ try {
     await app.StartAsync();
 } catch(IOException){
     // A startup race may remain. Never attach to an unverified listener.
-    _=await InstanceCoordinator.Prepare(localControl,controlOrigin,pairing,instanceScope,adminCompatible,backendElevated)
+    _=await InstanceCoordinator.Prepare(localControl,controlOrigin,pairing,instanceScope,requiredElevation,backendElevated)
         ??throw new StartupFault("port-busy","本地 HTTP 或 HTTPS 端口已被占用。请导出日志检查，不会关闭其他程序。");
     await ReuseInstance();
     return;
@@ -796,7 +861,10 @@ if(followGame)gameLifecycle.Arm();
 if(args.Contains("--settings")) OpenSettings();
 LaunchRequestedGame();
 try { Process.GetCurrentProcess().PriorityClass=ProcessPriorityClass.BelowNormal; }catch { }
-await app.WaitForShutdownAsync();gameMetrics.Stop();audit.Record("backend",LogKind.Stopped);
+var permissionWatch=canFollowGamePermission?WatchGamePermission(app.Lifetime.ApplicationStopping):Task.CompletedTask;
+await app.WaitForShutdownAsync();
+await permissionWatch;
+gameMetrics.Stop();audit.Record("backend",LogKind.Stopped);
 
 } catch(Exception ex){audit.Record("backend",LogKind.StartupFailed,new(Reason:StartupCompatibility.Reason(ex),Stage:steamMarker>=0?"steam":ex is StartupFault?"instance":"startup",FailureType:ex.GetType().Name,Win32Error:ex is System.ComponentModel.Win32Exception w?w.NativeErrorCode:null));await audit.FlushAsync();StartupCompatibility.Notify(ex,noShell);Environment.ExitCode=1;}
 public record BuildTextEvidence(int Controls,int Readers,int Clicks,bool Enabled,bool Error,int Total,int Done,int Failed,bool Pending,int CacheHits=0,int Translated=0,double CollectionMs=0,int Collections=0,double? ClickToCollectMs=null,double? ClickToDispatchMs=null,int SentParts=0,int ReceivedParts=0,int MaxReplyChars=0,int DecodeErrors=0,int Timeouts=0);

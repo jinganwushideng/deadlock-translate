@@ -10,6 +10,29 @@ var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../
 var owner=StartupCompatibility.Owner();
 Check(!StartupCompatibility.RequiresElevation(false,false)&&!StartupCompatibility.RequiresElevation(false,true),"normal entry never requests elevation");
 Check(StartupCompatibility.RequiresElevation(true,false)&&!StartupCompatibility.RequiresElevation(true,true),"only opt-in low privilege requests UAC once");
+Check(!StartupCompatibility.UseLegacyExplicitMode(true,true,false)&&!StartupCompatibility.UseLegacyExplicitMode(true,false,true),"legacy Steam options and old shortcut cannot force elevation");
+Check(StartupCompatibility.MatchRunningGame(new(true,true,true),false)==true&&StartupCompatibility.MatchRunningGame(new(true,false,true),false)==false,"verified running game determines the required backend permission");
+Check(StartupCompatibility.MatchRunningGame(new(true,true,null),false)==null,"unknown process owner cannot trigger elevation");
+var gameRequest=new GameElevationRequest();
+var firstGame=new GameProcessIdentity(42,100);
+var replacementGame=new GameProcessIdentity(42,200);
+Check(gameRequest.TryBegin(firstGame,manual:false),"a verified elevated game gets one automatic permission request");
+Check(!gameRequest.TryBegin(firstGame,manual:true)&&!gameRequest.TryBegin(replacementGame,manual:false),
+    "an in-flight request blocks both an overlapping manual attempt and another automatic request");
+gameRequest.MarkRequested(firstGame);
+gameRequest.Complete();
+Check(!gameRequest.TryBegin(firstGame,manual:false)&&gameRequest.TryBegin(firstGame,manual:true),
+    "after cancellation the same game does not reprompt, but an explicit retry is allowed");
+gameRequest.Complete();
+Check(gameRequest.TryBegin(replacementGame,manual:false),"a new process may request once even when Windows reuses the game PID");
+gameRequest.Complete();
+Check(!gameRequest.TryBegin(firstGame,manual:false),"another game's observation does not reset the old prompt");
+var concurrentRequests=0;
+Parallel.For(0,8,_=>{if(gameRequest.TryBegin(replacementGame,manual:false))Interlocked.Increment(ref concurrentRequests);});
+Check(concurrentRequests==1,"simultaneous probes create only one request, and rechecking before a prompt may retry");
+var privateProbe=JsonSerializer.Serialize(new GamePrivilegeStatus(true,true,true){Process=firstGame});
+Check(!privateProbe.Contains("Started")&&!privateProbe.Contains("Process"),"game identity is used internally and omitted from diagnostics JSON");
+await Fault(()=>{StartupCompatibility.MatchRunningGame(new(true,true,false),false);return Task.CompletedTask;},"different-user","a running game from another Windows account is rejected");
 Check(StartupCompatibility.ValidateSteamContext(true,false,false)&&StartupCompatibility.ValidateSteamContext(true,true,true),"matching normal and elevated Steam launchers are both allowed");
 Check(!StartupCompatibility.ValidateSteamContext(null,null,false),"a missing or stale Steam PID does not block the original launch");
 await Fault(()=>{StartupCompatibility.ValidateSteamContext(true,false,true);return Task.CompletedTask;},"steam-permission-mismatch","normal Steam cannot start a game from an elevated wrapper");
@@ -31,7 +54,7 @@ Check(split.Backend.Count(x=>x=="--admin-compatible")==1&&split.Backend.Contains
 Check(split.Backend.Contains("--steam-launch-context"),"same-user UAC receives the bounded Steam launch context");
 Check(split.Backend[Array.IndexOf(split.Backend,"--data-dir")+1]==Path.Combine(root,"artifacts","带空格"),"user data directory pinned despite changed elevation environment");
 await Fault(()=>{StartupCompatibility.ElevationInfo(Environment.ProcessPath!,["--admin-compatible","--elevation-owner",owner],root,owner);return Task.CompletedTask;},"elevation-loop","failed elevation cannot repeatedly display UAC");
-Check(StartupCompatibility.Reason(new Win32Exception(740))==LogReason.ElevationRequired&&StartupCompatibility.Message(new Win32Exception(740)).Contains("deadlock.exe")&&StartupCompatibility.Message(new Win32Exception(740)).Contains("--admin-compatible"),"Windows error 740 explains the administrator path as well as accidental force-admin settings");
+Check(StartupCompatibility.Reason(new Win32Exception(740))==LogReason.ElevationRequired&&StartupCompatibility.Message(new Win32Exception(740)).Contains("deadlock.exe")&&!StartupCompatibility.Message(new Win32Exception(740)).Contains("--admin-compatible"),"Windows error 740 points at the unified route");
 var previousId=Environment.GetEnvironmentVariable("SteamAppId");
 try{
  var context=Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string,string>{{"SteamAppId","1422450"}}));
@@ -66,7 +89,19 @@ using(var http=new HttpClient(new FakeHandler(req=>{
  if(req.RequestUri.AbsolutePath.EndsWith("/admin-handoff")){stopped=true;return new(HttpStatusCode.OK);}
  return Info(false);
 }))){Check(await InstanceCoordinator.Prepare(http,origin,key,scope,true,true,_=>true)==null&&stopped,"explicit same-scope elevated handoff waits for old listener to close");}
+foreach(var targetElevated in new[]{false,true}){
+ var replaced=false;
+ using var client=new HttpClient(new FakeHandler(req=>{
+  if(req.RequestUri!.AbsolutePath=="/health"){
+   if(replaced)throw new HttpRequestException(HttpRequestError.ConnectionError,"old backend exited");
+   return Health();
+  }
+  if(req.RequestUri.AbsolutePath.EndsWith("/permission-handoff")){replaced=true;return new(HttpStatusCode.OK);}
+  return new(HttpStatusCode.OK){Content=JsonContent.Create(new InstanceInfo(BuildInfo.Version,!targetElevated,false,true))};
+ }));
+ Check(await InstanceCoordinator.Prepare(client,origin,key,scope,targetElevated,targetElevated,_=>true)==null&&replaced,"same-scope backend gracefully switches to elevation="+targetElevated);
+}
 File.WriteAllText(Path.Combine(root,"artifacts","compatibility-tests.json"),JsonSerializer.Serialize(new{passed,realUacUsed=false,realGameInput=false}));Console.WriteLine("PASS TOTAL "+passed);
 static HttpResponseMessage Health()=>new(HttpStatusCode.OK){Content=JsonContent.Create(new{app="DeadlockTranslate"})};
-static HttpResponseMessage Info(bool elevated)=>new(HttpStatusCode.OK){Content=JsonContent.Create(new InstanceInfo(typeof(InstanceCoordinator).Assembly.GetName().Version!.ToString(3),elevated,!elevated))};
+static HttpResponseMessage Info(bool elevated)=>new(HttpStatusCode.OK){Content=JsonContent.Create(new InstanceInfo(BuildInfo.Version,elevated,!elevated))};
 sealed class FakeHandler(Func<HttpRequestMessage,HttpResponseMessage> response) : HttpMessageHandler {protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)=>Task.FromResult(response(request));}

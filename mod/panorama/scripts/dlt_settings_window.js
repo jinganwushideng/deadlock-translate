@@ -158,7 +158,7 @@ var DLTSettingsKeepOpen = function () { return true; };
         if (!kind || !valid(helpTitle) || !valid(helpText)) return;
         if (kind === 'unsaved') { helpTitle.text = '修改尚未保存'; helpText.text = '请在页面重试自动保存、处理配置冲突，或明确撤销未保存修改后再关闭。词库需要单独保存。'; return; }
         helpTitle.text = kind === 'unknown' ? '未收到页面状态：若页面可操作，可继续使用' : '设置页连接未完成';
-        helpText.text = '若下方空白或不可操作：确认后台已启动后点击“重新加载”，或在程序目录运行 Settings.cmd。游戏与后台应使用同一 Windows 用户；游戏必须管理员运行时，使用管理员兼容启动（原 Windows 用户确认 UAC）。首次信任证书后完整重启 Steam；已有有效证书无需重装。';
+        helpText.text = '若下方空白或不可操作，先点“重新加载”，或在程序目录运行 Settings.cmd。游戏与同频应使用同一 Windows 用户。从 Steam 启动时会自动匹配权限，Windows 如弹出 UAC，请由原 Windows 用户确认。首次信任证书后请完整重启 Steam。';
     }
     var eventTitle = '', observedTitle = '', unhandled = [], scheduled = null, reconnectConsumed = false, readyFocused = false;
     var navigationPending = false, navigationStartedAt = 0, retiredTitles = [], consumedReloadTitle = '';

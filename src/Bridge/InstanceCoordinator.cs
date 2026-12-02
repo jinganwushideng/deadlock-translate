@@ -5,13 +5,13 @@ using System.Net.NetworkInformation;
 namespace DeadlockTranslate;
 
 public sealed record InstanceScope(string Owner,string Data,string Runtime);
-public sealed record InstanceInfo(string Version,bool Elevated,bool Handoff);
+public sealed record InstanceInfo(string Version,bool Elevated,bool Handoff,bool PermissionHandoff=false);
 
 public static class InstanceCoordinator {
     public static bool Matches(InstanceScope? requested,InstanceScope expected)=>requested!=null&&requested==expected;
     // Check the authenticated instance before touching certificates or binding a second listener.
     public static bool IsListening(int port){try{return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(endpoint=>endpoint.Port==port);}catch(NetworkInformationException){return true;}}
-    public static async Task<InstanceInfo?> Prepare(HttpClient http,string origin,string pairing,InstanceScope scope,bool requireAdmin,bool currentElevated,Func<int,bool>? isListening=null){
+    public static async Task<InstanceInfo?> Prepare(HttpClient http,string origin,string pairing,InstanceScope scope,bool? requiredElevation,bool currentElevated,Func<int,bool>? isListening=null){
         isListening??=IsListening;
         if(!isListening(new Uri(origin).Port))return null;
         using var probe=await Probe(http,origin+"/health");
@@ -26,9 +26,11 @@ public static class InstanceCoordinator {
         response.EnsureSuccessStatusCode();
         var instance=await response.Content.ReadFromJsonAsync<InstanceInfo>()??throw new StartupFault("instance-mismatch","无法确认已运行后台的状态。");
         if(instance.Version!=BuildInfo.Version)throw new StartupFault("version-mismatch","已运行后台版本与安装包不同。请退出旧后台后成套更新后台与 VPK。");
-        if(!requireAdmin||instance.Elevated)return instance;
-        if(!currentElevated||!instance.Handoff)throw new StartupFault("admin-unavailable","现有后台仍为普通权限，请停止它后使用管理员兼容启动。");
-        using var stop=await http.PostAsJsonAsync(origin+"/control/"+pairing+"/admin-handoff",scope);
+        if(requiredElevation==null||instance.Elevated==requiredElevation)return instance;
+        if(currentElevated!=requiredElevation || !instance.PermissionHandoff && (!currentElevated||!instance.Handoff))
+            throw new StartupFault("admin-unavailable","已有后台与本次游戏的权限不同，且无法自动切换。请先在设置中停止旧后台，再从 Steam 启动。");
+        var handoff=instance.PermissionHandoff?"permission-handoff":"admin-handoff";
+        using var stop=await http.PostAsJsonAsync(origin+"/control/"+pairing+"/"+handoff,scope);
         stop.EnsureSuccessStatusCode();
         var deadline=Environment.TickCount64+10000;
         do {

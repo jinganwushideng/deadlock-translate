@@ -54,17 +54,16 @@ function Launch-Locate([string]$text){
 function Launch-Plan([string]$text,[string]$executable){
     $taskBlock=Launch-Locate $text;$taskBefore=if($taskBlock.value){Launch-Decode $taskBlock.value.Value}else{''}
     if($AdministratorCompatibility -and $NormalPermissions){throw 'Choose either AdministratorCompatibility or NormalPermissions'}
-    $taskAdmin=[bool]$AdministratorCompatibility;$taskExtra=$taskBefore
+    $taskExtra=$taskBefore
     if($taskBefore -match '%command%'){
         $taskOld=[regex]::Match($taskBefore,'^\s*"([^"\r\n]+DeadlockTranslate\.exe)"\s+(?:(--admin-compatible)\s+)?--steam-game\s+%command%(?:\s+(.*))?\s*$',[Text.RegularExpressions.RegexOptions]::IgnoreCase)
         if($RemoveTranslator -and -not $taskOld.Success -and $taskBefore.IndexOf($executable,[StringComparison]::OrdinalIgnoreCase) -lt 0){return [pscustomobject]@{before=$taskBefore;after=$taskBefore;text=$text}}
         if(-not $taskOld.Success -or ([regex]::Matches($taskBefore,'%command%',[Text.RegularExpressions.RegexOptions]::IgnoreCase)).Count -ne 1){throw 'Another launch wrapper exists; do not overwrite it automatically'}
         $taskExtra=$taskOld.Groups[3].Value
-        if(-not $NormalPermissions -and $taskOld.Groups[2].Success){$taskAdmin=$true}
         if($RemoveTranslator -and $taskOld.Groups[1].Value -ine $executable){return [pscustomobject]@{before=$taskBefore;after=$taskBefore;text=$text}}
     }
     elseif($RemoveTranslator){return [pscustomobject]@{before=$taskBefore;after=$taskBefore;text=$text}}
-    $taskPrefix='"'+$executable+'"'+$(if($taskAdmin){' --admin-compatible'}else{''})+' --steam-game %command%'
+    $taskPrefix='"'+$executable+'" --steam-game %command%'
     $taskAfter=$taskPrefix+$(if($taskExtra){' '+$taskExtra}else{''})
     if($RemoveTranslator){$taskAfter=$taskExtra}
     if($taskBefore -ceq $taskAfter){return [pscustomobject]@{before=$taskBefore;after=$taskAfter;text=$text}}

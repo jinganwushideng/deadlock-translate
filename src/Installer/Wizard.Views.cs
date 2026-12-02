@@ -233,7 +233,7 @@ public sealed partial class Wizard
         content.SuspendLayout();
         try{
         certificateAction=null;modeHint=null;
-        foreach (var c in new Control[] { mode, game, user, runtime, steam, launch, details, configure, stopSteam, admin, related, restoreConflicts, removeCertificate, renew, conflicts, repairMissing, repairGameVpk, allowReadOnly, removeRuntime }) c.Parent?.Controls.Remove(c);
+        foreach (var c in new Control[] { mode, game, user, runtime, steam, launch, details, configure, stopSteam, related, restoreConflicts, removeCertificate, renew, conflicts, repairMissing, repairGameVpk, allowReadOnly, removeRuntime }) c.Parent?.Controls.Remove(c);
         foreach (var c in content.Controls.Cast<Control>().ToArray()) c.Dispose();
         sections.Clear(); content.AutoScrollPosition = Point.Empty;
         column = new FlowLayoutPanel { Location = new Point(24, 0), AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 0, 0, 10) };
@@ -308,8 +308,7 @@ public sealed partial class Wizard
         configure.Text = Mode == "uninstall" ? "清除此 Steam 目录所有账号中指向本程序的启动前缀" : "自动配置所选账号的 Deadlock 启动项";
         Check(launchCard, configure); Check(launchCard, stopSteam);
         if (Mode != "uninstall") {
-            admin.Text="游戏需要管理员权限：启用管理员兼容启动（需 Windows 确认）";
-            Check(launchCard,admin);
+            Note(launchCard,"启动项会按游戏所需权限运行。需要管理员权限时请由当前 Windows 用户确认 UAC。");
         }
         if (Mode == "uninstall")
         {

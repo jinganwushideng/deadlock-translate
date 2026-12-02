@@ -455,8 +455,8 @@ function renderHotkey(h:any,available?:boolean){
  if(!h){putText($('hotkeyState'),available?'监听已启动；旧后台未提供详细状态':'快捷键监听未启动，请确认后台版本。');return;}
  const reasons:Record<string,string>={NoChat:'聊天框尚未被识别为打开；先打开输入框再按',StaleBridge:'游戏心跳中断，请检查游戏连接',Injected:'收到模拟按键，已忽略；请用实体键盘测试',ModifiersMismatch:'左右修饰键或额外 Ctrl/Shift 不匹配',Disabled:'发送翻译已关闭'};
  let text=h.label+' · '+(h.available?'监听已安装':'监听未安装，错误码 '+h.registrationError)+' · 触发 '+h.triggered+' / 游戏确认 '+h.acknowledged+' / 确认超时 '+h.ackTimeouts;
- if(h.gameSameUser===false)text+='。游戏属于另一 Windows 用户，证书与密钥不共享；请使用原安装用户启动游戏，不能用管理员兼容重启跨账户接管。';
- else if(h.gameElevated===true&&h.backendElevated===false)text+='。游戏是管理员权限，后台是普通权限，可能收不到按键。可主动选择下方“管理员兼容重启”，并由原 Windows 用户确认 UAC。';
+ if(h.gameSameUser===false)text+='。游戏属于另一 Windows 用户，证书与密钥不共享。请使用原安装用户启动游戏。';
+ else if(h.gameElevated===true&&h.backendElevated===false)text+='。游戏正以管理员权限运行。同频会自动申请一次 UAC，取消后可点击「按游戏权限重启后台」重试。';
  if(h.lastRejection&&reasons[h.lastRejection])text+='。'+reasons[h.lastRejection];
  if(Date.now()<hotkeyTestUntil)text+=(h.testDetected>hotkeyTestBaseline?'。已检测到快捷键；未发送聊天。':'。检测中：按一次已保存的组合键，未发送聊天。');
  putText($('hotkeyState'),text);
@@ -487,9 +487,8 @@ $('cleanBackups').addEventListener('click',async()=>{
  }catch(e){$('backupSummary').textContent=(e as Error).message;notice((e as Error).message,true);}finally{backupControls(false);}
 });
 bind('restartHotkey',async()=>{await api('hotkey/reinitialize','POST',{});notice('已请求重建快捷键监听；没有发送聊天。');});
-async function copyAdminLaunch(admin=true){const launch=await api('launch-options'),command=admin?launch.admin:launch.normal;$<HTMLInputElement>('adminLaunchCommand').value=command;try{await copyText(command);notice(admin?'已复制管理员兼容启动项。启动时需由当前 Windows 用户确认 UAC。':'已复制普通 Steam 启动项，保留原游戏参数。');}catch{notice('启动项已显示在下方，可手动选择复制。');}}
-bind('copyAdminLaunch',()=>copyAdminLaunch(true));
-bind('copyNormalLaunch',()=>copyAdminLaunch(false));
+async function copySteamLaunch(){const launch=await api('launch-options'),command=launch.command||launch.normal;$<HTMLInputElement>('adminLaunchCommand').value=command;try{await copyText(command);notice('已复制 Steam 启动项，粘贴时保留原有游戏参数。');}catch{notice('启动项已显示在下方，可手动选择复制。');}}
+bind('copyNormalLaunch',copySteamLaunch);
 async function restartAdmin(){await api('admin-restart','POST',{});notice('等待你确认 Windows UAC。只使用原 Windows 用户；确认后点击窗口“重新加载”，浏览器用户请重新打开 Settings.cmd。旧待发送任务不会补发。');}
 bind('adminRestart',restartAdmin);
 bind('testHotkey',async()=>{await save();const result=await api('hotkey/test','POST',{});hotkeyTestBaseline=result.count;hotkeyTestUntil=Date.now()+result.seconds*1000;notice('15 秒内按一次已保存的快捷键。浏览器或游戏设置窗口中的检测不会发送聊天。');await refreshOutgoing();});
@@ -569,7 +568,7 @@ bind('resetHotkey',async()=>{await stopRecording();$<HTMLInputElement>('outgoing
 document.addEventListener('visibilitychange',()=>{if(document.hidden)void stopRecording();});
 window.addEventListener('pagehide',()=>void stopRecording());
 
-type HelpAction='reconnect'|'check'|'admin'|'copy-admin'|'outgoing'|'shortcuts'|'providers'|'logs';
+type HelpAction='reconnect'|'check'|'admin'|'copy-launch'|'outgoing'|'shortcuts'|'providers'|'logs';
 type RuntimeIssue={id:string,title:string,detail:string,steps:string[],actions:HelpAction[]};
 const runtimeIssueRows=new Map<string,{node:HTMLElement,title:HTMLElement,detail:HTMLElement,steps:HTMLOListElement,actions:HTMLElement,signature:string}>();
 function collectRuntimeIssues(d:any,error?:unknown):RuntimeIssue[]{
@@ -578,7 +577,7 @@ function collectRuntimeIssues(d:any,error?:unknown):RuntimeIssue[]{
  if(!d){
   if(error instanceof ApiError&&error.status===401)add('session','设置会话已失效','后台可能已重启，这个页面的旧登录凭据已经失效。',['关闭旧设置页，通过游戏“翻译设置”按钮重新打开；浏览器用户重新运行 Settings.cmd。','仅刷新旧浏览器地址可能仍使用旧会话，不需要重装证书。'],[]);
   else if(error instanceof ApiError&&error.status===403)add('request-refused','后台拒绝了当前页面请求','当前设置入口或请求来源不被接受。',['从游戏设置按钮或 Settings.cmd 重新打开，使用程序生成的本机地址。','仍失败时运行 Export-Diagnostics.cmd 导出日志。'],[]);
-  else add('offline','设置页与后台连接中断','暂时无法读取后台状态，当前无法确认是不是管理员权限问题。',['重新加载游戏内设置窗口；浏览器用户重新运行 Settings.cmd。','若后台未启动，退出游戏后按正确的 Steam 翻译启动项重新启动。游戏需要管理员权限时，采用管理员兼容启动并用原 Windows 用户确认 UAC。','仍失败时运行 Export-Diagnostics.cmd 导出日志，不要删除密钥或反复安装证书。'],['check']);
+  else add('offline','设置页与后台连接中断','暂时无法读取后台状态，当前无法确认是不是管理员权限问题。',['重新加载游戏内设置窗口；浏览器用户重新运行 Settings.cmd。','若后台未启动，退出游戏后按正确的 Steam 翻译启动项重新启动。游戏需要管理员权限时，用当前 Windows 用户确认 UAC。','仍失败时运行 Export-Diagnostics.cmd 导出日志，不要删除密钥或反复安装证书。'],['check']);
   return issues;
  }
  const h=d.hotkey;
@@ -587,8 +586,8 @@ function collectRuntimeIssues(d:any,error?:unknown):RuntimeIssue[]{
  const mismatch=p.detected===true&&p.elevated===true&&lowBackend;
  if(p.detected===true&&p.sameUser===false)add('different-user','游戏和翻译后台使用了不同的 Windows 用户','证书与加密密钥属于原安装用户；管理员重启不能解决跨账号问题。',['退出游戏，用原安装用户登录 Windows 并启动 Steam 与翻译程序。','出现 UAC 时使用原 Windows 用户确认，不能填写另一位管理员的账户。','不需要删除配置、API 密钥或重复安装证书。'],['check','logs']);
  else if(mismatch){
-  const actions:HelpAction[]=p.sameUser===true?['admin','copy-admin','check']:['outgoing','check'];
-  add('privilege','权限不匹配：游戏是管理员，后台是普通权限','这可能导致发送快捷键无法被读取；连接异常需结合下面的检查结果处理。',['推荐：退出游戏，取消 Deadlock 和 Steam 快捷方式的“以管理员身份运行”，再从 Steam 正常启动。','如果游戏必须使用管理员权限，主动选择“管理员兼容重启”，由原 Windows 用户确认 UAC；完成后重新加载设置页。','游戏明确需要管理员权限时可复制管理员兼容启动项；普通游戏保留普通启动项。重启后旧待发送任务不会自动补发。'],actions);
+  const actions:HelpAction[]=p.sameUser===true?['admin','copy-launch','check']:['outgoing','check'];
+  add('privilege','权限不匹配：游戏是管理员，后台是普通权限','这可能导致发送快捷键无法被读取；连接异常需结合下面的检查结果处理。',['检测到原 Windows 用户的管理员游戏时，后台会自动申请一次 UAC。','取消授权后仍可点击「按游戏权限重启后台」重试。请由原 Windows 用户确认，后台交接会取消当前待发送任务。'],actions);
  }
  const hasBuildIdentity=!!d.clientBuildId&&!!d.buildId;
  const mismatchedBuild=hasBuildIdentity?d.clientBuildId!==d.buildId:!!d.clientVersion&&!!d.version&&d.clientVersion!==d.version;
@@ -648,14 +647,14 @@ function collectRuntimeIssues(d:any,error?:unknown):RuntimeIssue[]{
   else if(code===429){steps=['等待服务限流恢复，适当降低该服务的并发数。','检查套餐限制后再试译。'];}
   add('provider-'+issue.provider,title,detail,steps,['providers','logs']);
  }
- if(p.detected===true&&(p.elevated==null||p.sameUser==null)&&issues.some(i=>['bridge','hook','ack'].includes(i.id))&&!issues.some(i=>['privilege','different-user'].includes(i.id)))add('unknown-permission','无法确认游戏的权限状态','进程权限查询不可用，暂不能判断是否存在管理员或用户不匹配。',['手动检查 Deadlock、Steam 和后台的启动权限，确保使用同一 Windows 用户。','只有确实需要管理员游戏时才选择管理员兼容启动。'],['outgoing','check']);
+ if(p.detected===true&&(p.elevated==null||p.sameUser==null)&&issues.some(i=>['bridge','hook','ack'].includes(i.id))&&!issues.some(i=>['privilege','different-user'].includes(i.id)))add('unknown-permission','无法确认游戏的权限状态','进程权限查询不可用，暂不能判断是否存在管理员或用户不匹配。',['手动检查 Deadlock、Steam 和后台的启动权限，确保使用同一 Windows 用户。','从 Steam 库启动后再检查状态。'],['outgoing','check']);
  return issues;
 }
 async function runHelpAction(action:HelpAction){
  if(action==='reconnect'){publishSettingsState('reconnect');notice('恢复请求已交给游戏界面；是否恢复以游戏连接状态为准。');}
  else if(action==='check'){renderDiagnostics(await api('diagnostics'));notice('运行状态已重新检查；没有调用翻译 API。');}
  else if(action==='admin')await restartAdmin();
- else if(action==='copy-admin')await copyAdminLaunch();
+ else if(action==='copy-launch')await copySteamLaunch();
  else if(action==='outgoing')selectPage('outgoing');
  else if(action==='shortcuts')selectPage('shortcuts');
  else if(action==='providers')selectPage('providers');
@@ -672,7 +671,7 @@ function renderRuntimeIssues(d:any,error?:unknown){
   const signature=JSON.stringify([issue.steps,issue.actions]);
   if(signature!==row.signature){
    clearChildren(row.steps);for(const text of issue.steps){const item=document.createElement('li');item.textContent=text;row.steps.append(item);}
-   clearChildren(row.actions);const names:Record<HelpAction,string>={reconnect:'恢复游戏连接',check:'重新检查',admin:'管理员兼容重启（需 UAC）','copy-admin':'复制 Steam 启动项',outgoing:'查看发送任务',shortcuts:'查看快捷键与短语',providers:'查看翻译服务',logs:'一键导出日志'};
+   clearChildren(row.actions);const names:Record<HelpAction,string>={reconnect:'恢复游戏连接',check:'重新检查',admin:'按游戏权限重启后台','copy-launch':'复制 Steam 启动项',outgoing:'查看发送任务',shortcuts:'查看快捷键与短语',providers:'查看翻译服务',logs:'一键导出日志'};
    for(const action of issue.actions){const button=document.createElement('button');button.textContent=names[action];button.dataset.helpAction=action;button.addEventListener('click',async()=>{button.disabled=true;try{await runHelpAction(action);}catch(e){notice((e as Error).message,true);}finally{button.disabled=false;}});row.actions.append(button);}
    row.signature=signature;
   }

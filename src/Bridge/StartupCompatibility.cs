@@ -13,7 +13,7 @@ public sealed class StartupFault(string code,string message) : Exception(message
     public string Code {get;}=code;
 }
 
-// Elevation is opt-in. Never retry runas just because a foreground game is elevated.
+// Only a verified game in the same Windows session or Windows error 740 can drive an automatic UAC request.
 public static class StartupCompatibility {
     public static string Owner()=>Hash(WindowsIdentity.GetCurrent().User?.Value??throw new StartupFault("identity","无法确认当前 Windows 用户。"));
     public static string Scope(string directory)=>Hash(Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar).ToUpperInvariant());
@@ -33,6 +33,20 @@ public static class StartupCompatibility {
         }finally{CloseHandle(process);}
     }
     public static bool RequiresElevation(bool requested,bool elevated)=>requested&&!elevated;
+    public static bool UseLegacyExplicitMode(bool requested,bool steamLaunch,bool steamShortcut)=>requested&&!steamLaunch&&!steamShortcut;
+    public static bool? MatchRunningGame(GamePrivilegeStatus game,bool launcherElevated){
+        if(game.Detected!=true)return null;
+        if(game.SameUser==false)throw new StartupFault("different-user","游戏使用了另一个 Windows 用户。请用启动游戏的 Windows 账户打开同频。");
+        if(game.SameUser!=true||game.Elevated==null)return null;
+        if(launcherElevated&&!game.Elevated.Value)
+            throw new StartupFault("steam-permission-mismatch","游戏当前以普通权限运行，但同频是以管理员权限打开的。请从普通桌面打开同频，或重新从 Steam 库启动游戏。");
+        return game.Elevated;
+    }
+    public static void RequestElevation(string[] arguments,string dataDir,string owner,bool noShell){
+        if(noShell)throw new StartupFault("elevation-required","当前游戏需要管理员权限。请从 Steam 正常启动并由当前 Windows 用户确认 UAC。");
+        using var elevated=Process.Start(ElevationInfo(Environment.ProcessPath!,arguments,dataDir,owner));
+        if(elevated==null)throw new StartupFault("elevation-failed","Windows 未能以所需权限启动同频。");
+    }
     public static bool CheckSteamContext(bool administratorCompatibility=false){
         bool? sameUser=null,elevated=null;
         try{
@@ -54,7 +68,7 @@ public static class StartupCompatibility {
         if(sameUser==false)throw new StartupFault("steam-user-mismatch","Steam 和当前启动器使用了不同的 Windows 用户。请完整退出 Steam，以当前 Windows 用户重新打开 Steam 后启动游戏。");
         if(steamElevated.HasValue&&steamElevated.Value!=launcherElevated){
             if(administratorCompatibility&&launcherElevated)return false;
-            throw new StartupFault("steam-permission-mismatch","Steam 和当前启动器的管理员权限不一致，继续启动可能导致游戏无法连接 Steam 并退出。请完整退出 Steam，取消 Steam、Deadlock 和翻译程序属性中的「以管理员身份运行」，再从 Steam 库启动。");
+            throw new StartupFault("steam-permission-mismatch","同频启动器和 Steam 的权限不同。请检查同频程序是否被单独设置了「以管理员身份运行」，然后从 Steam 库重新启动。");
         }
         return sameUser==true&&steamElevated.HasValue;
     }
@@ -86,7 +100,6 @@ public static class StartupCompatibility {
         if(backend.Contains("--elevation-owner"))throw new StartupFault("elevation-loop","后台仍未获得管理员权限；已停止重复请求 UAC。");
         var info=new ProcessStartInfo(executable){UseShellExecute=true,Verb="runas",WorkingDirectory=Environment.CurrentDirectory};
         foreach(var arg in backend)info.ArgumentList.Add(arg);
-        if(!backend.Contains("--admin-compatible"))info.ArgumentList.Add("--admin-compatible");
         // Pin the initiating user's data location before Windows changes the environment.
         if(!backend.Contains("--data-dir")){info.ArgumentList.Add("--data-dir");info.ArgumentList.Add(Path.GetFullPath(dataDirectory));}
         info.ArgumentList.Add("--elevation-owner");info.ArgumentList.Add(owner);
@@ -100,14 +113,12 @@ public static class StartupCompatibility {
         if(marker>=0)foreach(var arg in arguments[marker..])info.ArgumentList.Add(arg);
         return info;
     }
-    public static string LaunchOption(string executable,bool administratorCompatibility=false)=>'"'+executable+'"'+(administratorCompatibility?" --admin-compatible":"")+" --steam-game %command%";
-    public static bool ConfirmAdminGame()=>MessageBox(IntPtr.Zero,
-        "Windows 已确认这个游戏要求管理员权限。是否以管理员兼容模式继续？\n\n选择「是」后由 Windows 请求 UAC，只能使用当前 Windows 用户。以后可在安装器「启动项管理」勾选管理员兼容。\n\n普通游戏保留普通模式；若管理员模式中游戏提示 Steam 未运行，请让 Steam 和游戏使用相同的权限再试。",
-        "同频 · 游戏需要管理员权限",0x24)==6;
+    public static string LaunchOption(string executable)=>'"'+executable+'"'+" --steam-game %command%";
     public static string Message(Exception exception)=>exception switch {
         StartupFault fault=>fault.Message,
-        Win32Exception {NativeErrorCode:1223}=>"已取消管理员权限确认，翻译后台没有启动。可使用普通 Launch.cmd，或重新选择管理员兼容启动。",
-        Win32Exception {NativeErrorCode:740}=>"Windows 确认 Deadlock 需要管理员权限。确实需要时，请在安装器「启动项管理」勾选「管理员兼容启动」，或将 --admin-compatible 放到 Steam 启动项的 --steam-game 前，并用原 Windows 用户确认 UAC。若是误设管理员属性，可取消 deadlock.exe 的强制管理员运行后按普通模式启动。",
+        Win32Exception {NativeErrorCode:1223}=>"已取消 Windows 的管理员权限确认。请从 Steam 重试，并在游戏需要管理员权限时使用当前 Windows 用户确认 UAC。",
+        Win32Exception {NativeErrorCode:740}=>"Windows 报告 Deadlock 需要管理员权限。请使用同频生成的 Steam 启动项，从 Steam 库重试。若 deadlock.exe 被误设为强制管理员运行，可以取消该属性。",
+        Win32Exception {NativeErrorCode:786}=>"Windows 执行策略拦截了启动。请查看同一时间的系统拦截记录并导出同频诊断日志。",
         UnauthorizedAccessException=>"无法访问翻译程序或用户数据目录。请使用安装时的 Windows 用户，检查目录权限；不要复制或删除加密密钥来解决。",
         FileNotFoundException=>"安装记录或程序文件缺失。请重新运行 Install.cmd 或成套覆盖更新；后台与游戏 VPK 必须来自同一包。",
         System.Security.Cryptography.CryptographicException=>"当前 Windows 用户无法读取加密配置或证书。请使用原安装用户启动，避免在 UAC 输入另一个管理员账户；不要删除密钥或重复安装证书。可运行 Export-Diagnostics.cmd 导出日志。",
