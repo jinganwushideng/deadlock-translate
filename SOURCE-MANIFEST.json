@@ -1,7 +1,7 @@
 {
   "version": "0.7.7",
-  "buildId": "0.7.7-6f3f18ccb3ac",
-  "sourceSha256": "6f3f18ccb3ac500d24f4704c826ae7a3ef1744e834ef0ac38673965cc451e8e4",
+  "buildId": "0.7.7-bb2961da20e4",
+  "sourceSha256": "bb2961da20e4258a66bdac3a97918f49b3a48f825050dc6cda50e33248b11e9a",
   "liteVersion": "0.1.3",
   "featureRevision": "first-setup-voice-and-exit-update",
   "releaseSources": {
@@ -23,7 +23,7 @@
     },
     {
       "file": ".github/workflows/ci.yml",
-      "sha256": "24947b55c9b388bf74b89617609c4dc1266dc0ac4a50ba44e1f316c9053a53bf"
+      "sha256": "b552210501b0b280db99065f2ce354d65a79c06d1f575be1939946d83c0b56d3"
     },
     {
       "file": ".gitignore",
@@ -111,7 +111,7 @@
     },
     {
       "file": "build-info.json",
-      "sha256": "0ee9fec1c923d65859c2e283633129b9b2a0776d68f6a1c13a608f1f67f29f6e"
+      "sha256": "3974d0ea11b3c17e2e1c3b3686aed9ad88ba5e8c684e34268e310ee8dbdfdcc2"
     },
     {
       "file": "docs/AI-INSTALL-GUIDE.md",
@@ -307,7 +307,7 @@
     },
     {
       "file": "mod/panorama/scripts/dlt_chat.js",
-      "sha256": "83582cddb36d72134a687b2f93619208cb218cc35884f1297a3e5abbe2d5697d"
+      "sha256": "e100a97146c3f667a7fe0f8a31de5903ec4301ee69ae97f4fd601f26adcd8efd"
     },
     {
       "file": "mod/panorama/scripts/dlt_menu.js",
@@ -523,7 +523,7 @@
     },
     {
       "file": "src/Bridge/BuildInfo.Generated.cs",
-      "sha256": "6bc78d11dd95db5666a988aa2c8e0fa1014848807405a1f8c30aa60a13e4ddfb"
+      "sha256": "bb0874b99269778e3589123533de1ccd518a2ffba4c7ff6d3e317d42d557eda7"
     },
     {
       "file": "src/Bridge/BuildRankNames.cs",

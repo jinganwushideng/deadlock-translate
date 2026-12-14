@@ -3,6 +3,59 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  release-source-identities:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    name: Released source identity (${{ matrix.edition }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: full
+            tag: v0.7.7
+            build_id: 0.7.7-bcf16968c8ec
+          - edition: lite
+            tag: lite-v0.1.3
+            build_id: 0.1.3-1da277390b5b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the published source snapshot
+        shell: pwsh
+        env:
+          RELEASE_EDITION: ${{ matrix.edition }}
+          RELEASE_TAG: ${{ matrix.tag }}
+          RELEASE_BUILD_ID: ${{ matrix.build_id }}
+        run: |
+          $source = Join-Path $env:RUNNER_TEMP "source-$env:RELEASE_TAG"
+          $archive = "$source.zip"
+          New-Item -ItemType Directory -Path $source | Out-Null
+          git archive --format=zip --output=$archive "refs/tags/$env:RELEASE_TAG^{commit}"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m zipfile -e $archive $source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location -LiteralPath $source
+          try {
+            $identityArgs = @('--check')
+            if ($env:RELEASE_EDITION -eq 'lite') { $identityArgs += '--lite' }
+            python scripts/build_identity.py @identityArgs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $identity = Get-Content -LiteralPath build-info.json -Raw | ConvertFrom-Json
+            $manifest = Get-Content -LiteralPath SOURCE-MANIFEST.json -Raw | ConvertFrom-Json
+            if ($identity.buildId -cne $env:RELEASE_BUILD_ID -or $manifest.buildId -cne $identity.buildId) {
+              throw "Build identity mismatch for $env:RELEASE_TAG"
+            }
+            foreach ($entry in $manifest.files) {
+              $checksum = (Get-FileHash -LiteralPath $entry.file -Algorithm SHA256).Hash
+              if ($checksum -ine $entry.sha256) { throw "Manifest checksum mismatch for $($entry.file)" }
+            }
+          } finally {
+            Pop-Location
+          }
   offline-checks:
     runs-on: windows-latest
     steps:
