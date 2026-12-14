@@ -1,10 +1,12 @@
 # 同频精简版
 
-退出 Deadlock 后运行精简版安装器。正常从 Steam 启动游戏，在「翻译设置」里可以打开接收翻译、发送翻译、游戏词库和作者信息。
+退出 Deadlock 后运行精简版安装器。正常从 Steam 启动游戏，安装器会为所选账号配置统一启动项。在「翻译设置」里可以打开接收翻译、发送翻译、游戏词库和作者信息。
 
 - 文字收发默认使用免费翻译。需要大模型时，在收发页面选择对应引擎。首次配置服务时填写 API 密钥。
 - 大模型接收风格和发送语气可分别选择「自定义」并填写提示词。
 - 接收译文跟随原消息，打开聊天记录可回看。
+- 词条填完并移开输入焦点后会自动保存。保存失败会跳到「游戏词库」，说明原因并保留草稿。
+- 普通后台检测到同一 Windows 用户的管理员游戏后会自动请求一次 UAC。直接运行 `deadlock.exe` 时，需要先有同频后台运行。
 - 发送默认只发译文，可以附上原文。超长消息按当前频道顺序续发。
 - 从完整版切到精简版时，直接运行精简版安装器。安装器会带入个人词库、收发语言、发送键、收发开关、双语选项和大模型服务配置，以及同一 Windows 用户保存的大模型 API 密钥。早期精简版也可直接覆盖升级。精简版的大模型服务未配置时，会补迁本机保留的完整版配置和密钥。各版本保留自己的收发引擎选项。
 - 「作者信息」里可检查精简版更新或一键导出同频运行诊断。安装目录的「导出游戏日志」还可预览同频诊断和 Deadlock 报错日志，确认后保存 ZIP。
@@ -13,6 +15,6 @@
 
 ## 下载与发布
 
-本地测试版本为 0.1.3。公开发布版本为 0.1.2.1。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.2.1)
+当前正式版为 0.1.3，下载安装器 `DeadlockTranslate-Lite-Setup-0.1.3.exe`。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.3) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.3)
 
 精简版发布标签采用 `lite-v` 前缀，安装器使用 `DeadlockTranslate-Lite-Setup-版本号.exe` 并附校验文件。完整版和精简版沿用各自的更新通道。

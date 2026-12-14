@@ -137,4 +137,3 @@ public sealed partial class WasapiProcessCapture
         [PreserveSig] int GetProcessId(out uint processId);
     }
 }
-

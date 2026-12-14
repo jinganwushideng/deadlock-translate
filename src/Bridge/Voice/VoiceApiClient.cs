@@ -396,4 +396,3 @@ internal sealed class VoiceApiSlice
         return slice;
     }
 }
-

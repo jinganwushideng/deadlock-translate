@@ -29,6 +29,8 @@ jobs:
         run: |
           python tests/release-history.test.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/release_history.py --lite
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/InstallerTests -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/install-safety.test.ps1
@@ -56,7 +58,7 @@ jobs:
         run: |
           npm ci --ignore-scripts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node node_modules/typescript/bin/tsc -p tsconfig.lite.json --noEmit
+          node node_modules/typescript/bin/tsc -p tsconfig.lite.json --outFile (Join-Path $env:RUNNER_TEMP 'dlt-lite-settings.js')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
       - name: Build backend
@@ -66,6 +68,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --prefix tests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:DLT_UPDATE_TEST_LITE_JS = Join-Path $env:RUNNER_TEMP 'dlt-lite-settings.js'
           foreach ($test in @('update-routing-ui.test.cjs', 'deepseek-preset-ui.test.cjs', 'client-version.test.cjs', 'runtime-alert-ui.test.cjs', 'settings-reload.test.cjs', 'game-window.test.cjs', 'native-editor-window.test.cjs', 'native-scene-background.test.cjs', 'send-isolation.test.cjs', 'settings-reload-ui.test.cjs', 'native-editor-ui.test.cjs', 'input-recovery-ui.test.cjs', 'secret-clipboard-ui.test.cjs', 'settings-surface-alpha.test.cjs', 'steam-account-ui.test.cjs')) {
             node (Join-Path tests $test)
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -80,6 +83,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build GUI and validate archive extraction
         run: dotnet run --project tests/InstallerTests -c Release
+      - name: Game log export
+        run: dotnet run --project tests/GameLogExportTests -c Release
       - name: Retired chat sessions and delayed provider completion
         run: dotnet run --project tests/ChatPipelineTests -c Release
       - name: Two-message receive concurrency threshold

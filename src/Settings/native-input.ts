@@ -65,7 +65,8 @@ async function pollNativeEditor(session:NativeEditSession){
     finishNativeEditor(session,'编辑结果无效，原内容保持不变。',true);
    }else{
     field.value=result.value;field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));
-    finishNativeEditor(session,field.closest('#termRows')?'文字已更新，请点击「保存词库」。':'文字已更新，等待自动保存。',false,true);scheduleAutoSave();
+    const termNeedsManualSave=field.closest('#termRows')&&!glossaryAutoSave;
+    finishNativeEditor(session,termNeedsManualSave?'文字已更新，请点击「保存词库」。':'文字已更新，等待自动保存。',false,true);scheduleAutoSave();
    }
    try{await api(nativeEditorPath(session.id),'DELETE');}catch{}return;
   }
@@ -90,6 +91,7 @@ async function beginNativeEditor(field:HTMLInputElement|HTMLTextAreaElement){
  if(intent!==nativeEditIntent||settingsClosing||!field.isConnected||field.disabled||field.readOnly||!field.getClientRects().length||getComputedStyle(field).visibility==='hidden'||Number(getComputedStyle(field).opacity)===0||nativeEditorSession)return;
  let complete!:(applied:boolean)=>void;const completion=new Promise<boolean>(resolve=>{complete=resolve;});
  const session:NativeEditSession={id:'',field,before:field.value,timer:null,watchdog:null,commitRequested:false,geometry:'',completion,complete,resize:null};nativeEditorSession=session;
+ if(glossaryAutoSave)publishSettingsState('ready');
  // Keep the original field readable until the native side actually claims it.
  session.watchdog=setTimeout(()=>{if(nativeEditorSession===session)showInputRecovery('原生输入接管较慢；若看不到编辑框，可取消本次编辑并切换网页输入/粘贴。网页原内容仍保留。');},4000);
  $('cancelNativeInput').hidden=false;$('nativeInputStatus').textContent='正在准备原生输入框…';

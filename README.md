@@ -4,7 +4,7 @@
 
 技术结构：Panorama 游戏界面＋本地 .NET 后台＋TypeScript 设置页。翻译调用云端服务，本地不运行翻译模型。
 
-本地测试版本为完整版 **0.7.7** 和精简版 **0.1.3**。QQ 反馈群 **923443423**。 [完整版更新说明](docs/UPDATE-0.7.7.md) · [精简版更新说明](docs/LITE-CHANGELOG.md)
+当前正式版为完整版 **0.7.7** 和精简版 **0.1.3**。QQ 反馈群 **923443423**。 [完整版更新说明](docs/UPDATE-0.7.7.md) · [精简版更新说明](docs/LITE-CHANGELOG.md)
 
 翻译服务推荐、费用参考和模型 ID 填写要求见[使用说明](docs/USER-GUIDE.md)。
 
@@ -18,13 +18,10 @@
 
 ## 下载与安装
 
-本地测试安装器为 `DeadlockTranslate-Setup-0.7.7.exe` 和 `DeadlockTranslate-Lite-Setup-0.1.3.exe`。
+- **完整版 0.7.7** · `DeadlockTranslate-Setup-0.7.7.exe` · [夸克网盘](https://pan.quark.cn/s/c1607fa70d06) · [百度网盘](https://pan.baidu.com/s/57AtWQ03EihtRa28UXVheCA) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/v0.7.7) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/v0.7.7)
+- **精简版 0.1.3** · `DeadlockTranslate-Lite-Setup-0.1.3.exe` · [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.3) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.3) · [使用说明](docs/LITE.md)
 
-- 完整版公开发布 `0.7.6.3`。 [夸克网盘](https://pan.quark.cn/s/c1607fa70d06) · [百度网盘](https://pan.baidu.com/s/57AtWQ03EihtRa28UXVheCA) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/v0.7.6.3)
-- 精简版公开发布 `0.1.2.1`。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.2.1) · [使用说明](docs/LITE.md)
-- 完整版旧网盘备用。 [夸克](https://pan.quark.cn/s/edde8867941a) · [百度](https://pan.baidu.com/s/5vlaAkKuSSR2eTMtVUgCWdQ)
-
-网盘请按分享目录里的版本名和安装器文件名选择。
+使用网盘时优先打开上方对应版本的分享，按版本号和安装器文件名选择。完整版旧分享仅供手动备用。 [旧夸克](https://pan.quark.cn/s/edde8867941a) · [旧百度](https://pan.baidu.com/s/5vlaAkKuSSR2eTMtVUgCWdQ)
 
 1. 退出 Deadlock，运行安装器；第 1 步先处理本机证书，请本人在电脑前确认 Windows 弹窗。已有有效证书自动跳过重复安装。
 2. 选择“安装 / 覆盖更新”。自动检测游戏、原程序目录和 Steam 账号；找不到时可手动选择或限时深层扫描。

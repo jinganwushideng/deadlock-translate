@@ -17,6 +17,7 @@ SCRIPTS = ('build_identity.py', 'native_bubble_layout.py', 'build.ps1', 'release
            'Launch.cmd', 'Launch-Admin.cmd', 'Settings.cmd', '打开浏览器设置.cmd', '导出游戏日志.cmd', 'Trust-Local-Https.ps1', 'Trust-Local-Https.cmd', 'Renew-Local-Https.cmd',
            'Backup-Maintenance.ps1', 'Update-Mod.ps1', 'Update-Archive.ps1', 'build_external_updater.py')
 SCREENSHOTS = ('src/Bridge/wwwroot/settings-background-v3-flat.png', 'src/Bridge/wwwroot/community-qq.png', 'docs/images/qq-feedback-923443423.png', 'docs/images/chat-bilingual.png', 'docs/images/chat-bubbles.png')
+DOCS += ('BUILD-TEXT-SOURCE-REFACTOR.md',)
 GENERATED = {'mod/panorama/layout/citadel_hud_top_bar_chat.xml', 'mod/panorama/layout/chat.xml', 'src/Bridge/data/terms.json', 'src/Bridge/wwwroot/app.js'}
 EXTENSIONS = {'.cs', '.csproj', '.ts', '.js', '.cjs', '.json', '.xml', '.css', '.html',
               '.manifest', '.py', '.ps1', '.tsv', '.md', '.yml', '.yaml', '.txt'}

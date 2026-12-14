@@ -230,4 +230,3 @@ internal sealed partial class VoiceService
         if (message != null) audit.Record("backend", LogKind.VoiceState, new(Stage: "voice-api-failed"));
     }
 }
-
