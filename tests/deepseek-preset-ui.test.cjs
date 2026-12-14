@@ -1,4 +1,5 @@
 const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {serveSettingsPage}=require('./settings-page-fixture.cjs');
 const root=path.resolve(__dirname,'..');
 let passed=0,opens=0,saves=0,revision=1,settings={enabled:true,mode:'fast',llmBaseUrl:'https://api.deepseek.com/v1',model:'deepseek-flash',outgoingHotkey:'LAlt+Space'};
 const check=(value,name)=>{assert(value,name);passed++;console.log('PASS '+name);};
@@ -14,18 +15,22 @@ const server=http.createServer((req,res)=>{
  else if(url==='/api/outgoing')res.end('{"items":[]}');
  else if(url==='/api/voice'){res.statusCode=503;res.end('{}');}
  else if(url.startsWith('/api/'))res.end('{}');
- else{
-  const file=['/app.js','/style.css','/settings-navigation.js','/settings-background.js','/settings-background.css','/voice-settings.js'].includes(url)?url.slice(1):'index.html';
-  res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8');
-  res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',file)));
- }
+ else serveSettingsPage(url,res);
 });
 (async()=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const base='http://127.0.0.1:'+server.address().port,browser=await chromium.launch({channel:'msedge',headless:true});
  try{
   const page=await browser.newPage({viewport:{width:1280,height:940}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const load=async()=>{await page.goto(base+'/in-game/test');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));await page.locator('[data-page="providers"]').click();};
+  const load=async()=>{
+   const firstSetup=page.waitForResponse(response=>new URL(response.url()).pathname==='/first-setup.js');
+   await page.goto(base+'/in-game/test');
+   await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));
+   const script=await firstSetup;
+   assert(script.ok(),'the settings page can load the first-setup script');
+   assert.match(script.headers()['content-type'],/^text\/javascript\b/);
+   await page.locator('[data-page="providers"]').click();
+  };
   await load();
   check(await page.locator('#llmPreset').inputValue()==='deepseek','legacy official endpoint defaults to DeepSeek');
   check(await page.locator('#llmBaseUrl').isHidden()&&await page.locator('#deepseekGetKey').isVisible(),'DeepSeek shows key-platform button instead of API address');
@@ -58,7 +63,7 @@ const server=http.createServer((req,res)=>{
   await page.screenshot({path:path.join(root,'artifacts/deepseek-preset-desktop.png'),fullPage:true});
   await page.setViewportSize({width:720,height:900});await page.screenshot({path:path.join(root,'artifacts/deepseek-preset-small.png'),fullPage:true});
   check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'preset controls fit a smaller settings window');
-  check(errors.length===0,'preset switches cause no browser errors');
+  check(errors.length===0,['preset switches cause no browser errors',...errors].join('\n'));
   fs.writeFileSync(path.join(root,'artifacts/deepseek-preset-ui-results.json'),JSON.stringify({passed,saves,opens,realApi:false,realBrowserNavigation:false},null,2));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

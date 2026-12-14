@@ -1487,7 +1487,7 @@
     },
     {
       "file": "tests/deepseek-preset-ui.test.cjs",
-      "sha256": "79b6e84dd992cf39cfe684efaec85d5536b38f57315872c4344a8e23031187d1"
+      "sha256": "4ae6637e42fe0363c62f6d85b96d41f47178370258f8afd5ad0a42ac706cb935"
     },
     {
       "file": "tests/diagnostics-http.test.cjs",
@@ -1495,7 +1495,7 @@
     },
     {
       "file": "tests/display-customization-ui.test.cjs",
-      "sha256": "bc924cc1f45f71c61b2d77dcf125a95525399fc0fc7a6482d4a8422d629537e5"
+      "sha256": "a4e92c4bc413f60be82dad44153da8e858b1e0ab7d8c036523dd8390cae05c05"
     },
     {
       "file": "tests/display-customization.test.cjs",
@@ -1507,7 +1507,7 @@
     },
     {
       "file": "tests/display-settings-ui.test.cjs",
-      "sha256": "5ade4e7cc2c03feb4dbcb1cb4771dd47a6f95335d61ca8f2940a1685da0ced75"
+      "sha256": "c5c4ab0f9af7b54366c657ecf3666285318babc87fdca75fe3ab5bbf7d97f51a"
     },
     {
       "file": "tests/expired-certificate.test.cjs",
@@ -1575,7 +1575,7 @@
     },
     {
       "file": "tests/incoming-style-ui.test.cjs",
-      "sha256": "7259d545b3390dac9a4d9062f738accf7663ba1c5dbe099049aa29264d46c503"
+      "sha256": "f49cd81f0d18912433098fabc4d9ee9a776e67703c14a57cc0e74311eef4635b"
     },
     {
       "file": "tests/input-recovery-ui.test.cjs",
@@ -1663,7 +1663,7 @@
     },
     {
       "file": "tests/native-editor-ui.test.cjs",
-      "sha256": "2b3066b7006aee3a78eda933a243270bbf25a40c69cadf4f595e59585657f983"
+      "sha256": "6febb560356247dfddd1b955f2d4db6c42adf06917132bdeb8210016661efd3c"
     },
     {
       "file": "tests/native-editor-window.test.cjs",
@@ -1727,7 +1727,7 @@
     },
     {
       "file": "tests/outgoing-style-ui.test.cjs",
-      "sha256": "514c974ee53a87f3e549c370b6159b4a4cafbf140f8a6bf01c4dc69af7ffe312"
+      "sha256": "f40df3d6a34a3818a5e7b5c556b894bc046adf447107ee036f96fd392042a667"
     },
     {
       "file": "tests/outgoing-ui.test.cjs",
@@ -1767,7 +1767,7 @@
     },
     {
       "file": "tests/receive-burst-ui.test.cjs",
-      "sha256": "57fae64e22a53a439b07df20ac33e3e30a661b027d03f84fb41088b1d1bf8722"
+      "sha256": "adeb17bbe4d5adfe86b91164561d64cc6b9422e0f0b16efc9359563a028023af"
     },
     {
       "file": "tests/release-history.test.py",
@@ -1779,7 +1779,7 @@
     },
     {
       "file": "tests/runtime-alert-ui.test.cjs",
-      "sha256": "3e1e8eaaae2d0a4ed2930dbaaf6f6350ac2bdcb7b8932886fd39a657aa9838ae"
+      "sha256": "66fe313ebe6e9b2bf2a171e63153eed6ad940dc946ae509be981192442ffa298"
     },
     {
       "file": "tests/scene-lifecycle.test.cjs",
@@ -1791,7 +1791,7 @@
     },
     {
       "file": "tests/secret-clipboard-ui.test.cjs",
-      "sha256": "7f3af59ce483eb994f26c81e4e7e0656e38e652698fc763f58ccbdd17bbc16ce"
+      "sha256": "e4a778ec5a5e4da80e4a74af3e07e5e1c0315501f978cbb1d8b3eba1d2850de9"
     },
     {
       "file": "tests/send-isolation.test.cjs",
@@ -1808,6 +1808,10 @@
     {
       "file": "tests/settings-integration-http.test.cjs",
       "sha256": "bf476874198e38a68d25ed224f2c9622074899a9d34ea3137445039891f2ad2b"
+    },
+    {
+      "file": "tests/settings-page-fixture.cjs",
+      "sha256": "a8c9f4af00c728e9a20fb40204176cd1614a15d4e68e631d3613c89cbf1936b4"
     },
     {
       "file": "tests/settings-reload-ui.test.cjs",

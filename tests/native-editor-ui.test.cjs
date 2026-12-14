@@ -1,4 +1,5 @@
 const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {serveSettingsPage}=require('./settings-page-fixture.cjs');
 const root=path.resolve(__dirname,'..');let passed=0,saves=0,termSaves=0,serial=0,savedTerms;
 const jobs=new Map(),requests=[],errors=[];
 let terms=[{source:'Silver',target:'希尔芙',legacyTarget:'',english:'Silver',kind:'name',ambiguous:false}];
@@ -22,7 +23,7 @@ const server=http.createServer(async(req,res)=>{
   if(url.pathname==='/api/voice')return res.end('{"models":[],"settings":{"enabled":false,"model":"small-q5_1","backend":"cpu","language":"auto","translation":"none","customPath":""}}');
   return res.end('{}');
  }
- const asset=url.pathname.slice(1),name=['style.css','app.js','settings-background.css','settings-background.js','settings-background-v3-flat.png','settings-navigation.js','voice-settings.js'].includes(asset)?asset:'index.html';res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',name)));
+ serveSettingsPage(url.pathname,res);
 });
 function check(ok,name){if(!ok&&errors.length)console.error(errors);assert(ok,name);passed++;console.log('PASS '+name);}
 const latest=()=>[...jobs.values()].at(-1);

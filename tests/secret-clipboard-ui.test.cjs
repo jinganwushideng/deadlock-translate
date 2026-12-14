@@ -1,5 +1,6 @@
 // Product page with a fake clipboard endpoint. Never touches the system clipboard.
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
+const {serveSettingsPage}=require('./settings-page-fixture.cjs');
 const {chromium}=require('playwright');const root=path.join(__dirname,'..');
 let settings={enabled:true,outgoingEnabled:true,outgoingHotkey:'LAlt+Space',incomingScope:'all_players',mode:'hybrid',fastProvider:'bing',fontSize:17,scanIntervalMs:200,llmConcurrency:4,fastConcurrency:4,outgoingConcurrency:3,outgoingQueueLimit:12,llmBaseUrl:'https://fixture.invalid/v1',model:'fixture',azureRegion:'eastasia',transport:'fragment'};
 const clips=[],writes=[],secrets={llm:'',azure:''};let fail=false,delay=0,nativeRequests=0;
@@ -24,8 +25,7 @@ const server=http.createServer(async(req,res)=>{
   if(url.pathname==='/api/status')return res.end(JSON.stringify({engine:{messages:0,pending:0,connected:true},terms:0,diagnostics:{phase:'connected',certificate:{state:'ready'},hotkey:{available:true},sending:{state:'idle'}}}));
   return res.end('{}');
  }
- const asset=url.pathname.slice(1),name=['style.css','app.js','settings-background.css','settings-background.js','settings-background-v3-flat.png','settings-navigation.js','voice-settings.js'].includes(asset)?asset:'index.html';
- res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',name)));
+ serveSettingsPage(url.pathname,res);
 });
 const checks=[];function check(ok,name){assert(ok,name);checks.push(name);console.log('PASS '+name);}
 async function until(ready){const deadline=Date.now()+6000;while(!ready()&&Date.now()<deadline)await new Promise(r=>setTimeout(r,20));assert(ready(),'expected clipboard save did not reach the fixture');}

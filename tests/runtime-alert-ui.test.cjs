@@ -1,4 +1,5 @@
 const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {serveSettingsPage}=require('./settings-page-fixture.cjs');
 const root=path.resolve(__dirname,'..'),version=JSON.parse(fs.readFileSync(path.join(root,'version.json'))).version;
 let passed=0,adminCalls=0,exportCount=0,unauthorized=false,status;
 const check=(v,n)=>{assert(v,n);passed++;console.log('PASS '+n);};
@@ -15,8 +16,7 @@ const server=http.createServer((req,res)=>{
  else if(url==='/api/launch-options')res.end(JSON.stringify({normal:'"D:\\Apps\\DeadlockTranslate\\DeadlockTranslate.exe" --steam-game %command%',admin:'"D:\\Apps\\DeadlockTranslate\\DeadlockTranslate.exe" --admin-compatible --steam-game %command%'}));
  else if(url==='/api/diagnostics/export'){exportCount++;res.end(JSON.stringify({file:'fixture-log.zip'}));}
  else if(url==='/api/voice'){res.statusCode=503;res.end('{}');}
- else if(['/app.js','/style.css','/settings-navigation.js','/settings-background.js','/settings-background.css','/voice-settings.js'].includes(url)){res.setHeader('Content-Type',url.endsWith('.js')?'text/javascript':'text/css');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',url.slice(1))));}
- else{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot/index.html')));}
+ else serveSettingsPage(url,res);
 });
 (async()=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
@@ -50,7 +50,7 @@ const server=http.createServer((req,res)=>{
   check((await page.locator('#notice').textContent()).includes('是否恢复以游戏连接状态为准'),'reconnect action reports a request instead of claiming recovery');
   await page.waitForTimeout(500);check((await page.title()).startsWith('DLTSETTINGS:reconnect:'),'native recovery title is held long enough for the game poll');
   check(adminCalls===1,'reconnect action does not restart or elevate the backend');
-  await page.goto(base+'/settings/test');await page.waitForSelector('[data-issue="bridge"]');check(await page.locator('[data-help-action="reconnect"]').count()===0,'ordinary browser does not pretend it can control the native game bridge');
+  await page.goto(base+'/');await page.waitForSelector('[data-issue="bridge"]');check(await page.locator('[data-help-action="reconnect"]').count()===0,'ordinary browser does not pretend it can control the native game bridge');
   status=healthy();await page.goto(base+'/in-game/test');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));
   status=healthy();status.diagnostics.certificate.state='untrusted';await page.waitForSelector('[data-issue="certificate"]');check((await page.locator('[data-issue="certificate"]').innerText()).includes('完整退出并重启 Steam'),'untrusted certificate gives the Steam restart instruction');
   status=healthy();status.diagnostics.clientVersion='0.0.1';await page.waitForSelector('[data-issue="version"]');check((await page.locator('[data-issue="version"]').innerText()).includes('同时更新后台和游戏 VPK'),'version mismatch requires a complete update');
