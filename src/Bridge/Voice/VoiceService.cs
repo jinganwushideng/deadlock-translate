@@ -530,17 +530,29 @@ internal sealed class VoiceService : IAsyncDisposable
                 if (generation == epoch && !WorkerWanted) Reset();
             }
             lifetime.Cancel();
-            try
-            {
-                worker.StandardInput.Close();
-                using var grace = new CancellationTokenSource(350);
-                try { await worker.WaitForExitAsync(grace.Token); }
-                catch (OperationCanceledException) { if (!worker.HasExited) worker.Kill(); }
-            }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            try { await output; } catch (Exception) { /* Observed by the main loop or cancelled on exit. */ }
-            try { await errors; } catch (OperationCanceledException) { } catch (IOException) { }
+            await StopWorkerAsync(worker);
+            try { await Task.WhenAll(output, errors).WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (Exception) { /* Observed by the worker loop or cancelled during shutdown. */ }
         }
+    }
+
+    internal static async Task StopWorkerAsync(Process worker)
+    {
+        // Only the Process instance created by this worker generation can be stopped.
+        // A broken input pipe must not skip reaping it, even if graceful shutdown fails.
+        try { worker.StandardInput.Close(); }
+        catch (Exception e) when (e is InvalidOperationException or IOException) { }
+        try
+        {
+            using var grace = new CancellationTokenSource(350);
+            try { await worker.WaitForExitAsync(grace.Token); }
+            catch (OperationCanceledException)
+            {
+                if (!worker.HasExited) worker.Kill();
+                await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            }
+        }
+        catch (Exception e) when (e is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
 
     internal static string FormatWorkerPulse(bool available, bool speaking, long epoch, DictationSignal? mic, bool trace = false,

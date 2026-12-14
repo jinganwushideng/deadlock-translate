@@ -158,6 +158,9 @@ function Write-DltAtomic([string]$Path,[byte[]]$Bytes,[string]$ExpectedHash='', 
 function Save-DltFailure($ErrorRecord,[string]$File,[string]$Stage='operation',[string]$Path='') {
     if($File){try{[IO.File]::WriteAllText($File,((Get-DltFault $ErrorRecord $Stage $Path)|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))}catch{}}
 }
+function Write-DltChildReceipt([string]$File,[string]$Status='complete'){
+    if($File){Write-DltDurable $File ([Text.Encoding]::ASCII.GetBytes($Status))}
+}
 function Move-DltStagedDirectory([string]$Source,[string]$Destination) {
     Assert-DltNoLinks $Source;Assert-DltNoLinks $Destination
     for($attempt=0;$attempt -lt 4;$attempt++) {

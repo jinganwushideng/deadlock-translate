@@ -123,6 +123,9 @@ textarea{max-width:min(100%,850px)}.table-wrap{max-width:100%;overflow:auto}.tab
 .lite-author-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}
 .lite-author-grid .card{margin:0;min-height:0}
 .lite-author-qr{display:block;width:min(100%,180px);height:auto;margin:14px 0 0;border-radius:6px}
+.lite-diagnostics{max-width:100%;overflow-wrap:anywhere}
+#liteDiagnosticsStatus:empty{margin:0}
+#liteDiagnosticsStatus.error{color:#ffd3cb}
 .lite-release-version{font-size:1.05em}
 .lite-release-version strong{margin-left:6px;color:var(--mint)}
 .lite-save-badge{white-space:nowrap;border:1px solid #777c70;border-radius:99px;padding:3px 10px;color:#eee9db;background:#2d322c;font-weight:700}

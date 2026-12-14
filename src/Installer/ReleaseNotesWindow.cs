@@ -114,12 +114,14 @@ public sealed class ReleaseNotesWindow : Form
             window.PerformLayout(); Application.DoEvents();
             using var bitmap = new Bitmap(window.Width, window.Height); window.DrawToBitmap(bitmap, new Rectangle(Point.Empty, window.Size)); bitmap.Save(Path.Combine(folder, name + ".png"));
         }
-        Save("current"); window.SelectVersion("0.6.0"); Save("history");
+        var previous = window.history.Entries.FirstOrDefault(entry => entry.Version == "0.6.0")
+            ?? window.history.Entries.Skip(1).FirstOrDefault() ?? window.history.Current;
+        Save("current"); window.SelectVersion(previous.Version); Save("history");
         window.MinimumSize = Size.Empty; window.ClientSize = new Size(600, 420); Save("small");
         var project = window.Controls.Find("openGitHubProject", true).Single();
         if (!project.Visible || !window.RectangleToScreen(window.ClientRectangle).Contains(project.RectangleToScreen(project.ClientRectangle)))
             throw new InvalidOperationException("The project button is outside the compact release notes window.");
-        File.WriteAllText(Path.Combine(folder, "release-history-preview.json"), JsonSerializer.Serialize(new { version = InstallerVersion.Current, versions = window.VersionCount, selected = window.SelectedVersion, historyPresent = window.RenderedText.Contains("多语言收发"), installed = false, shellStarted = false }));
+        File.WriteAllText(Path.Combine(folder, "release-history-preview.json"), JsonSerializer.Serialize(new { version = InstallerVersion.Current, versions = window.VersionCount, selected = window.SelectedVersion, historyPresent = window.RenderedText.Contains(previous.Title), installed = false, shellStarted = false }));
         window.Close();
     }
 }

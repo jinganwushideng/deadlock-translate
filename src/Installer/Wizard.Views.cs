@@ -9,12 +9,16 @@ public sealed partial class Wizard
     readonly Label statusLine = new() { AutoEllipsis = true, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
     readonly FlowLayoutPanel toolButtons = new() { AutoSize = true, WrapContents = false };
     readonly List<SectionPanel> sections = [];
+    readonly ColumnStyle sidebarColumn = new(SizeType.Absolute, 210);
+    TableLayoutPanel? installerHeader, installerFooter;
+    Control? headingMark;
     FlowLayoutPanel? column;
     bool suppressDialogs;
-    readonly ActionButton changeMode=new(ButtonKind.Quiet){Text="更改操作模式",Visible=false};
-    readonly ActionButton steamManagement=new(ButtonKind.Quiet){Name="steamManagementButton",Text="启动项管理"};
-    readonly ActionButton browserSettings=new(ButtonKind.Quiet){Name="browserSettingsButton",Text="浏览器后台设置"};
+    readonly ActionButton changeMode=new(ButtonKind.Quiet){Text="更改操作模式",Visible=false,WizardStyle=true};
+    readonly ActionButton steamManagement=new(ButtonKind.Quiet){Name="steamManagementButton",Text="启动项管理",WizardStyle=true};
+    readonly ActionButton browserSettings=new(ButtonKind.Quiet){Name="browserSettingsButton",Text="浏览器后台设置",WizardStyle=true};
     ActionButton? certificateAction;
+    ToolStripMenuItem? gameLogMenuItem;
     Label? modeHint;
     [System.Runtime.InteropServices.DllImport("uxtheme.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode)]static extern int SetWindowTheme(IntPtr handle,string? app,string? id);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window,uint message,IntPtr wParam,IntPtr lParam);
@@ -22,6 +26,35 @@ public sealed partial class Wizard
     private sealed class BufferedContentPanel : Panel
     {
         public BufferedContentPanel() { DoubleBuffered = true; ResizeRedraw = true; }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            base.OnPaintBackground(e);
+            using var texture = new TextureBrush(InstallerTexture.Grain);
+            e.Graphics.FillRectangle(texture, ClientRectangle);
+        }
+    }
+
+    private sealed class HeadingMark : Control
+    {
+        public HeadingMark()
+        {
+            TabStop = false;
+            AccessibleRole = AccessibleRole.None;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var size = Math.Min(Height - 6, Width * 0.7f);
+            var middle = Height / 2f;
+            using var line = new Pen(Color.FromArgb(61, FirstSetupColors.SlateLine));
+            e.Graphics.DrawLine(line, 8, middle, Width - 6, middle);
+            e.Graphics.DrawLine(line, 20, middle - size * 0.22f, Width - size * 0.58f, middle);
+            e.Graphics.DrawLine(line, 20, middle + size * 0.22f, Width - size * 0.58f, middle);
+            InstallerTrim.DrawStar(e.Graphics, new RectangleF(Width - size - 3, (Height - size) / 2f, size, size),
+                Color.FromArgb(144, FirstSetupColors.SlateLine));
+        }
     }
 
     private void RefreshModeControls()
@@ -61,14 +94,14 @@ public sealed partial class Wizard
         "先确认本机证书，再选择游戏位置。已有证书可直接沿用。",
         "自动填写已发现的位置；找不到时可浏览、扫描或直接粘贴路径。",
         "检查目录、启动方式与资源冲突，确认后执行。",
-        "安装过程中请保持窗口开启；Windows 弹窗需要本人确认。",
-        "阅读执行结果和后续事项，再从 Steam 启动游戏。"
+        "请保持窗口开启，并确认 Windows 弹窗。",
+        "查看结果与待办，再从 Steam 启动游戏。"
     ];
 
     void BuildLayout()
     {
         var outer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty, Padding = Padding.Empty };
-        outer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
+        outer.ColumnStyles.Add(sidebarColumn);
         outer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         outer.Controls.Add(navigation, 0, 0);
         Controls.Add(outer);
@@ -78,14 +111,15 @@ public sealed partial class Wizard
         main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         outer.Controls.Add(main, 1, 0);
 
-        var headerGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Padding = new Padding(28, 25, 22, 16), Margin = Padding.Empty };
+        var headerGrid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2, Padding = new Padding(28, 25, 22, 16), Margin = Padding.Empty };
+        installerHeader = headerGrid;
         headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var header = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
-        stage.Font = new Font(Font.FontFamily, 9, FontStyle.Bold); stage.ForeColor = accent; stage.Margin = new Padding(0, 0, 0, 7);
-        title.ForeColor = accent; title.Font = new Font(Font.FontFamily, 21, FontStyle.Bold); title.Margin = new Padding(0, 0, 0, 8);
-        subtitle.ForeColor = InstallerColors.Muted; subtitle.Margin = Padding.Empty;
-        changeMode.Click+=(_,_)=>{if(busy||writing)return;reviewed=null;plan=default;step=0;Draw();};
+        stage.Font = new Font("Georgia", 9, FontStyle.Bold); stage.ForeColor = accent; stage.Margin = new Padding(0, 0, 0, 6);
+        title.ForeColor = ink; title.Font = new Font(Font.FontFamily, 22, FontStyle.Bold); title.Margin = new Padding(0, 0, 0, 5);
+        subtitle.ForeColor = FirstSetupColors.Soft; subtitle.Margin = Padding.Empty;
+        changeMode.Click+=(_,_)=>{if(busy||writing||step==FirstSetupPage)return;reviewed=null;plan=default;firstSetupIncluded=false;step=0;Draw();};
         var headerActions=new FlowLayoutPanel{AutoSize=true,WrapContents=false,Anchor=AnchorStyles.Top|AnchorStyles.Right,Margin=new Padding(12,0,0,0)};
         steamManagement.Margin=new Padding(0,0,8,0);
         steamManagement.Click+=(_,_)=>{if(steamOnly)CloseSteamManagement();else OpenSteamManagement();};
@@ -93,21 +127,31 @@ public sealed partial class Wizard
         browserSettings.Click+=async(_,_)=>await OpenBrowserSettings();
         headerActions.Controls.AddRange([steamManagement,browserSettings]);
         header.Controls.AddRange([stage, title, subtitle, changeMode]);
-        headerGrid.Controls.Add(header,0,0);headerGrid.Controls.Add(headerActions,1,0);main.Controls.Add(headerGrid,0,0);
+        headerGrid.Controls.Add(header,0,0);headerGrid.Controls.Add(headerActions,1,0);
+        headingMark = new HeadingMark { Size = new Size(150, 86), Anchor = AnchorStyles.Top | AnchorStyles.Right, Margin = Padding.Empty, Visible = false };
+        headerGrid.Controls.Add(headingMark, 1, 1);
+        headerGrid.SetRowSpan(header, 2);
+        main.Controls.Add(headerGrid,0,0);
         content.Padding = Padding.Empty; content.Margin = Padding.Empty; content.BackColor = bg;
         main.Controls.Add(content, 0, 1);
         content.Resize += (_, _) => LayoutView();
 
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2, Padding = new Padding(24, 9, 24, 15), Margin = Padding.Empty };
+        installerFooter = footer;
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        statusLine.Font = new Font(Font.FontFamily, 8.5f); statusLine.ForeColor = InstallerColors.Muted; statusLine.Height = 24;
+        statusLine.Font = new Font(Font.FontFamily, 8.5f); statusLine.ForeColor = FirstSetupColors.Soft; statusLine.Height = 24;
         statusLine.Margin = new Padding(0, 0, 0, 10); statusLine.Text = "内置完整运行包 · 后台与游戏 Mod 一起更新";
         footer.Controls.Add(statusLine, 0, 0); footer.SetColumnSpan(statusLine, 2);
 
         var more = Button("更多选项", () => { }, ButtonKind.Quiet);
+        Disposed += (_, _) => StopGameLogPreview();
         var menu = new ContextMenuStrip();
+        gameLogMenuItem = new ToolStripMenuItem("导出游戏日志…", null, (_, _) => OpenGameLogExport()) { Name = "exportGameLogMenuItem" };
+        menu.Items.Add(gameLogMenuItem);
         menu.Items.Add("导出安装日志…", null, (_, _) => ExportLog());
+        menu.Disposed += (_, _) => gameLogMenuItem = null;
+        more.Disposed += (_, _) => menu.Dispose();
         menu.Items.Add("以管理员权限重开…", null, (_, _) => Elevate());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("检查更新…", null, (_, _) => ShowUpdates());
@@ -119,21 +163,28 @@ public sealed partial class Wizard
         toolButtons.Controls.Add(updates); footer.Controls.Add(toolButtons, 0, 1);
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Margin = Padding.Empty };
         previous.MinimumSize = next.MinimumSize = new Size(112, 42);
-        next.Margin = Padding.Empty; actions.Controls.AddRange([cancelScan, previous, next]);
+        next.Margin = Padding.Empty; actions.Controls.AddRange([cancelScan, firstSetupSkip, previous, next]);
         footer.Controls.Add(actions, 1, 1); main.Controls.Add(footer, 0, 2);
+        footer.Paint += (_, e) =>
+        {
+            using var rule = new Pen(FirstSetupColors.Border);
+            e.Graphics.DrawLine(rule, footer.Padding.Left, 2, footer.Width - footer.Padding.Right - 1, 2);
+        };
         progress.ForeColor = accent; progress.Height = 4; Controls.Add(progress);
         AcceptButton = next;content.HandleCreated+=(_,_)=>SetWindowTheme(content.Handle,"DarkMode_Explorer",null);
+        details.HandleCreated+=(_,_)=>SetWindowTheme(details.Handle,"DarkMode_Explorer",null);
+        ClientSizeChanged += (_, _) => { if (step == FirstSetupPage) LayoutGuideChrome(guide: true); };
     }
 
     Button Button(string text, Action action, ButtonKind kind = ButtonKind.Secondary)
     {
-        var b = new ActionButton(kind) { Text = text, Font = Font };
+        var b = new ActionButton(kind) { Text = text, Font = Font, WizardStyle = true };
         b.Click += (_, _) => { if (!busy) action(); };
         return b;
     }
     Button AsyncButton(string text, Func<Task> action, ButtonKind kind = ButtonKind.Secondary)
     {
-        var b = new ActionButton(kind) { Text = text, Font = Font };
+        var b = new ActionButton(kind) { Text = text, Font = Font, WizardStyle = true };
         b.Click += async (_, _) => { if (!busy) await action(); };
         return b;
     }
@@ -153,7 +204,7 @@ public sealed partial class Wizard
     {
         var label = new Label
         {
-            Text = text, AutoSize = true, ForeColor = heading ? ink : InstallerColors.Muted,
+            Text = text, AutoSize = true, ForeColor = heading ? ink : FirstSetupColors.Soft,
             BackColor = Color.Transparent, Font = heading ? new Font(Font.FontFamily, 11, FontStyle.Bold) : Font,
             Margin = new Padding(0, heading ? 0 : 6, 0, heading ? 10 : 5), Tag = "wrap-text"
         };
@@ -163,11 +214,11 @@ public sealed partial class Wizard
     void Note(FlowLayoutPanel parent, string text)
     {
         Label(parent, text);
-        var l = (Label)parent.Controls[^1]; l.Font = new Font(Font.FontFamily, 9); l.ForeColor = InstallerColors.Muted;
+        var l = (Label)parent.Controls[^1]; l.Font = new Font(Font.FontFamily, 9); l.ForeColor = FirstSetupColors.Soft;
     }
     void Check(FlowLayoutPanel parent, CheckBox box)
     {
-        box.ForeColor = ink; box.BackColor = InstallerColors.Card; box.Margin = new Padding(0, 9, 0, 4); box.Tag = "wrap-text";
+        box.ForeColor = ink; box.BackColor = FirstSetupColors.Card; box.Margin = new Padding(0, 9, 0, 4); box.Tag = "wrap-text";
         parent.Controls.Add(box);
     }
     void Row(FlowLayoutPanel parent, string caption, Control field, params Control[] buttons)
@@ -176,7 +227,7 @@ public sealed partial class Wizard
         var row = new TableLayoutPanel { ColumnCount = 1 + buttons.Length, RowCount = 1, Height = 42, Margin = new Padding(0, 0, 0, 10), Padding = Padding.Empty, Tag = "full-width" };
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        field.Font = Font; field.ForeColor = ink; field.BackColor = InstallerColors.Card;
+        field.Font = Font; field.ForeColor = ink; field.BackColor = FirstSetupColors.Field;
         field.Margin = new Padding(0, 4, buttons.Length > 0 ? 8 : 0, 4);
         field.Anchor = AnchorStyles.Left | AnchorStyles.Right; field.TabStop = true;
         if (field is TextBox box) box.BorderStyle = BorderStyle.FixedSingle;
@@ -196,7 +247,7 @@ public sealed partial class Wizard
         {
             foreach (Control c in parent.Controls)
             {
-                if (c is System.Windows.Forms.Button or ComboBox or CheckBox or CheckedListBox || c is TextBox { ReadOnly: false }) c.Enabled = enabled;
+                if (c is System.Windows.Forms.Button or ComboBox or CheckBox or CheckedListBox or RadioButton or LinkLabel || c is TextBox { ReadOnly: false }) c.Enabled = enabled;
                 Walk(c);
             }
         }
@@ -204,15 +255,22 @@ public sealed partial class Wizard
         Walk(content); toolButtons.Enabled = !busy; changeMode.Enabled = enabled && !busy && !writing;
         steamManagement.Enabled=enabled&&!writing;
         browserSettings.Enabled=enabled&&!writing&&!openingBrowserSettings;
+        if(gameLogMenuItem != null) gameLogMenuItem.Enabled = ready && enabled && !busy && !writing;
         if (enabled) user.Enabled = steamOnly || Mode != "uninstall";
         if(step==0)renew.Enabled=enabled&&Mode!="uninstall";
     }
     void LayoutView()
     {
         if (column == null || column.IsDisposed) return;
-        var width = Math.Max(340, content.ClientSize.Width - 48 - SystemInformation.VerticalScrollBarWidth);
-        column.Width = width; column.MinimumSize = new Size(width, 0); column.MaximumSize = new Size(width, 32767);
-        var actionsWidth=steamManagement.Parent?.GetPreferredSize(Size.Empty).Width??0;
+        var guide = step == FirstSetupPage;
+        var side = guide ? GuideGutter : 24;
+        var width = Math.Max(guide ? 1 : 340, content.Width - side * 2 - SystemInformation.VerticalScrollBarWidth);
+        if (guide && column.Left != side) column.Left = side;
+        column.MaximumSize = new Size(width, 32767);
+        column.MinimumSize = new Size(width, 0);
+        column.Width = width;
+        if (guide && firstSetupView is { IsDisposed: false }) firstSetupView.FitWidth(width);
+        var actionsWidth=guide?(headingMark?.Visible == true ? headingMark.Width : 0):steamManagement.Parent?.GetPreferredSize(Size.Empty).Width??0;
         subtitle.MaximumSize = new Size(Math.Max(180, content.ClientSize.Width - 72 - actionsWidth), 0);
         foreach (var section in sections)
         {
@@ -225,6 +283,20 @@ public sealed partial class Wizard
             }
         }
     }
+    private bool CompactGuide => ClientSize.Width < GuidePx(650) || ClientSize.Height < GuidePx(415);
+    private int GuideGutter => GuidePx(CompactGuide ? 10 : 18);
+
+    private void LayoutGuideChrome(bool guide)
+    {
+        var compact = guide && CompactGuide;
+        sidebarColumn.Width = compact ? GuidePx(ClientSize.Width < GuidePx(460) ? 56 : 108) : 210;
+        if (headingMark != null) headingMark.Visible = guide && !compact;
+        if (installerHeader != null) installerHeader.Padding = guide ? new Padding(GuideGutter, compact ? 10 : 21, GuideGutter, compact ? 8 : 15) : new Padding(28, 25, 22, 16);
+        if (installerFooter != null) installerFooter.Padding = compact ? new Padding(GuideGutter, 6, GuideGutter, 10) : new Padding(24, 9, 24, 15);
+        previous.MinimumSize = next.MinimumSize = new Size(compact ? GuidePx(58) : 112, 42);
+        LayoutView();
+    }
+
     void Draw()
     {
         const uint wmSetRedraw=0x000B;
@@ -235,26 +307,45 @@ public sealed partial class Wizard
         certificateAction=null;modeHint=null;
         foreach (var c in new Control[] { mode, game, user, runtime, steam, launch, details, configure, stopSteam, related, restoreConflicts, removeCertificate, renew, conflicts, repairMissing, repairGameVpk, allowReadOnly, removeRuntime }) c.Parent?.Controls.Remove(c);
         foreach (var c in content.Controls.Cast<Control>().ToArray()) c.Dispose();
+        var guide = step == FirstSetupPage;
+        firstSetupView = null;
         sections.Clear(); content.AutoScrollPosition = Point.Empty;
-        column = new FlowLayoutPanel { Location = new Point(24, 0), AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 0, 0, 10) };
+        column = new FlowLayoutPanel { Location = new Point(guide ? GuideGutter : 24, 0), AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(0, 0, 0, 10) };
         content.Controls.Add(column);
-        title.Text = StepNames[step]; subtitle.Text = StepDescriptions[step]; stage.Text = $"STEP {step + 1:00} / 05";
-        navigation.Step = step; navigation.Busy = busy; navigation.Invalidate();changeMode.Visible=step>0&&!steamOnly;changeMode.Enabled=!busy&&!writing;
+        var showGuide = !steamOnly && (guide || (step == 4 && firstSetupIncluded) ||
+            (step is 2 or 3 && Mode == "install" && Flag(plan, "firstSetup")));
+        var visibleStep = guide ? 4 : step == 4 && showGuide ? 5 : step;
+        title.Text = guide ? "首次设置" : StepNames[step];
+        subtitle.Text = guide ? "游戏翻译组件已安装。" : StepDescriptions[step];
+        stage.Text = $"STEP {visibleStep + 1:00} / {(showGuide ? 6 : 5):00}";
+        statusLine.Visible = toolButtons.Visible = !guide;
+        navigation.Step = visibleStep;
+        navigation.FirstSetup = showGuide;
+        navigation.Busy = busy;
+        navigation.Invalidate();
+        changeMode.Visible = step > 0 && !steamOnly && !guide;
+        changeMode.Enabled = !busy && !writing;
+        steamManagement.Visible = browserSettings.Visible = !guide;
         steamManagement.Text=steamOnly?"返回安装器":"启动项管理";
         previous.Enabled = !steamOnly && !busy && step > 0 && step < 3;
+        previous.Visible = !guide;
+        firstSetupSkip.Visible = guide;
         next.Enabled = !busy; next.Text = !ready ? "重新检测" : step switch { 0 => "下一步", 1 => "检查并预览", 2 => Mode == "uninstall" ? "确认卸载" : "开始执行", 3 => "执行中…", _ => "返回首页" };
+        AcceptButton = guide ? null : next;
         if(steamOnly&&step==1){title.Text="Steam 启动项";subtitle.Text="检查所选账号，确认后再执行。";next.Text="预览所选账号";}
 
         if (errorMessage.Length > 0)
         {
             var error = Section("当前步骤未完成", errorMessage);
-            Note(error, "可以重新检测或导出安装日志，排查后继续。");
+            ButtonRow(error, Button("导出安装日志", ExportLog));
         }
         if (step == 0) DrawCertificate();
         else if (step == 1) {if(steamOnly)DrawSteamOnly();else DrawLocations();}
         else if (step == 2) DrawReview();
+        else if (guide) DrawFirstSetup();
         else DrawResults();
-        LayoutView(); SetInteractive(ready && !busy);
+        LayoutGuideChrome(guide); SetInteractive(ready && !busy && (!guide || guideOperation == GuideOperation.None));
+        if (guide) RefreshFirstSetupActions();
         }finally{
             content.ResumeLayout(true);
             if(window!=IntPtr.Zero){SendMessage(window,wmSetRedraw,(IntPtr)1,IntPtr.Zero);content.Invalidate(true);}
@@ -386,7 +477,11 @@ public sealed partial class Wizard
         Note(readiness, "已检查 "+checks.Length+" 个目标；程序、游戏 VPK 与安装记录一起校验。");
         DrawSteamPreview(readiness);
         foreach(var check in checks.Where(v=>Flag(v,"blocking")||Flag(v,"requiresReadOnlyConsent")||Str(v,"code") is "file-locked" or "steam-manual-fallback")){
-            Label(readiness, Str(check,"message")+"\n"+Str(check,"path"));Note(readiness,Str(check,"remedy"));
+            var child = Field(check,"childProcess");
+            var message = child.ValueKind == JsonValueKind.Object
+                ? InstallStepException.StageName(Str(child,"stage")) + "\n" + Str(check,"message")
+                : Str(check,"message") + "\n" + Str(check,"path");
+            Label(readiness,message);Note(readiness,Str(check,"remedy"));
         }
         if(Flag(plan,"needsReadOnlyConsent"))Check(readiness,allowReadOnly);
         ButtonRow(readiness, Button("重新检查",()=>{step=1;Draw();}),Button("管理员重开",Elevate),Button("导出日志",ExportLog));
@@ -407,6 +502,18 @@ public sealed partial class Wizard
     void DrawResults()
     {
         var result = Section(step == 3 ? "执行进度" : completionNotes ? "核心操作完成，请查看后续事项" : "操作完成");
+        if (step == 4)
+        {
+            var exportGame = Button("导出游戏日志…", OpenGameLogExport);
+            exportGame.Name = "exportGameLogButton";
+            if(Mode == "uninstall") ButtonRow(result, exportGame);
+            else
+            {
+                var settings = AsyncButton("打开浏览器设置", OpenBrowserSettings);
+                settings.Name = "openBrowserSettingsButton";
+                ButtonRow(result, settings, exportGame);
+            }
+        }
         details.Tag = "full-width"; details.Height = step == 3 ? 320 : 230; details.Margin = new Padding(0, 6, 0, 4);
         details.BackColor = card; details.ForeColor = ink; details.Font = new Font("Microsoft YaHei UI", 9);
         result.Controls.Add(details);
@@ -419,6 +526,8 @@ public sealed partial class Wizard
                 var manual = Section("手动启动项备用"); Row(manual, "", launch, Button("复制", CopyLaunch));
             }
             var follow = Section("下一步", Mode == "uninstall" ? "如采用手动清理启动项，请移除翻译前缀后再启动游戏。" : "首次信任证书后，完整退出并重启 Steam，再从游戏库启动 Deadlock。");
+            if (firstSetupIncluded && firstSetupTourUnavailable)
+                Note(follow, "翻译设置已保存。浏览器教学未能打开，可用窗口顶部的「浏览器后台设置」查看和修改配置。");
             ButtonRow(follow, Button("打开程序目录", () => OpenFolder(completedRuntime.Length > 0 ? completedRuntime : runtime.Text)), Button("打开备份", () => OpenFolder(Path.Combine(state, "backups"))));
         }
     }
@@ -429,7 +538,7 @@ public sealed partial class Wizard
     }
     void CaptureImage(string path)
     {
-        Application.DoEvents(); LayoutView(); PerformLayout(); Application.DoEvents();
+        Application.DoEvents(); LayoutView(); PerformLayout(); content.PerformLayout(); Application.DoEvents();
         using var bitmap = new Bitmap(Width, Height); DrawToBitmap(bitmap, new Rectangle(Point.Empty, Size));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); bitmap.Save(path);
     }
@@ -472,6 +581,8 @@ public sealed partial class Wizard
         if(!browserSettings.Visible||!ReferenceEquals(steamManagement.Parent,browserSettings.Parent)||
             browserSettings.Top!=steamManagement.Top||browserSettings.Left<steamManagement.Right)
             throw new InvalidOperationException("Browser settings is not beside Steam management.");
+        if (gameLogMenuItem?.Text != "导出游戏日志…" || !gameLogMenuItem.Enabled)
+            throw new InvalidOperationException("Game log export is unavailable in installer tools.");
         step = 1; Draw(); CaptureImage(Variant("locations"));
         var previousRuntime=runtime.Text;
         steamManagement.PerformClick();
@@ -495,7 +606,53 @@ public sealed partial class Wizard
         plan=JsonSerializer.SerializeToElement(new{installed=true,version="0.7.1",blocked=false,gameCorrection=new{requested=game.Text,selected=@"D:\Steam\steamapps\common\Deadlock",message="将按旧安装记录卸载；旧游戏已不完整，保留个人数据，不修改新游戏。"}});
         Draw();CaptureImage(Variant("orphan-uninstall"));mode.SelectedIndex=0;
         step = 4; details.Text = "✓ 后台程序与游戏 VPK 已成套更新\r\n✓ 个人设置、密钥与证书已保留\r\n✓ Steam 启动项已检查"; Draw(); CaptureImage(Variant("complete"));
+        var exportControl = content.Controls.Find("exportGameLogButton", true).Single();
+        var settingsControl = content.Controls.Find("openBrowserSettingsButton", true).Single();
+        if (!exportControl.Visible || !settingsControl.Visible || exportControl.Parent != settingsControl.Parent ||
+            exportControl.Left < settingsControl.Right || exportControl.Right > exportControl.Parent!.ClientSize.Width)
+            throw new InvalidOperationException("Completion shortcuts are missing or clipped.");
         completionNotes=true;details.Text="✓ 后台、设置页和游戏 VPK 已成套恢复\r\n✓ 旧安装记录与已确认的旧 VPK 已备份\r\nSteam 自动配置未完成，请复制下方完整启动项到 Steam → Deadlock 属性 → 启动选项。";Draw();CaptureImage(Variant("manual-steam"));completionNotes=false;
+        plan = JsonSerializer.SerializeToElement(new { firstSetup = true, installed = false, conflicts = Array.Empty<object>() });
+        step = 3;
+        details.Text = "✓ 后台程序与游戏 VPK 已安装\r\n✓ 安装文件校验通过\r\n✓ Steam 启动项已配置";
+        busy = true; Draw(); CaptureImage(Variant("first-setup-install")); busy = false;
+        firstSetupIncluded = true;
+        step = FirstSetupPage;
+        var demo = new FirstSetupPreviewClient { ConflictOnSave = true, FailFirstTrial = true };
+        firstSetupPreviewFactory = () => demo;
+        Draw(); CaptureImage(Variant("first-setup-connect"));
+        LoadFirstSetup().GetAwaiter().GetResult(); CaptureImage(Variant("first-setup"));
+        next.PerformClick(); CaptureImage(Variant("first-setup-sending"));
+        next.PerformClick(); CaptureImage(Variant("first-setup-service"));
+        ((RadioButton)content.Controls.Find("qualityFirstSetup", true).Single()).Checked = true;
+        CaptureImage(Variant("first-setup-deepseek"));
+        SetGuideValue((ComboBox)content.Controls.Find("firstSetupApiProvider", true).Single(), "custom");
+        ((TextBox)content.Controls.Find("firstSetupApiAddress", true).Single()).Text = "https://api.example.com/v1";
+        ((TextBox)content.Controls.Find("firstSetupApiModel", true).Single()).Text = "example-chat";
+        CaptureImage(Variant("first-setup-custom"));
+        var regularSize = ClientSize;
+        MinimumSize = Size.Empty; ClientSize = new Size(800, 575);
+        CaptureImage(Variant("first-setup-small"));
+        content.ScrollControlIntoView(content.Controls.Find("firstSetupApiKey", true).Single());
+        CaptureImage(Variant("first-setup-small-fields"));
+        content.ScrollControlIntoView(content.Controls.Find("firstSetupApiModel", true).Single());
+        CaptureImage(Variant("first-setup-small-model"));
+        content.AutoScrollPosition = Point.Empty;
+        ClientSize = regularSize;
+        ((RadioButton)content.Controls.Find("freeFirstSetup", true).Single()).Checked = true;
+        next.PerformClick(); CaptureImage(Variant("first-setup-review"));
+        next.PerformClick(); CaptureImage(Variant("first-setup-conflict"));
+        firstSetupAlternate!.PerformClick();
+        next.PerformClick(); CaptureImage(Variant("first-setup-saved"));
+        firstSetupAlternate!.PerformClick(); CaptureImage(Variant("first-setup-trial-retry"));
+        firstSetupAlternate.PerformClick(); CaptureImage(Variant("first-setup-trial-result"));
+        next.PerformClick(); CaptureImage(Variant("first-setup-complete"));
+        firstSetupPreviewFactory = null;
+        step = FirstSetupPage;
+        Draw();
+        LoadFirstSetup().GetAwaiter().GetResult();
+        firstSetupSkip.PerformClick(); CaptureImage(Variant("first-setup-skipped"));
+        firstSetupIncluded = false;
         step = 0; MinimumSize = Size.Empty; ClientSize = new Size(900, 610); Draw(); CaptureImage(Variant("small"));
         if(new Control[]{allowReadOnly,repairMissing,repairGameVpk}.Any(c=>c.IsDisposed))throw new InvalidOperationException("Shared repair controls were disposed while switching installer pages.");
         Close();

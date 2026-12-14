@@ -15,7 +15,7 @@ public sealed partial class Wizard
 
     private void OpenSteamManagement()
     {
-        if(!ready || busy || writing || steamOnly)return;
+        if(!ready || busy || writing || steamOnly || step==FirstSetupPage)return;
         steamManagementReturn=new(step,game.Text,runtime.Text,steam.Text,user.Items.Cast<Account>().ToArray(),
             SelectedSteamIds(),accountChoicesLoaded,stopSteam.Checked,errorMessage);
         steamManagementSubmitted=false;
@@ -79,7 +79,7 @@ public sealed partial class Wizard
     private void DrawSteamAccounts(FlowLayoutPanel card)
     {
         Label(card,"配置哪些 Steam 账号");
-        user.Tag = "full-width";user.BackColor=InstallerColors.Paper;user.ForeColor=InstallerColors.Ink;
+        user.Tag = "full-width";user.BackColor=FirstSetupColors.Field;user.ForeColor=FirstSetupColors.Ink;
         user.Height = Math.Clamp(user.Items.Count * user.ItemHeight + 10, 62, 156);
         card.Controls.Add(user);
         if (user.Items.Count == 0) Note(card,"未读到账号。请确认 Steam 目录后点击“读取账号”。");

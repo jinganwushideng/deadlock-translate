@@ -72,7 +72,7 @@ function Get-DltGameMigrationPlan($Record,[string]$Game,[string]$Runtime) {
     $new=[pscustomobject]@{target=Join-Path $Game 'game\citadel\addons\pak90_dir.vpk';vpkHash=$Record.vpkHash;version=$Record.version;runtimeFolder=$Runtime;gameinfoChanged=$false;gameinfoBefore='';gameinfoAfterHash=Get-DltHash $gi}
     return @{kind='game-migration';oldGame=$oldGame;newGame=$Game;oldState=$oldState;oldOwnedVpk=$oldOwned;oldRuntime=$Record.runtimeFolder;oldHash=$Record.vpkHash;record=$new;message='检测到游戏重装或迁移：将备份旧记录，在当前游戏恢复成套翻译包；哈希确认的旧翻译文件会备份停用，其他文件保留。'}
 }
-function Write-DltInstallTrace([string]$Stage,[string]$Path,[string]$Outcome,[string]$ExpectedHash='',[string]$ActualHash='') {
+function Write-DltInstallTrace([string]$Stage,[string]$Path,[string]$Outcome,[string]$ExpectedHash='',[string]$ActualHash='',$ChildProcess=$null) {
     if(-not $script:DltTraceFile){return}
     try{
         if([IO.Path]::GetExtension($script:DltTraceFile) -ine '.jsonl'){return}
@@ -81,6 +81,7 @@ function Write-DltInstallTrace([string]$Stage,[string]$Path,[string]$Outcome,[st
         $entry=[ordered]@{at=[DateTime]::UtcNow.ToString('o');stage=$Stage;path=$Path;outcome=$Outcome}
         if($ExpectedHash -match '^[a-fA-F0-9]{64}$'){$entry.expectedHash=$ExpectedHash.ToLowerInvariant()}
         if($ActualHash -match '^[a-fA-F0-9]{64}$'){$entry.actualHash=$ActualHash.ToLowerInvariant()}
+        if($ChildProcess){$entry.childProcess=$ChildProcess}
         [IO.File]::AppendAllText($script:DltTraceFile,($entry|ConvertTo-Json -Compress)+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))
     }catch{}
 }

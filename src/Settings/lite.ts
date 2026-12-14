@@ -48,6 +48,7 @@ function setConfigSaveStatus(state: SaveState, message: string) {
 }
 
 interface Window {
+    DltFirstSetup?: (edition: 'lite', navigate: (page: string) => void) => void;
     DltSettingsNavigation?: {locateElement(element: HTMLElement): void};
 }
 
@@ -65,9 +66,10 @@ async function api(path: string, method = 'GET', value?: unknown) {
     if (method === 'PUT' && path === 'config') headers['If-Match'] = '"' + settingsRevision + '"';
     if (method === 'PUT' && path === 'terms') headers['If-Match'] = termsTag;
     const settingsRequest = path === 'terms' || path === 'config';
-    const bounded = settingsRequest || path.startsWith('native-editor') || path.startsWith('hotkey/recording');
+    const exportRequest = path === 'diagnostics/export';
+    const bounded = settingsRequest || exportRequest || path.startsWith('native-editor') || path.startsWith('hotkey/recording');
     const controller = bounded && typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), settingsRequest ? 10000 : 5000) : undefined;
+    const timer = controller ? setTimeout(() => controller.abort(), exportRequest ? 30000 : settingsRequest ? 10000 : 5000) : undefined;
     try {
         const response = await fetch('/api/' + path, {
             method, headers, body: value === undefined ? undefined : JSON.stringify(value), signal: controller?.signal
@@ -484,39 +486,111 @@ bind('pasteLiteKey', async () => {
 });
 
 let updateTimer: ReturnType<typeof setTimeout> | undefined;
-async function refreshLiteUpdate() {
-    if (settingsClosing) return;
-    try { renderUpdate(await api('updates')); }
-    catch { updateTimer = setTimeout(refreshLiteUpdate, 3000); }
+let updateBusy = false, updateSequence = 0;
+function scheduleLiteUpdate(delay: number) {
+    clearTimeout(updateTimer);
+    updateTimer = setTimeout(refreshLiteUpdate, delay);
 }
-function renderUpdate(view: QueuedUpdateView & {currentVersion: string; version?: string; available: boolean; checkError?: string; lastChecked?: string; publishedVersion?: string}) {
+async function refreshLiteUpdate() {
+    if (settingsClosing || updateBusy) return;
+    const sequence = updateSequence;
+    try {
+        const view = await api('updates');
+        if (sequence === updateSequence) renderUpdate(view);
+    } catch { if (sequence === updateSequence) scheduleLiteUpdate(3000); }
+}
+function renderUpdate(view: QueuedUpdateView & {currentVersion: string; version?: string; available: boolean; checkError?: string; lastChecked?: string; publishedVersion?: string; downloadError?: string; automatic?: boolean; exitReminderEnabled?: boolean; mirrorAvailable?: boolean; mirrorVersion?: string}) {
     $('installedLiteVersion').textContent = view.currentVersion;
     let status = '尚未检查更新';
-    if (view.checkError) status = view.checkError;
-    else if (view.available) status = '可更新到精简版 ' + view.version;
+    if (view.available) status = '可更新到精简版 ' + view.version;
+    else if (view.mirrorAvailable) status = '网盘文件夹标记新版 ' + view.mirrorVersion;
     else if (view.publishedVersion) status = '已发布精简版 ' + view.publishedVersion + '，暂无可用更新。';
-    else if (view.lastChecked) status = 'GitHub 暂无精简版安装包。';
-    $('releaseState').textContent = queuedUpdateText(view) || status;
-    const queued = queuedUpdateActive(view);
-    $('openUpdate').hidden = inGame ? queued : !view.available;
-    $('cancelLiteUpdate').hidden = !queued;
-    $('updateBadge').hidden = !view.available;
-    clearTimeout(updateTimer);
-    updateTimer = setTimeout(refreshLiteUpdate, queued ? 750 : 30000);
+    else if (view.checkError) status = '在线版本暂无法确认。';
+    else if (view.lastChecked) status = '在线渠道暂无精简版安装包。';
+    $('releaseState').textContent = updateProgressText(view, inGame) || status;
+    $('liteUpdateError').textContent = [view.checkError, view.downloadError].filter(Boolean).join(' ');
+    if (typeof view.automatic === 'boolean') input('liteAutomaticUpdate').checked = view.automatic;
+    if (typeof view.exitReminderEnabled === 'boolean') input('liteExitReminder').checked = view.exitReminderEnabled;
+    const queued = queuedUpdateActive(view), downloading = updateDownloadActive(view);
+    $('openUpdate').hidden = queued || downloading || (!inGame && view.download === 'ready');
+    $('cancelLiteUpdate').hidden = !queued && !downloading;
+    $('installLiteUpdate').hidden = view.download !== 'ready' || inGame || queued || view.queue?.state === 'launched';
+    $('updateBadge').hidden = !view.available && !view.mirrorAvailable;
+    scheduleLiteUpdate(queued || downloading ? 750 : 30000);
 }
-bind('checkUpdates', async () => {
-    $('releaseState').textContent = '正在检查精简版更新…';
-    try { renderUpdate(await api('updates/check', 'POST')); }
-    catch (error) { $('releaseState').textContent = (error as Error).message; }
+async function liteUpdateAction(action: string, data?: unknown) {
+    if (updateBusy) return false;
+    updateBusy = true;
+    updateSequence++;
+    if (action === 'check' || action === 'download') {
+        $('liteUpdateError').textContent = '';
+        $('releaseState').textContent = action === 'check' ? '正在检查精简版更新…' : '正在检查更新并选择下载源…';
+    }
+    try {
+        const view = await api('updates/' + action, 'POST', data);
+        if (typeof view.currentVersion === 'string') renderUpdate(view);
+        else if (action === 'install') $('releaseState').textContent = '已打开校验通过的安装器。';
+        return true;
+    } catch (error) {
+        if (action === 'check' || action === 'download') $('releaseState').textContent = '更新操作未完成。';
+        $('liteUpdateError').textContent = (error as Error).message;
+        scheduleLiteUpdate(30000);
+        return false;
+    } finally { updateBusy = false; }
+}
+bind('checkUpdates', () => liteUpdateAction('check'));
+if (inGame) {
+    $('openUpdate').textContent = '更新（退出游戏后安装）';
+    $('cancelLiteUpdate').textContent = '取消更新';
+    $('liteUpdateHelp').textContent = '自动从 GitHub 或 CNB 下载并校验。确认更新后，可继续游戏，正常退出时打开安装器。下载失败时可使用夸克或百度网盘。';
+}
+bind('openUpdate', () => liteUpdateAction(inGame ? 'queue' : 'download'));
+bind('cancelLiteUpdate', () => liteUpdateAction('cancel'));
+bind('installLiteUpdate', () => {
+    if (!inGame && window.confirm('确认打开已校验的精简版安装器？请先退出 Deadlock。')) return liteUpdateAction('install');
 });
-if(inGame)$('openUpdate').textContent='更新（退出游戏后安装）';
-bind('openUpdate', async () => {
-    if(inGame)renderUpdate(await api('updates/queue','POST'));
-    else await api('updates/open/lite','POST');
-});
-bind('cancelLiteUpdate', async () => renderUpdate(await api('updates/cancel','POST')));
+for (const [id, source] of [['liteUpdateQuark', 'quark'], ['liteUpdateBaidu', 'baidu'], ['liteUpdateGitHub', 'github'], ['liteUpdateCnb', 'cnb']]) {
+    bind(id, async () => {
+        const status = $('liteUpdateLinkStatus');
+        status.textContent = '';
+        try {
+            await api('updates/open/' + source, 'POST');
+            status.textContent = '已在系统浏览器打开。';
+        } catch (error) { status.textContent = (error as Error).message; }
+    });
+}
+for (const [id, action] of [['liteAutomaticUpdate', 'automatic'], ['liteExitReminder', 'exit-reminder']]) {
+    input(id).addEventListener('change', async event => {
+        const field = event.currentTarget as HTMLInputElement, enabled = field.checked;
+        field.disabled = true;
+        try { if (!await liteUpdateAction(action, {enabled})) field.checked = !enabled; }
+        finally { field.disabled = false; }
+    });
+}
 bind('bilibili', () => api('community/bilibili', 'POST'));
 bind('github', () => api('community/github', 'POST'));
+const exportDiagnosticsButton = $<HTMLButtonElement>('exportLiteDiagnostics');
+const exportDiagnosticsStatus = $('liteDiagnosticsStatus');
+exportDiagnosticsButton.addEventListener('click', async () => {
+    if (exportDiagnosticsButton.disabled) return;
+    exportDiagnosticsButton.disabled = true;
+    exportDiagnosticsStatus.classList.remove('error');
+    exportDiagnosticsStatus.textContent = '正在打包诊断日志…';
+    try {
+        const result = await api('diagnostics/export', 'POST', {});
+        if (typeof result.file !== 'string' || !result.file.trim()) throw new Error('Missing export path');
+        exportDiagnosticsStatus.textContent = '诊断包已保存到 ' + result.file;
+    } catch (error) {
+        exportDiagnosticsStatus.classList.add('error');
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+            exportDiagnosticsStatus.textContent = '设置会话校验失败。请通过游戏内翻译设置或 Settings.cmd 重新打开后重试。';
+        } else {
+            exportDiagnosticsStatus.textContent = '未能确认导出成功。请检查后台连接和日志目录写入权限，再点击重试。';
+        }
+    } finally {
+        exportDiagnosticsButton.disabled = false;
+    }
+});
 
 const pages = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-lite-page]'));
 function showLitePage(page: string) {
@@ -539,7 +613,7 @@ for (const button of pages) button.addEventListener('click', async () => {
         await commitNativeEditor();
         if (activePage === 'outgoing' && button.dataset.litePage !== 'outgoing') await stopRecording();
         showLitePage(button.dataset.litePage!);
-        if (activePage === 'author') renderUpdate(await api('updates'));
+        if (activePage === 'author') await refreshLiteUpdate();
     } catch (error) { notice((error as Error).message, true); }
 });
 
@@ -577,6 +651,11 @@ void Promise.all([api('config'), api('terms'), api('languages'), api('updates')]
     setSaveBadge('terms', 'clean');
     setTermSaveStatus('词库已从本机读取。');
     publishSettingsState('ready');
+    window.DltFirstSetup?.('lite', page => {
+        if (settingsClosing || page === activePage) return;
+        if (activePage === 'outgoing' && recordingActive) void stopRecording();
+        showLitePage(page);
+    });
     window.addEventListener('pagehide', () => clearTimeout(updateTimer), {once:true});
 }).catch(error => {
     $('connection').textContent = '设置未加载';

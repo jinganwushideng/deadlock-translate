@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const {randomBytes} = require('node:crypto');
-const {spawn} = require('node:child_process');
+const {spawn, execFileSync} = require('node:child_process');
 const {chromium} = require('playwright');
 const {liteVersion: version} = require('../version.json');
 
@@ -24,10 +24,37 @@ const port = () => new Promise(resolve => {
     const listener = net.createServer();
     listener.listen(0,'127.0.0.1',() => { const value = listener.address().port; listener.close(() => resolve(value)); });
 });
+const privacy = {
+    key:'lite-private-test-key-0139', model:'lite-private-model-0139', url:'https://lite-private.example.invalid',
+    prompt:'lite-private-prompt-0139', text:'lite-private-chat-0139', sender:'lite-private-sender-0139',
+    job:'lite-private-job-0139', installer:'lite-private-installer-0139'
+};
+const diagnosticsDir = path.join(state,'diagnostics');
+
+async function verifyArchive(response, expectedPackages) {
+    assert.equal(response.status(),200);
+    const {file} = await response.json();
+    assert.equal(path.dirname(file),diagnosticsDir);
+    assert.equal(path.extname(file),'.zip');
+    assert.equal(fs.readdirSync(diagnosticsDir).length,expectedPackages);
+    const archive = JSON.parse(execFileSync('python',['-c',
+        'import json, sys, zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n assert z.testzip() is None\n print(json.dumps({name: z.read(name).decode("utf-8") for name in z.namelist()}))',
+        file],{encoding:'utf8'}));
+    assert.equal(JSON.parse(archive['status.json']).version,version);
+    assert.equal(JSON.parse(archive['settings-summary.json']).hasIncomingCustomTone,true);
+    assert.match(archive['logs/runtime-0.jsonl'],/"event":"GameEvent"/);
+    assert.equal(JSON.parse(archive['installer-status.json']).outcome,'located');
+    for (const name of Object.keys(archive))
+        assert.match(name,/^(README\.txt|status\.json|settings-summary\.json|installer-status\.json|logs\/(runtime-\d+|backup-maintenance)\.jsonl)$/);
+    for (const sample of [...Object.values(privacy),pairing])
+        assert(!Object.values(archive).some(contents => contents.includes(sample)),'private fixture excluded from all ZIP entries');
+    return file;
+}
 
 (async () => {
     const http = await port(), https = await port();
     const base = 'http://localhost:' + http;
+    const gameOrigin = 'https://localhost:' + https;
     const child = spawn(path.join(runtime,'DeadlockTranslate.exe'),
         ['--no-shell','--no-hotkey','--data-dir',state,'--pairing-file',pairingFile,'--port',String(http),'--https-port',String(https)],
         {cwd:runtime,windowsHide:true,stdio:'ignore'});
@@ -40,10 +67,10 @@ const port = () => new Promise(resolve => {
             await delay(100);
         }
         browser = await chromium.launch({channel:'msedge',headless:true});
-        const page = await browser.newPage({viewport:{width:1280,height:900}});
+        const page = await browser.newPage({viewport:{width:1280,height:900},ignoreHTTPSErrors:true});
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
-        await page.goto(base+'/in-game/'+key+'?windowProtocol=2&windowLoad=1');
+        await page.goto(gameOrigin+'/in-game/'+key+'?windowProtocol=2&windowLoad=1');
         await page.waitForFunction(() => document.title.startsWith('DLTSETTINGS:ready:'));
         assert.equal(await page.locator('#configSaveBadge').getAttribute('data-state'),'clean');
         assert.equal(await page.locator('[data-lite-page]').count(),4);
@@ -90,7 +117,7 @@ const port = () => new Promise(resolve => {
         assert.equal(await page.locator('#outgoingDisplayMode').isChecked(),false);
         await page.locator('#outgoingDisplayMode').check();
         const [saved] = await Promise.all([
-            page.waitForResponse(response => response.url() === base+'/api/config' && response.request().method() === 'PUT'),
+            page.waitForResponse(response => response.url() === gameOrigin+'/api/config' && response.request().method() === 'PUT'),
             page.locator('#saveLite').click()
         ]);
         const config = (await saved.json()).settings;
@@ -157,7 +184,7 @@ const port = () => new Promise(resolve => {
         await page.locator('#model').fill('custom-chat-test');
         await page.locator('#llmKey').fill('fixture-test-only-key');
         const [llmSaved] = await Promise.all([
-            page.waitForResponse(response => response.url() === base+'/api/config' && response.request().method() === 'PUT'),
+            page.waitForResponse(response => response.url() === gameOrigin+'/api/config' && response.request().method() === 'PUT'),
             page.locator('#saveLite').click()
         ]);
         const llm = await llmSaved.json();
@@ -198,7 +225,7 @@ const port = () => new Promise(resolve => {
         let view = {currentVersion:version,lastChecked:'2026-11-27T00:00:00Z',available:false};
         await page.route('**/api/updates/check',route=>route.fulfill({json:view}));
         await page.locator('#checkUpdates').click();
-        await page.waitForFunction(()=>document.querySelector('#releaseState').textContent==='GitHub 暂无精简版安装包。');
+        await page.waitForFunction(()=>document.querySelector('#releaseState').textContent==='在线渠道暂无精简版安装包。');
         assert.equal(await page.locator('#openUpdate').innerText(),'更新（退出游戏后安装）');
         view = {...view,version:'0.1.10',publishedVersion:'0.1.10',available:true};
         await page.locator('#checkUpdates').click();
@@ -220,6 +247,35 @@ const port = () => new Promise(resolve => {
         assert.deepEqual(await page.evaluate(async key => [
             (await fetch('/api/voice')).status, (await fetch('/build-text/'+key)).status
         ],key),[404,404]);
+
+        const session = await fetch(base+'/control/'+key+'/session',{method:'POST'}).then(res=>res.json());
+        const login = await fetch(session.url,{redirect:'manual'});
+        const cookie = login.headers.get('set-cookie').split(';')[0];
+        const headers = {Cookie:cookie,Origin:base,'Content-Type':'application/json','X-DLT-Request':'1'};
+        const postExport = requestHeaders => fetch(base+'/api/diagnostics/export',{
+            method:'POST',headers:requestHeaders,body:'{}'
+        });
+        assert.equal((await postExport({...headers,Cookie:''})).status,401);
+        assert.equal((await postExport({...headers,Origin:'https://invalid.example'})).status,403);
+        assert.equal((await postExport({...headers,'X-DLT-Request':''})).status,403);
+        assert(!fs.existsSync(diagnosticsDir));
+        const configuration = await (await fetch(base+'/api/config',{headers})).json();
+        const privacyConfiguration = await fetch(base+'/api/config',{method:'PUT',headers,body:JSON.stringify({
+            ...configuration.settings, llmKey:privacy.key, model:privacy.model, llmBaseUrl:privacy.url,
+            incomingTone:'custom', incomingCustomTone:privacy.prompt
+        })});
+        assert.equal(privacyConfiguration.status,200);
+        assert.equal((await privacyConfiguration.json()).hasLlmKey,true);
+        fs.writeFileSync(path.join(state,'installer-status.json'),JSON.stringify({
+            action:'Inspect',mode:'Auto',outcome:'located',privatePath:privacy.installer
+        }));
+        const game = await fetch(base+'/game/'+key,{method:'POST',headers,body:JSON.stringify({
+            session:'lite-diagnostics-fixture',seq:1,messages:[{id:privacy.job,text:privacy.text,
+                sender:privacy.sender,channel:'team',contextOnly:true}],poll:[],
+            logs:[{seq:1,code:'hotkey-captured',job:privacy.job,channel:'team'}]
+        })});
+        assert.equal(game.status,200);
+        assert.equal((await game.json()).logAck,1);
 
         let failedGlossaryWrites = 0, finishFailure, reportFailedWrite;
         const allowFailure = new Promise(resolve => { finishFailure = resolve; });
@@ -266,10 +322,72 @@ const port = () => new Promise(resolve => {
         await page.waitForFunction(() => document.querySelector('#configSaveBadge').dataset.state === 'conflict');
         assert(!(await skipChinese.isChecked()));
         assert.match(await page.locator('#configSaveDetail').innerText(),/草稿仍保留/);
+        await page.locator('[data-lite-page="author"]').click();
+        const exportButton = page.getByRole('button',{name:'导出诊断日志',exact:true});
+        const diagnosticStatus = page.locator('#liteDiagnosticsStatus');
+        assert.match(await page.locator('#liteDiagnosticsHelp').innerText(),/运行诊断 ZIP.*系统环境和版本.*先检查内容，再私发给项目维护者/);
+        assert.match(await page.locator('.lite-diagnostics').innerText(),/Export-Diagnostics\.cmd.*更多选项 → 导出安装日志…/s);
+        let exportRequests = 0, releaseExport, markExportRequested;
+        const allowExport = new Promise(resolve => { releaseExport = resolve; });
+        const exportRequested = new Promise(resolve => { markExportRequested = resolve; });
+        await page.route('**/api/diagnostics/export',async route => {
+            exportRequests++;
+            markExportRequested();
+            await allowExport;
+            return route.continue();
+        });
+        // A file occupying this temporary directory path makes the real backend return an export error.
+        fs.writeFileSync(diagnosticsDir,'write failure fixture');
+        const failedExport = page.waitForResponse(res=>new URL(res.url()).pathname==='/api/diagnostics/export');
+        await exportButton.click();
+        try {
+            await Promise.race([exportRequested,delay(3000).then(()=>assert.fail('no export request'))]);
+            assert(await exportButton.isDisabled());
+            assert.match(await diagnosticStatus.innerText(),/正在打包/);
+            await exportButton.evaluate(button=>{
+                button.click();
+                button.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+            });
+        } finally { releaseExport(); }
+        assert.equal((await failedExport).status(),500);
+        await page.waitForFunction(()=>document.querySelector('#liteDiagnosticsStatus').textContent.includes('再点击重试'));
+        assert.equal(exportRequests,1);
+        assert(await exportButton.isEnabled());
+        fs.unlinkSync(diagnosticsDir);
+        const retryExport = page.waitForResponse(res=>new URL(res.url()).pathname==='/api/diagnostics/export');
+        await exportButton.click();
+        const gameArchive = await verifyArchive(await retryExport,1);
+        await page.waitForFunction(file=>document.querySelector('#liteDiagnosticsStatus').textContent.endsWith(file),gameArchive);
+        assert.equal(exportRequests,2);
+        assert.doesNotMatch(await diagnosticStatus.innerText(),/文件夹已打开|已打开所在/);
+        const updatePoll = page.waitForResponse(res=>new URL(res.url()).pathname==='/api/updates');
+        await page.locator('#openUpdate').click();
+        await page.waitForFunction(()=>document.querySelector('#releaseState').textContent.includes('退出游戏后自动安装'));
+        await updatePoll;
+        assert.equal(await diagnosticStatus.innerText(),'诊断包已保存到 '+gameArchive);
+        await page.locator('#cancelLiteUpdate').click();
+        await page.locator('[data-lite-page="incoming"]').click();
+        assert.equal(await page.locator('#configSaveBadge').getAttribute('data-state'),'conflict');
+        assert(!(await skipChinese.isChecked()));
         await page.locator('#reloadLiteConfig').click();
         await page.waitForFunction(() => document.querySelector('#configSaveBadge').dataset.state === 'clean');
         assert(await skipChinese.isChecked());
         await page.unroute('**/api/config',rejectConfigSave);
+
+        const browserPage = await browser.newPage();
+        try {
+            await browserPage.goto(session.url);
+            assert.equal(browserPage.url(),base+'/');
+            await browserPage.locator('[data-lite-page="author"]').click();
+            const browserExport = browserPage.waitForResponse(res=>new URL(res.url()).pathname==='/api/diagnostics/export');
+            await browserPage.getByRole('button',{name:'导出诊断日志',exact:true}).click();
+            const browserArchive = await verifyArchive(await browserExport,2);
+            await browserPage.waitForFunction(file=>document.querySelector('#liteDiagnosticsStatus').textContent.endsWith(file),browserArchive);
+            await browserPage.context().clearCookies();
+            await browserPage.getByRole('button',{name:'导出诊断日志',exact:true}).click();
+            await browserPage.waitForFunction(()=>document.querySelector('#liteDiagnosticsStatus').textContent.includes('设置会话校验失败'));
+            assert.equal(fs.readdirSync(diagnosticsDir).length,2);
+        } finally { await browserPage.close(); }
 
         await page.locator('[data-lite-page="glossary"]').click();
         await page.locator('#addTerm').click();
@@ -286,7 +404,7 @@ const port = () => new Promise(resolve => {
         const persisted = await page.evaluate(async () => (await fetch('/api/terms')).json());
         assert(persisted.some(term => term.source==='大和哥' && term.target==='大和已保存'));
         assert.deepEqual(errors,[]);
-        console.log('PASS Lite settings, profile migration, translated send, glossary autosave, pending/saving/saved states, invalid rows, failure recovery, config conflicts, and repeated Escape');
+        console.log('PASS Lite settings, profile migration, translated send, glossary autosave, save conflicts, repeated Escape, diagnostics export and retry from HTTPS in-game and HTTP browser settings, request authentication and ZIP privacy');
         await page.evaluate(() => fetch('/api/stop',{method:'POST',headers:{'X-DLT-Request':'1'}}));
     } finally {
         if (browser) await browser.close();

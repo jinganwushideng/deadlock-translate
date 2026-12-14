@@ -7,13 +7,16 @@ int passed=0;
 void Check(bool value,string name){if(!value)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name);passed++;}
 var config=new ConfigStore(temp);
 var neverStarted=new GameExitDeadline(0);
-Check(!neverStarted.ShouldStop(false,179999) && neverStarted.ShouldStop(false,180000),"launch timeout exits only after three minutes without a game");
+Check(neverStarted.Check(false,179999)==GameEndReason.None && neverStarted.Check(false,180000)==GameEndReason.LaunchTimeout,
+    "launch timeout is distinct from exiting a game that actually started");
 var gameExit=new GameExitDeadline(0);
-Check(!gameExit.ShouldStop(true,0) && !gameExit.ShouldStop(false,2000) && !gameExit.ShouldStop(false,11999) && gameExit.ShouldStop(false,12000),"game exit requires ten seconds of confirmed absence");
+Check(gameExit.Check(true,0)==GameEndReason.None && gameExit.Check(false,2000)==GameEndReason.None &&
+    gameExit.Check(false,11999)==GameEndReason.None && gameExit.Check(false,12000)==GameEndReason.Exited,
+    "game exit requires ten seconds of confirmed absence after detecting the game");
 var restartGrace=new GameExitDeadline(0);
-restartGrace.ShouldStop(true,0);restartGrace.ShouldStop(false,2000);
-Check(!restartGrace.ShouldStop(true,10000) && !restartGrace.ShouldStop(false,12000),"a game restart resets the exit grace period");
-Check(!restartGrace.ShouldStop(null,25000) && !restartGrace.ShouldStop(false,26000),"process access failure cannot count as a confirmed exit");
+restartGrace.Check(true,0);restartGrace.Check(false,2000);
+Check(restartGrace.Check(true,10000)==GameEndReason.None && restartGrace.Check(false,12000)==GameEndReason.None,"a game restart resets the exit grace period");
+Check(restartGrace.Check(null,25000)==GameEndReason.None && restartGrace.Check(false,26000)==GameEndReason.None,"process access failure cannot count as a confirmed exit");
 Check(GameProcess.IsRunning(Environment.ProcessPath!)==true,"process detection identifies the exact executable path");
 Check(GameProcess.IsRunning(Path.Combine(temp,Path.GetFileName(Environment.ProcessPath!)))==false,"another path with the same executable name is not the game");
 Check(GameProcess.IsRunning("")==null,"missing game path is unknown rather than proof of exit");

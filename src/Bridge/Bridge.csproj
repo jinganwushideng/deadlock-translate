@@ -2,12 +2,14 @@
   <ItemGroup>
     <Compile Include="../Shared/CuBlasPackage.cs" Link="CuBlasPackage.cs" />
     <Compile Include="../Shared/VoiceCaptionTiming.cs" Link="VoiceCaptionTiming.cs" />
+    <Compile Include="../Installer/FirstSetupDesktopLauncher.cs" Link="FirstSetupDesktopLauncher.cs" />
   </ItemGroup>
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>DeadlockTranslate</AssemblyName><Version>0.7.6.3</Version>
+    <AssemblyName>DeadlockTranslate</AssemblyName><Version>0.7.7</Version>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" /></ItemGroup>
@@ -22,6 +24,7 @@
     <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
     <PackageReference Include="System.IO.Hashing" Version="10.0.10" />
     <InternalsVisibleTo Include="BuildCatalogTests" />
+    <InternalsVisibleTo Include="GameLogExportTests" />
     <InternalsVisibleTo Include="CompatibilityTests" />
     <InternalsVisibleTo Include="NativeSendTests" />
   </ItemGroup>

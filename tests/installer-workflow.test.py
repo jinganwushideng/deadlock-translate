@@ -1,5 +1,5 @@
 """GUI workflow fixtures never launch the game or change certificate trust."""
-import ctypes,hashlib,json,os,shutil,subprocess,uuid,unittest,struct,zlib
+import ctypes,hashlib,json,os,shutil,stat,subprocess,uuid,unittest,struct,zlib
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def fixture_vpk():
@@ -30,7 +30,7 @@ class WorkflowTests(unittest.TestCase):
   self.env=os.environ.copy();self.env['LOCALAPPDATA']=str(self.root/'local-data')
   self.script=ROOT/'scripts/Installer-Workflow.ps1'
  def call(self,action,**values):
-  request=self.root/('request-'+uuid.uuid4().hex+'.json');result=request.with_suffix('.result.json');request.write_text(json.dumps(dict(self.q,action=action,**values)),encoding='utf-8-sig')
+  request=self.root/('request-'+uuid.uuid4().hex+'.json');result=request.with_suffix('.result.json');request.write_text(json.dumps({**self.q,'action':action,'offerFirstSetup':True,**values}),encoding='utf-8-sig')
   powershell=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
   # Mutating fixtures have multiple PowerShell child processes and can take
   # longer under parallel load. Do not kill them at the read-only deadline.
@@ -118,7 +118,45 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   entries=[dict(file=p.relative_to(self.payload).as_posix(),bytes=p.stat().st_size,sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in self.payload.rglob('*') if p.is_file() and p.name!='package-manifest.json']
   (self.payload/'package-manifest.json').write_text(json.dumps(dict(version='9.9.9',files=entries)))
  def test_full_fresh_install_with_simulated_certificate_gate(self):
-  self.simulate_certificate_gate();r=self.call('apply');self.assertTrue(r['ok'],r);self.assertTrue(r['data']['coreDone']);self.assertEqual(self.target.read_bytes(),self.vpk);self.assertEqual((self.runtime/'DeadlockTranslate.exe').read_bytes(),b'never executed');self.assertTrue((self.state/'install-manifest.json').exists())
+  self.simulate_certificate_gate()
+  marker=self.state/'first-setup-offered'
+  preview=self.call('plan')
+  self.assertTrue(preview['ok'] and preview['data']['firstSetup'],preview)
+  self.assertFalse(marker.exists())
+  r=self.call('apply',transactionId=uuid.uuid4().hex,offerFirstSetup=preview['data']['firstSetup'])
+  self.assertTrue(r['ok'] and r['data']['coreDone'] and r['data']['firstSetup'],r)
+  self.assertTrue(marker.exists())
+  self.assertEqual(self.target.read_bytes(),self.vpk)
+  self.assertEqual((self.runtime/'DeadlockTranslate.exe').read_bytes(),b'never executed')
+  self.assertTrue((self.state/'install-manifest.json').exists())
+ def test_lite_fresh_install_uses_the_same_shared_offer(self):
+  self.simulate_certificate_gate()
+  manifest=self.payload/'package-manifest.json'
+  package=json.loads(manifest.read_text())
+  manifest.write_text(json.dumps({**package,'version':'0.1.2.1','edition':'lite','releaseTag':'lite-v0.1.2.1'}))
+  r=self.call('apply',transactionId=uuid.uuid4().hex)
+  self.assertTrue(r['ok'] and r['data']['coreDone'] and r['data']['firstSetup'],r)
+  self.assertTrue((self.state/'first-setup-offered').exists())
+ def test_existing_full_or_lite_profile_and_offer_prevent_first_setup(self):
+  self.simulate_certificate_gate()
+  cases=['settings.json','lite/settings.json','first-setup-offered','installer-source.json',
+         'uninstalled-'+uuid.uuid4().hex+'.json','backups/gui-old/uninstalled-install-manifest.json']
+  for relative in cases:
+   with self.subTest(relative=relative):
+    previous=self.state/relative
+    previous.parent.mkdir(parents=True,exist_ok=True)
+    previous.write_text('history')
+    plan=self.call('plan')
+    self.assertTrue(plan['ok'],plan)
+    self.assertFalse(plan['data']['firstSetup'])
+    previous.unlink()
+  profile=self.state/'lite/settings.json'
+  profile.write_text('legacy Lite settings')
+  r=self.call('apply',transactionId=uuid.uuid4().hex)
+  self.assertTrue(r['ok'] and r['data']['coreDone'],r)
+  self.assertFalse(r['data']['firstSetup'])
+  self.assertFalse((self.state/'first-setup-offered').exists())
+  self.assertEqual(profile.read_text(),'legacy Lite settings')
  def test_legacy_install_with_literal_payload_path_and_empty_path(self):
   self.simulate_certificate_gate()
   payload=self.payload.with_name("离线 [安装] & '包")
@@ -130,7 +168,7 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   self.assertEqual(self.target.read_bytes(),self.vpk)
   self.assertEqual((self.runtime/'DeadlockTranslate.exe').read_bytes(),b'never executed')
  def test_full_update_with_simulated_certificate_gate(self):
-  self.installed();self.simulate_certificate_gate();(self.state/'settings.json').write_text('KEEP');r=self.call('apply');self.assertTrue(r['ok'],r);self.assertEqual((self.runtime/'DeadlockTranslate.exe').read_bytes(),b'never executed');self.assertEqual((self.state/'settings.json').read_text(),'KEEP')
+  self.installed();self.simulate_certificate_gate();(self.state/'settings.json').write_text('KEEP');r=self.call('apply');self.assertTrue(r['ok'],r);self.assertFalse(r['data']['firstSetup']);self.assertEqual((self.runtime/'DeadlockTranslate.exe').read_bytes(),b'never executed');self.assertEqual((self.state/'settings.json').read_text(),'KEEP')
  def test_update_waits_for_consent_and_stops_only_the_confirmed_backend(self):
   self.installed();self.simulate_certificate_gate()
   old=self.runtime/'DeadlockTranslate.exe';other=self.root/'other'/'DeadlockTranslate.exe';other.parent.mkdir()
@@ -158,6 +196,7 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
  def test_failed_install_restores_selected_conflict(self):
   self.simulate_certificate_gate();conflict=self.target.parent/'pak21_dir.vpk';conflict.write_bytes(self.vpk);(self.game/'game/citadel/gameinfo.gi').write_text('broken gameinfo')
   r=self.call('apply',disable=[dict(file=conflict.name,hash=hashlib.sha256(self.vpk).hexdigest())]);self.assertFalse(r['ok']);self.assertEqual(conflict.read_bytes(),self.vpk);self.assertFalse(self.target.exists());self.assertFalse((self.state/'install-manifest.json').exists());self.assertEqual(list(self.runtime.iterdir()),[])
+  self.assertFalse((self.state/'first-setup-offered').exists())
  def test_plan_does_not_create_certificate_or_modify_game(self):
   before=(self.game/'game/citadel/gameinfo.gi').read_bytes();r=self.call('plan');self.assertTrue(r['ok'],r);self.assertFalse(r['data']['certificate']['ready']);self.assertEqual((self.game/'game/citadel/gameinfo.gi').read_bytes(),before);self.assertFalse((self.state/'localhost-certificate.cer').exists())
  def test_hidden_parent_directory_does_not_break_inspection_or_install(self):
@@ -169,9 +208,23 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
  def test_overlap_target_refused(self):
   r=self.call('plan',runtime=str(self.game/'translator'));self.assertFalse(r['ok'])
  def test_unrecognized_nonempty_target_redirected_without_modification(self):
-  (self.runtime/'notes.txt').write_text('keep');r=self.call('plan');self.assertTrue(r['ok'],r);self.assertEqual(r['data']['reinstall']['kind'],'fresh-directory');self.assertNotEqual(r['data']['runtime'],str(self.runtime));self.assertFalse(Path(r['data']['runtime']).exists());self.assertEqual((self.runtime/'notes.txt').read_text(),'keep')
+  (self.runtime/'notes.txt').write_text('keep');r=self.call('plan');self.assertTrue(r['ok'],r);self.assertFalse(r['data']['firstSetup']);self.assertEqual(r['data']['reinstall']['kind'],'fresh-directory');self.assertNotEqual(r['data']['runtime'],str(self.runtime));self.assertFalse(Path(r['data']['runtime']).exists());self.assertEqual((self.runtime/'notes.txt').read_text(),'keep')
+ def test_redirect_to_an_empty_runtime_does_not_turn_reinstall_into_first_setup(self):
+  self.simulate_certificate_gate()
+  (self.runtime/'settings.json').write_text('old portable settings')
+  preview=self.call('plan')
+  self.assertTrue(preview['ok'],preview)
+  plan=preview['data']
+  self.assertFalse(plan['firstSetup'])
+  self.assertEqual(plan['reinstall']['kind'],'fresh-directory')
+  r=self.call('apply',runtime=plan['runtime'],transactionId=uuid.uuid4().hex,
+              reviewFingerprint=plan['reviewFingerprint'],offerFirstSetup=plan['firstSetup'])
+  self.assertTrue(r['ok'] and r['data']['coreDone'],r)
+  self.assertFalse(r['data']['firstSetup'])
+  self.assertFalse((self.state/'first-setup-offered').exists())
+  self.assertEqual((self.runtime/'settings.json').read_text(),'old portable settings')
  def test_exact_conflict_is_reported_without_disabling(self):
-  self.target.write_bytes(self.vpk);r=self.call('plan');self.assertTrue(r['ok'],r);self.assertEqual(r['data']['conflicts'][0]['kind'],'exact');self.assertTrue(self.target.exists())
+  self.target.write_bytes(self.vpk);r=self.call('plan');self.assertTrue(r['ok'],r);self.assertFalse(r['data']['firstSetup']);self.assertEqual(r['data']['conflicts'][0]['kind'],'exact');self.assertTrue(self.target.exists())
  def test_unique_recovery_creates_conservative_record(self):
   self.installed();(self.state/'install-manifest.json').unlink();r=self.call('recover');self.assertTrue(r['ok'],r);m=json.loads((self.state/'install-manifest.json').read_text(encoding='utf-8-sig'));self.assertFalse(m['gameinfoChanged']);self.assertEqual(m['target'],str(self.target))
  def test_duplicate_vpk_recovery_refused(self):
@@ -183,7 +236,7 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
  def test_missing_runtime_detected_for_repair_update(self):
   self.installed();(self.runtime/'DeadlockTranslate.exe').unlink();r=self.call('plan');self.assertTrue(r['ok'],r);self.assertTrue(r['data']['needsRepair'])
  def test_repair_preserves_personal_files(self):
-  self.simulate_certificate_gate();(self.state/'settings.json').write_text('PRIVATE marker');r=self.call('apply',mode='repair');self.assertTrue(r['ok'],r);self.assertIn('Mod citadel',(self.game/'game/citadel/gameinfo.gi').read_text());self.assertEqual((self.state/'settings.json').read_text(),'PRIVATE marker');self.assertTrue(self.target.exists())
+  self.simulate_certificate_gate();(self.state/'settings.json').write_text('PRIVATE marker');r=self.call('apply',mode='repair');self.assertTrue(r['ok'],r);self.assertFalse(r['data']['firstSetup']);self.assertIn('Mod citadel',(self.game/'game/citadel/gameinfo.gi').read_text());self.assertEqual((self.state/'settings.json').read_text(),'PRIVATE marker');self.assertTrue(self.target.exists())
  def test_uninstall_cleans_matching_accounts_only(self):
   self.installed();prefix='"'+str(self.runtime/'DeadlockTranslate.exe')+'" --steam-game %command%'
   one=self.account(1,prefix+' -novid');two=self.account(2,prefix+' -console');other=self.account(3,'"D:\\Other\\other.exe" %command%');other_before=other.read_bytes();self.account(4,'-novid',appid='777')
@@ -213,6 +266,7 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   private.write_bytes(b'{"model":"fixture"}')
   removed=self.call('apply',mode='uninstall',removeRuntime=True,configureSteam=True,transactionId=uuid.uuid4().hex)
   self.assertTrue(removed['ok'] and removed['data']['complete'],removed)
+  self.assertFalse(removed['data']['firstSetup'])
   self.assertFalse(self.target.exists())
   self.assertEqual(list(self.runtime.iterdir()),[])
   self.assertNotIn('--steam-game',account.read_text())
@@ -221,9 +275,11 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   plan=planned['data']
   self.assertEqual(plan['runtime'],str(self.runtime))
   self.assertEqual(plan['reinstall']['kind'],'fresh')
+  self.assertFalse(plan['firstSetup'])
   again=self.call('apply',configureSteam=True,transactionId=uuid.uuid4().hex,
                   reviewFingerprint=plan['reviewFingerprint'],reviewedRecordHash=plan['recordHash'])
   self.assertTrue(again['ok'] and again['data']['complete'],again)
+  self.assertFalse(again['data']['firstSetup'])
   self.assertEqual(self.target.read_bytes(),self.vpk)
   self.assertIn('--steam-game',account.read_text())
   self.assertIn('-novid',account.read_text())
@@ -272,6 +328,7 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   self.assertEqual(stale['failure']['code'],'file-changed',stale)
   updated=self.call('apply',transactionId=uuid.uuid4().hex,reviewFingerprint=preview['data']['reviewFingerprint'],**opts)
   self.assertTrue(updated['ok'] and updated['data']['complete'],updated)
+  self.assertFalse(updated['data']['firstSetup'])
   self.assertEqual(json.loads(record.read_text(encoding='utf-8-sig'))['version'],'0.7.6.2')
   self.assertEqual(account.read_bytes(),before)
  def test_readonly_gameinfo_requires_consent_before_copy(self):
@@ -312,6 +369,165 @@ function Write-DltAtomic {param([string]$Path,[byte[]]$Bytes,[string]$ExpectedHa
   self.simulate_certificate_gate();file=self.account(1,'foreign-wrapper %command%');before=file.read_bytes();r=self.call('plan',configureSteam=True)
   self.assertTrue(r['ok'],r);self.assertFalse(r['data']['blocked']);self.assertTrue(any(c['code']=='steam-manual-fallback' for c in r['data']['preflight']))
   r=self.call('apply',configureSteam=True);self.assertTrue(r['ok'],r);self.assertTrue(r['data']['coreDone']);self.assertFalse(r['data']['steamDone']);self.assertEqual(file.read_bytes(),before);self.assertEqual(self.target.read_bytes(),self.vpk)
+ def test_child_start_failure_blocks_preview_and_retries_before_copy(self):
+  self.simulate_certificate_gate()
+  workflow=self.script.read_text(encoding='utf-8-sig')
+  anchor="$info.UseShellExecute=$false"
+  replacement="""if($script -eq 'Manage-Mod.ps1'){
+            $info.FileName=Join-Path $temporaryRoot 'fixture-absent-powershell.exe'
+        }
+        """
+  self.assertIn(anchor,workflow)
+  self.script.write_text(workflow.replace(anchor,replacement+anchor,1),encoding='utf-8-sig')
+  self.account(1,'-novid')
+  (self.script.parent/'Configure-Steam.ps1').write_text(
+   "[Console]::Out.WriteLine('PRIVATE_STDOUT '+('x'*128KB));[Console]::Error.WriteLine('PRIVATE_STDERR '+('y'*128KB));exit -1",
+   encoding='utf-8-sig')
+  selected=Path(self.env['LOCALAPPDATA'])/'Programs'/'DeadlockTranslate'
+  expected_gameinfo=(self.game/'game/citadel/gameinfo.gi').read_bytes()
+  for _ in range(2):
+   plan=self.call('plan',runtime='',configureSteam=True)
+   self.assertTrue(plan['ok'],plan)
+   self.assertTrue(plan['data']['blocked'],plan)
+   self.assertEqual(Path(plan['data']['runtime']),selected)
+   core=next(c for c in plan['data']['preflight'] if c.get('blocking'))
+   self.assertEqual(core['code'],'child-start-failed')
+   self.assertEqual(core['stage'],'core-install-preflight')
+   self.assertFalse(core['childProcess']['started'])
+   self.assertIsNone(core['childProcess']['exitCode'])
+   self.assertEqual(core['childProcess']['nativeError'],2)
+   self.assertRegex(core['childProcess']['hresult'],r'^0x[0-9A-F]{8}$')
+   steam=next(c for c in plan['data']['preflight'] if c['code']=='steam-manual-fallback')
+   self.assertTrue(steam['childProcess']['started'])
+   self.assertEqual(steam['childProcess']['exitCode'],-1)
+   self.assertEqual(steam['childProcess']['outcome'],'child-no-result')
+   self.assertNotIn('PRIVATE_STD',json.dumps(plan))
+   result=self.call('apply',runtime='',configureSteam=True,transactionId=uuid.uuid4().hex)
+   self.assertFalse(result['ok'],result)
+   self.assertEqual(result['failure']['code'],'child-start-failed')
+   self.assertEqual(result['failure']['childProcess']['exitCode'],None)
+  self.assertFalse(selected.parent.exists())
+  self.assertFalse((self.state/'transactions').exists())
+  self.assertFalse((self.state/'backups').exists())
+  self.assertFalse((self.state/'install-manifest.json').exists())
+  self.assertFalse(self.target.exists())
+  self.assertEqual((self.game/'game/citadel/gameinfo.gi').read_bytes(),expected_gameinfo)
+  trace=(self.root/'operations.jsonl').read_text(encoding='utf-8')
+  self.assertNotIn('PRIVATE_STD',trace)
+  self.assertNotIn('fixture-absent-powershell.exe',trace)
+  self.assertNotIn('runtime-copy',trace)
+ def test_core_probe_requires_receipt_even_when_host_exits_zero(self):
+  self.simulate_certificate_gate()
+  (self.script.parent/'Manage-Mod.ps1').write_text("exit 0",encoding='utf-8-sig')
+  r=self.call('apply',transactionId=uuid.uuid4().hex)
+  self.assertFalse(r['ok'],r)
+  self.assertEqual(r['failure']['code'],'child-no-result')
+  self.assertTrue(r['failure']['childProcess']['started'])
+  self.assertEqual(r['failure']['childProcess']['exitCode'],0)
+  self.assertTrue(r['failure']['childProcess']['probe'])
+  self.assertEqual(list(self.runtime.iterdir()),[])
+  self.assertFalse((self.state/'installer-status.json').exists())
+ def test_child_launcher_preserves_windows_argument_boundaries(self):
+  self.simulate_certificate_gate()
+  workflow=self.script.read_text(encoding='utf-8-sig')
+  anchor="        default{throw '未知安装器操作。'}"
+  branch="""        'fixture-argv'{
+            $argvFile=Join-Path $state 'fixture-argv.json'
+            Run 'Trust-Local-Https.ps1' @('-Value',$q.fixtureValue,'-Trailing',$q.fixtureTrailing,'-Empty','','-Target',$argvFile) 'fixture-argv'
+            $result=Read-DltJournalJson $argvFile
+        }
+"""
+  self.assertIn(anchor,workflow)
+  self.script.write_text(workflow.replace(anchor,branch+anchor,1),encoding='utf-8-sig')
+  (self.script.parent/'Trust-Local-Https.ps1').write_text("""param([string]$Value,[string]$Trailing,[AllowEmptyString()][string]$Empty,[string]$Target)
+$result=@{value=$Value;trailing=$Trailing;empty=$Empty;emptyBound=$PSBoundParameters.ContainsKey('Empty')}
+$result | ConvertTo-Json | Set-Content -LiteralPath $Target -Encoding UTF8
+""",encoding='utf-8-sig')
+  value="中文 空格 [方括号] & | % ! ^ ; (括号) '引号' \\\"双引号\""
+  trailing='C:\\中文 空格\\'
+  r=self.call('fixture-argv',fixtureValue=value,fixtureTrailing=trailing)
+  self.assertTrue(r['ok'],r)
+  self.assertEqual(r['data'],dict(value=value,trailing=trailing,empty='',emptyBound=True))
+ def test_missing_or_corrupt_result_after_probe_rolls_back_copy(self):
+  self.simulate_certificate_gate()
+  manager=self.script.parent/'Manage-Mod.ps1'
+  source=manager.read_text(encoding='utf-8-sig')
+  anchor="if($InstallerProbe){Write-DltChildReceipt $InstallerReceiptFile 'ready';return}"
+  self.assertIn(anchor,source)
+  failures=(
+   ("exit -1",'child-no-result',-1),
+   ("[IO.File]::WriteAllText($ErrorResultFile,'{PRIVATE_RESULT_MARKER');exit 9",'child-invalid-result',9),
+  )
+  for index,(injection,code,exit_code) in enumerate(failures):
+   with self.subTest(code=code):
+    manager.write_text(source.replace(anchor,anchor+"\n"+injection,1),encoding='utf-8-sig')
+    runtime=self.runtime if index==0 else self.root/'new-transaction-runtime'
+    transaction=uuid.uuid4().hex
+    r=self.call('apply',runtime=str(runtime),transactionId=transaction)
+    self.assertFalse(r['ok'],r)
+    self.assertEqual(r['failure']['code'],code)
+    self.assertFalse(r['failure']['childProcess']['probe'])
+    self.assertTrue(r['failure']['childProcess']['started'])
+    self.assertEqual(r['failure']['childProcess']['exitCode'],exit_code)
+    tx=json.loads((self.state/'transactions'/transaction/'transaction.json').read_text(encoding='utf-8-sig'))
+    self.assertEqual(tx['phase'],'rolled-back')
+    if index==0:self.assertEqual(list(runtime.iterdir()),[])
+    else:self.assertFalse(runtime.exists())
+    self.assertFalse(self.target.exists())
+    self.assertFalse((self.state/'install-manifest.json').exists())
+    self.assertNotIn('PRIVATE_RESULT_MARKER',json.dumps(r))
+    plan=self.call('plan',runtime=str(runtime))
+    self.assertTrue(plan['ok'],plan)
+    self.assertEqual(Path(plan['data']['runtime']),runtime)
+  trace=(self.root/'operations.jsonl').read_text(encoding='utf-8')
+  self.assertIn('runtime-copy',trace)
+  self.assertNotIn('PRIVATE_RESULT_MARKER',trace)
+ def test_fresh_rollback_preserves_foreign_file_and_new_junction(self):
+  self.simulate_certificate_gate()
+  manager=self.script.parent/'Manage-Mod.ps1'
+  source=manager.read_text(encoding='utf-8-sig')
+  anchor="if($InstallerProbe){Write-DltChildReceipt $InstallerReceiptFile 'ready';return}"
+  self.assertIn(anchor,source)
+  foreign="[IO.File]::WriteAllText((Join-Path $PackageFolder 'data/foreign.txt'),'KEEP');exit 9"
+  manager.write_text(source.replace(anchor,anchor+"\n"+foreign,1),encoding='utf-8-sig')
+  result=self.call('apply',transactionId=uuid.uuid4().hex)
+  self.assertFalse(result['ok'],result)
+  self.assertEqual((self.runtime/'data/foreign.txt').read_text(),'KEEP')
+  self.assertFalse((self.runtime/'wwwroot').exists())
+  external=self.root/'external-target'
+  external.mkdir()
+  (external/'external.txt').write_text('KEEP JUNCTION TARGET')
+  junction="""$folder=Join-Path $PackageFolder 'wwwroot'
+Get-ChildItem -LiteralPath $folder -File | Remove-Item
+[IO.Directory]::Delete($folder,$false)
+New-Item -ItemType Junction -Path $folder -Target (Join-Path (Split-Path $PackageFolder -Parent) 'external-target') | Out-Null
+exit 9"""
+  manager.write_text(source.replace(anchor,anchor+"\n"+junction,1),encoding='utf-8-sig')
+  runtime=self.root/'runtime-with-junction'
+  result=self.call('apply',runtime=str(runtime),transactionId=uuid.uuid4().hex)
+  self.assertFalse(result['ok'],result)
+  self.assertTrue(result['failure']['rollback'],result)
+  self.assertEqual((runtime/'wwwroot').lstat().st_reparse_tag,stat.IO_REPARSE_TAG_MOUNT_POINT)
+  self.assertEqual((external/'external.txt').read_text(),'KEEP JUNCTION TARGET')
+ def test_readonly_steam_preview_timeout_leaves_manual_configuration(self):
+  self.simulate_certificate_gate()
+  account=self.account(1,'-novid')
+  before=account.read_bytes()
+  (self.script.parent/'Configure-Steam.ps1').write_text("Start-Sleep -Seconds 30",encoding='utf-8-sig')
+  workflow=self.script.read_text(encoding='utf-8-sig')
+  self.script.write_text(workflow.replace('$timer.ElapsedMilliseconds -ge 15000','$timer.ElapsedMilliseconds -ge 5000',1),encoding='utf-8-sig')
+  transaction=uuid.uuid4().hex
+  r=self.call('apply',configureSteam=True,transactionId=transaction)
+  self.assertTrue(r['ok'],r)
+  self.assertTrue(r['data']['coreDone'])
+  self.assertFalse(r['data']['pendingSteam'])
+  self.assertEqual(account.read_bytes(),before)
+  f=r['data']['failures'][0]
+  self.assertEqual(f['code'],'child-preview-timeout')
+  self.assertTrue(f['childProcess']['started'])
+  self.assertIsNone(f['childProcess']['exitCode'])
+  tx=json.loads((self.state/'transactions'/transaction/'transaction.json').read_text(encoding='utf-8-sig'))
+  self.assertEqual(tx['phase'],'complete')
  def test_valid_steam_preflight_is_readonly_with_missing_runtime(self):
   file=self.account(1,'-novid');before=file.read_bytes();r=self.call('plan',configureSteam=True);self.assertTrue(r['ok'],r);self.assertFalse(r['data']['blocked']);self.assertEqual(file.read_bytes(),before);self.assertEqual(list(self.runtime.iterdir()),[])
  def test_directory_access_denial_keeps_full_fault_and_no_copy(self):

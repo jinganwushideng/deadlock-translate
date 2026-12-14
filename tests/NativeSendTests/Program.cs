@@ -15,6 +15,27 @@ async Task Ready(string id){for(var i=0;i<200;i++){if(View(id).State=="ready")re
 OutgoingStatus Status(long seq,string id,int part,string state,string? reason=null,string channel="team")=>new(seq,id,part,state,channel,now,reason);
 void Exchange(OutgoingStatus[] status,OutgoingPartAck[]? ack=null,string[]? sent=null)=>sender.Exchange("session",[],sent??[],partAcks:ack,statuses:status);
 
+if (OperatingSystem.IsWindows())
+{
+    var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-t 127.0.0.1")
+    {
+        UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
+    };
+    using var ownWorker = System.Diagnostics.Process.Start(start)!;
+    using var unrelated = System.Diagnostics.Process.Start(start)!;
+    try
+    {
+        ownWorker.StandardInput.Close();
+        await VoiceService.StopWorkerAsync(ownWorker).WaitAsync(TimeSpan.FromSeconds(4));
+        Check(ownWorker.HasExited && !unrelated.HasExited, "shutdown reaps an unresponsive worker without closing an unrelated process");
+    }
+    finally
+    {
+        if (!ownWorker.HasExited) ownWorker.Kill();
+        if (!unrelated.HasExited) unrelated.Kill();
+    }
+}
+
 foreach (var mic in new DictationSignal?[] { null, new("voice-test", "record", "测试麦克风", "zh") })
 {
     var frame = VoiceService.FormatWorkerPulse(true, false, 2, mic, trace: true);

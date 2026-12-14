@@ -1,4 +1,4 @@
-﻿param([ValidateSet('Inspect','Install','Uninstall','Repair')][string]$Action='Inspect',[string]$GamePath,[switch]$AllowRelated,[string]$StateDirectory,[ValidateSet('Auto','Deep','Manual')][string]$LocateMode='Auto',[string[]]$ScanRoots,[switch]$NonInteractive,[string]$PackageFolder=$PSScriptRoot,[switch]$AllowReadOnlyGameinfo,[string]$ErrorResultFile,[string]$TraceFile)
+﻿param([ValidateSet('Inspect','Install','Uninstall','Repair')][string]$Action='Inspect',[string]$GamePath,[switch]$AllowRelated,[string]$StateDirectory,[ValidateSet('Auto','Deep','Manual')][string]$LocateMode='Auto',[string[]]$ScanRoots,[switch]$NonInteractive,[string]$PackageFolder=$PSScriptRoot,[switch]$AllowReadOnlyGameinfo,[string]$ErrorResultFile,[string]$TraceFile,[switch]$InstallerProbe,[string]$InstallerReceiptFile)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 . (Join-Path $PSScriptRoot 'Game-SearchPaths.ps1')
@@ -6,6 +6,8 @@ Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft
 . (Join-Path $PSScriptRoot 'Vpk-Recovery.ps1')
 $script:DltTraceFile=$TraceFile
 try {
+if($Action -ne 'Uninstall'){. (Join-Path $PSScriptRoot 'Find-Deadlock.ps1')}
+if($InstallerProbe){Write-DltChildReceipt $InstallerReceiptFile 'ready';return}
 if(-not $StateDirectory){$StateDirectory=Join-Path $env:LOCALAPPDATA 'DeadlockTranslate'}
 if($Action -ne 'Inspect' -and $env:DLT_INSTALL_CHILD -ne '1'){
     $taskOperationGuard=Enter-DltOperation $StateDirectory
@@ -13,7 +15,6 @@ if($Action -ne 'Inspect' -and $env:DLT_INSTALL_CHILD -ne '1'){
 }
 if($Action -eq 'Uninstall' -and -not $GamePath -and (Test-Path -LiteralPath (Join-Path $StateDirectory 'install-manifest.json'))){$taskPrevious=Get-Content -LiteralPath (Join-Path $StateDirectory 'install-manifest.json') -Raw -Encoding UTF8|ConvertFrom-Json;$GamePath=Split-Path (Split-Path (Split-Path (Split-Path $taskPrevious.target -Parent) -Parent) -Parent) -Parent}
 if($Action -ne 'Uninstall'){
-    . (Join-Path $PSScriptRoot 'Find-Deadlock.ps1')
     function Save-InstallLocationStatus([string]$Outcome){
         try{
             if((Test-Path -LiteralPath $StateDirectory) -and ((Get-Item -LiteralPath $StateDirectory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){return}
@@ -76,6 +77,7 @@ if($Action -eq 'Uninstall'){
         $taskFault=Get-DltFault $taskFailure 'uninstall';$taskFault.rollback=@($taskRollback);$taskFailure.Exception.Data['dltFault']=$taskFault;throw $taskFailure
     }
     Write-Output 'Uninstalled only this translation VPK. Settings and other mods are preserved.'
+    Write-DltChildReceipt $InstallerReceiptFile
     exit 0
 }
 if($Action -eq 'Repair'){
@@ -84,7 +86,7 @@ if($Action -eq 'Repair'){
     while($taskCursor){if((Get-Item -LiteralPath $taskCursor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Linked game path; no changes made.'};$taskCursor=[IO.Path]::GetDirectoryName($taskCursor)}
     $taskBefore=[IO.File]::ReadAllBytes($taskGameinfo);$taskBeforeHash=(Get-FileHash -LiteralPath $taskGameinfo).Hash
     $taskPathPlan=Get-DltSearchPathsPlan $taskBefore -EnsureAddons
-    if(-not $taskPathPlan.Changed){Write-Output 'SearchPaths already contains the required Game/Mod/Write paths; no changes made.';exit 0}
+    if(-not $taskPathPlan.Changed){Write-Output 'SearchPaths already contains the required Game/Mod/Write paths; no changes made.';Write-DltChildReceipt $InstallerReceiptFile;exit 0}
     $taskBackup=$taskGameinfo+'.dlt-before-repair-'+[Guid]::NewGuid().ToString('N')+'.bak'
     $taskTemporary=$taskGameinfo+'.dlt-repair-'+[Guid]::NewGuid().ToString('N')+'.tmp'
     try{
@@ -104,6 +106,7 @@ if($Action -eq 'Repair'){
         }
         Write-Output ('Repaired SearchPaths: '+($taskPathPlan.Added -join ', '));Write-Output ('Backup: '+$taskBackup)
     }finally{if(Test-Path -LiteralPath $taskTemporary){Remove-Item -LiteralPath $taskTemporary}}
+    Write-DltChildReceipt $InstallerReceiptFile
     exit 0
 }
 if(-not(Test-Path -LiteralPath $taskPackage)){throw 'Place this script next to dlt_translate_dir.vpk.'}
@@ -163,6 +166,7 @@ try{
 }
 Write-Output "Installed: $taskTarget"
 Write-Output 'Use Launch.cmd to start the translator and Deadlock, or Settings.cmd for browser settings.'
+Write-DltChildReceipt $InstallerReceiptFile
 
 }catch{Save-DltFailure $_ $ErrorResultFile;throw}
 finally{if($taskOperationGuard){$taskOperationGuard.Dispose()}}
