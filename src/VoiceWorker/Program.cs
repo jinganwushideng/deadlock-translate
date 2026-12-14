@@ -45,7 +45,7 @@ try
     // The parent passes only its verified game PID and the selected model. EOF
     // stops capture even if the parent exits without an explicit stop command.
     if (args is not ["--game", var pidValue, var modelFile, var backend, var language, .. var extra] ||
-        !int.TryParse(pidValue, out var pid) || extra.Length > 4) return 2;
+        !int.TryParse(pidValue, out var pid) || extra.Length > 6) return 2;
     string? draftPath = null;
     int draftArgument = Array.IndexOf(extra, "--draft-model");
     if (draftArgument >= 0)
@@ -54,7 +54,11 @@ try
         draftPath = extra[draftArgument + 1];
         extra = extra.Where((_, index) => index != draftArgument && index != draftArgument + 1).ToArray();
     }
+    bool cloudCapture = extra.Contains("--cloud-capture");
+    bool cloudRecovery = extra.Contains("--cloud-recovery");
     bool loopback = !extra.Contains("--no-loopback");
+    bool compatibilityCapture = loopback && extra.Contains("--compatibility-capture");
+    bool compatibilityOutputReady = false;
     using var workerProcess = Process.GetCurrentProcess();
     void UseCpuPriority()
     {
@@ -68,7 +72,41 @@ try
     var segmenter = new VoiceSegmenter(SegmenterOptions.TeammateVoice);
     var segments = new CaptionQueue();
     var recovery = new CaptionRecovery();
-    var appendRecoveryAudio = (Action<float[]>)recovery.Append;
+    long epoch = 0, deadline = 0;
+    bool active = false;
+    int utterance = 0;
+    int cloudRetry = 0;
+    var cloudFrame = new List<float>(960);
+    void SendFrame(float[] samples)
+    {
+        for (int i = 0; i < samples.Length; i += 960)
+        {
+            int count = Math.Min(960, samples.Length - i);
+            var pcm = new byte[count * 2];
+            for (int j = 0; j < count; j++)
+            {
+                short sample = (short)(Math.Clamp(samples[i + j], -1f, 1f) * short.MaxValue);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(j * 2), sample);
+            }
+            Output(new { epoch, utterance, voiceApi = "audio", pcm = Convert.ToBase64String(pcm) });
+        }
+    }
+    void CaptureAudio(float[] samples)
+    {
+        if (!cloudCapture || !active || cloudRecovery) recovery.Append(samples);
+        if (!cloudCapture || !active) return;
+        cloudFrame.AddRange(samples);
+        if (cloudFrame.Count < 640) return;
+        SendFrame(cloudFrame.ToArray());
+        cloudFrame.Clear();
+    }
+    void EndCloudTurn()
+    {
+        if (!cloudCapture) return;
+        SendFrame(cloudFrame.ToArray());
+        cloudFrame.Clear();
+        Output(new { epoch, utterance, voiceApi = "end" });
+    }
     var wake = Channel.CreateBounded<bool>(1);
     void Wake() => wake.Writer.TryWrite(true);
     var inferenceGate = new object();
@@ -87,10 +125,8 @@ try
     long sourceRevision = segmenter.SegmentRevision;
     int nextPreviewSamples = firstPreviewSamples;
     CaptionWork? preview = null;
-    long epoch = 0, deadline = 0;
-    bool active = false;
     bool tracing = false;
-    int utterance = 0, audioFrames = 0, speechFrames = 0, queuedSegments = 0;
+    int audioFrames = 0, speechFrames = 0, queuedSegments = 0;
     float peak = -120;
     void Trace(string stage, int id, int? audioMs = null, int? speechMs = null, double? levelDb = null,
         int? segments = null, double? elapsedMs = null, double? cpuMs = null)
@@ -110,6 +146,8 @@ try
         segmenter.Reset();
         segments.Clear();
         recovery.Clear();
+        cloudFrame.Clear();
+        cloudRetry = 0;
         ResetPreview(cancelFinal: true);
         dsp.Reset();
         active = false;
@@ -125,7 +163,7 @@ try
     }
     void Queue(CompletedAudioSegment? segment)
     {
-        if (segment is { CleanMono16k.Length: > 0 })
+        if (!cloudCapture && segment is { CleanMono16k.Length: > 0 })
         {
             var work = new CaptionWork(epoch, segment.Revision, segment.CleanMono16k, Environment.TickCount64, utterance, segment.DurationMs);
             var dropped = segments.Enqueue(work, out bool merged);
@@ -143,20 +181,23 @@ try
     errorStage = "engine";
     string? cudaPath = extra.FirstOrDefault(value => !value.StartsWith("--", StringComparison.Ordinal));
     bool disableFlash = extra.Contains("--no-flash-attention");
-    using var recognizer = new VoiceRecognition(modelFile, backend, cudaPath, disableFlash);
+    using var recognizer = cloudCapture ? null : new VoiceRecognition(modelFile, backend, cudaPath, disableFlash);
+    VoiceRecognition? onDemand = null;
+    VoiceRecognition RequireModel() => recognizer ?? (onDemand ??= new VoiceRecognition(modelFile, backend, cudaPath, disableFlash));
     // Warm the chosen model before taking audio. The parent expires the HUD
     // signal independently and only sends the most recent speaking state.
     var warmupSamples = new float[16000];
-    var warmup = await recognizer.Read(warmupSamples, "en", stop.Token, teammateCaption: loopback);
-    bool cpuInference = backend == "cpu" || recognizer.ExecutionBackend == "cpu";
-    double recentFullMs = cpuInference ? double.PositiveInfinity : warmup.Milliseconds;
-    if (backend != "cpu" && recognizer.ExecutionBackend == "cpu") UseCpuPriority();
+    var warmup = recognizer == null ? null : await recognizer.Read(warmupSamples, "en", stop.Token, teammateCaption: loopback);
+    bool cpuInference = backend == "cpu" || recognizer?.ExecutionBackend == "cpu";
+    double recentFullMs = cpuInference ? double.PositiveInfinity : warmup?.Milliseconds ?? double.PositiveInfinity;
+    if (backend != "cpu" && recognizer?.ExecutionBackend == "cpu") UseCpuPriority();
     bool sharedDraft = draftPath != null && string.Equals(modelFile, draftPath, StringComparison.OrdinalIgnoreCase);
-    using var draftRecognizer = loopback && draftPath != null && !sharedDraft
+    using var draftRecognizer = !cloudCapture && loopback && draftPath != null && !sharedDraft
         ? await WarmDraft(draftPath) : null;
     // Native cancellation cannot preempt all CPU kernels. Keep finals moving
     // on machines where even a warmed preview would take too long.
-    bool previewsAvailable = !cpuInference || draftRecognizer != null || warmup.Milliseconds < DraftSchedule.BudgetMs;
+    bool previewsAvailable = !cloudCapture &&
+        (!cpuInference || draftRecognizer != null || warmup?.Milliseconds < DraftSchedule.BudgetMs);
     async Task<VoiceRecognition?> WarmDraft(string path)
     {
         Output(new { draftLoading = true });
@@ -185,7 +226,7 @@ try
         }
     }
     errorStage = "capture";
-    if (loopback) await capture.StartAsync("process", pid, (samples, stereo) =>
+    if (loopback) await capture.StartAsync(compatibilityCapture ? "game-output" : "process", pid, (samples, stereo) =>
     {
         lock (audioLock)
         {
@@ -195,8 +236,19 @@ try
                 deadline = 0;
                 return;
             }
+            if (cloudCapture)
+            {
+                var block = dsp.ProcessStereoBlock(samples);
+                CaptureAudio(block.Clean16k);
+                if (active)
+                {
+                    if (peak <= -75 && block.RawDb > -75) Trace("voice-audio", utterance, levelDb: block.RawDb);
+                    peak = Math.Max(peak, block.RawDb);
+                }
+                return;
+            }
             var captured = segmenter.Feed(samples, dsp, out var meter, allowEarlyManualSplit: segments.IsEmpty,
-                captureCleanAudio: appendRecoveryAudio);
+                captureCleanAudio: recovery.Append);
             if (sourceRevision != segmenter.SegmentRevision) ResetPreview();
             if (active && float.IsFinite(meter.RawDb))
             {
@@ -220,11 +272,21 @@ try
                 Wake();
             }
         }
-    }, error => { Output(new { error, errorStage = "capture" }); stop.Cancel(); }, stop.Token);
+    }, error => { Output(new { error, errorStage = "capture" }); stop.Cancel(); }, stop.Token,
+        compatibilityOutputChanged: ready =>
+        {
+            lock (audioLock)
+            {
+                ResetCapture();
+                deadline = 0;
+                compatibilityOutputReady = ready;
+                Output(new { compatibilityOutputReady });
+            }
+        });
     errorStage = "recognition";
     Output(new
     {
-        ready = true, executionBackend = recognizer.ExecutionBackend,
+        ready = true, executionBackend = recognizer?.ExecutionBackend ?? "api",
         draftMode = draftPath == null ? "single" :
             !previewsAvailable ? "fallback" : sharedDraft ? "shared" : draftRecognizer != null ? "base" : "fallback"
     });
@@ -244,7 +306,7 @@ try
                 await microphone.Update(signal?.Mic, stop.Token);
                 lock (audioLock)
                 {
-                    if (signal == null || !signal.Available)
+                    if (signal == null || !signal.Available || (compatibilityCapture && !compatibilityOutputReady))
                     {
                         if (deadline != 0) ResetCapture();
                         deadline = 0;
@@ -263,10 +325,16 @@ try
                     if (startingTrace && active && signal.Speaking) OpenTrace();
                     if (active && signal.Speaking && signal.Utterance > 0 && signal.Utterance != utterance)
                     {
-                        Queue(segmenter.SetManualGate(false));
+                        EndCloudTurn();
+                        if (!cloudCapture) Queue(segmenter.SetManualGate(false));
                         recovery.End(signal.PreviousEndedAt ?? Environment.TickCount64, audible: peak > -75);
                         ResetPreview();
                         active = false;
+                    }
+                    if (cloudCapture)
+                    {
+                        if (!signal.Speaking && signal.CloudRetry > 0) cloudRetry = signal.CloudRetry;
+                        Wake();
                     }
                     if (active == signal.Speaking) continue;
                     active = signal.Speaking;
@@ -274,17 +342,23 @@ try
                     {
                         utterance++;
                         if (signal.Utterance > 0) utterance = signal.Utterance;
-                        recovery.Begin(epoch, utterance);
+                        var prefix = recovery.Begin(epoch, utterance, returnPrefix: cloudCapture);
+                        if (prefix != null)
+                        {
+                            Output(new { epoch, utterance, voiceApi = "start" });
+                            SendFrame(prefix);
+                        }
                         lock (inferenceGate)
                             if (recovering) teammateInference?.Cancel();
                         draftSchedule.BeginUtterance(segments.IsEmpty);
                         peak = -120;
                         OpenTrace();
                     }
-                    Queue(segmenter.SetManualGate(active));
+                    if (!cloudCapture) Queue(segmenter.SetManualGate(active));
                     ResetPreview();
                     if (!active)
                     {
+                        EndCloudTurn();
                         recovery.End(signal.EndedAt ?? Environment.TickCount64, audible: peak > -75);
                         Wake();
                     }
@@ -306,7 +380,11 @@ try
             {
                 if (microphone.TryRead(out var micWork) && micWork is not null)
                 {
-                    await microphone.Recognize(micWork, recognizer, stop.Token);
+                    try { await microphone.Recognize(micWork, RequireModel(), stop.Token); }
+                    catch (Exception ex) when (cloudCapture && ex is not OperationCanceledException)
+                    {
+                        Output(new { micId = micWork.Id, micState = "error" });
+                    }
                     continue;
                 }
                 using var lowerPriority = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
@@ -319,7 +397,20 @@ try
                         segment = preview;
                         preview = null;
                     }
-                    segment ??= recovery.Take(Environment.TickCount64, long.MaxValue, recentFullMs, active);
+                    if (cloudCapture)
+                    {
+                        if (cloudRetry > 0 && !active)
+                        {
+                            segment = recovery.TakeCloudRetry(cloudRetry, Environment.TickCount64);
+                            cloudRetry = 0;
+                        }
+                        if (segment == null && !microphone.IsActive && onDemand != null)
+                        {
+                            onDemand.Dispose();
+                            onDemand = null;
+                        }
+                    }
+                    else segment ??= recovery.Take(Environment.TickCount64, long.MaxValue, recentFullMs, active);
                     if (segment is null) break;
                     if (segment.Epoch != epoch || !recovery.Contains(segment.Utterance)) continue;
                     lock (inferenceGate)
@@ -355,7 +446,9 @@ try
                     Trace(segment.Recovery ? "voice-retry-start" : segment.Preview ? "voice-preview-start" : "voice-asr-start",
                         segment.Utterance, segment.DurationMs, elapsedMs: waitMs);
                     double? cpuStarted = Volatile.Read(ref tracing) ? workerProcess.TotalProcessorTime.TotalMilliseconds : null;
-                    var engine = segment.Preview && draftRecognizer != null ? draftRecognizer : recognizer;
+                    if (cloudCapture && !microphone.IsActive && onDemand == null && modelFile.Length == 0)
+                        continue;
+                    var engine = segment.Preview && draftRecognizer != null ? draftRecognizer : RequireModel();
                     inferenceRan = true;
                     var result = await engine.Read(segment.Samples, language, lowerPriority.Token,
                         preview: segment.Preview, teammateCaption: true, recovery: segment.Recovery);
@@ -377,7 +470,7 @@ try
                             Trace("voice-asr-expired", segment.Utterance, segment.DurationMs, elapsedMs: Environment.TickCount64 - segment.At, cpuMs: cpuMs);
                         else if (result.Trusted && result.Text.Length > 0)
                             Output(new { epoch = segment.Epoch, segment.Part, segment.Preview, segment.Recovery, result,
-                                utterance = segment.Utterance, audioMs = segment.DurationMs, executionBackend = recognizer.ExecutionBackend, cpuMs });
+                                utterance = segment.Utterance, audioMs = segment.DurationMs, executionBackend = engine.ExecutionBackend, cpuMs });
                         else if (segment.Recovery)
                             Trace("voice-retry-unconfirmed", segment.Utterance, segment.DurationMs, elapsedMs: result.Milliseconds, cpuMs: cpuMs);
                         else if (result.Text.Length > 0)
@@ -385,6 +478,10 @@ try
                         else if (!segment.Preview)
                             Trace("voice-asr-empty", segment.Utterance, segment.DurationMs, elapsedMs: result.Milliseconds, cpuMs: cpuMs);
                     }
+                }
+                catch (Exception ex) when (cloudCapture && ex is not OperationCanceledException)
+                {
+                    Trace("voice-retry-unconfirmed", segment.Utterance, segment.DurationMs);
                 }
                 catch (OperationCanceledException) when (lowerPriority.IsCancellationRequested)
                 {
@@ -422,7 +519,7 @@ try
         }
     }
     catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
-    finally { stop.Cancel(); await input; }
+    finally { stop.Cancel(); await input; onDemand?.Dispose(); }
     return 0;
 }
 catch (Exception ex)
@@ -433,4 +530,4 @@ catch (Exception ex)
 }
 
 internal sealed record Signal(bool Available, bool Speaking, long Epoch, MicCommand? Mic = null, bool Trace = false,
-    int Utterance = 0, long? EndedAt = null, long? PreviousEndedAt = null);
+    int Utterance = 0, long? EndedAt = null, long? PreviousEndedAt = null, int CloudRetry = 0);

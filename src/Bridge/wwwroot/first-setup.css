@@ -1,0 +1,352 @@
+.dlt-tour {
+    --tour-cream: #efe6d4;
+    --tour-ink: #222320;
+    --tour-fog: #b7c3c5;
+    --tour-gold: #b09a75;
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+}
+
+.dlt-tour-marker {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 1px solid #d3d8d1;
+    box-shadow: 0 0 0 1px #2b2d2b;
+}
+
+.dlt-tour-leader {
+    position: absolute;
+    height: 1px;
+    background: #b7c3c5a3;
+    transform-origin: 0 50%;
+}
+
+.dlt-tour-marker::after {
+    content: "";
+    position: absolute;
+    right: -6px;
+    top: calc(50% - 3px);
+    width: 6px;
+    height: 6px;
+    background: var(--tour-fog);
+    clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+.dlt-tour-card {
+    position: absolute;
+    right: clamp(14px, 1.8vw, 36px);
+    bottom: clamp(12px, 2vh, 28px);
+    isolation: isolate;
+    width: min(315px, calc(100% - 28px));
+    max-height: calc(100% - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 11px 14px 13px;
+    border: 1px solid #67645d;
+    border-top-color: #a09888;
+    border-radius: 2px;
+    background:
+        var(--grain),
+        radial-gradient(ellipse at 10% 0%, #44403b58, transparent 68%),
+        linear-gradient(145deg, #353434, #292827 64%, #232322);
+    color: var(--tour-cream);
+    box-shadow: 0 5px 15px #0707078c, inset 0 1px #ffffff10;
+    font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    pointer-events: auto;
+    animation: dlt-tour-enter 230ms ease-out both;
+}
+
+@media (min-width: 801px) {
+    .dlt-tour-card {
+        top: var(--dlt-tour-card-top, 14px);
+        left: var(--dlt-tour-card-left, 330px);
+        right: auto;
+        bottom: auto;
+    }
+    .dlt-tour[data-positioned] .dlt-tour-card {
+        transition: top 190ms ease-out;
+    }
+    .dlt-tour[data-positioned] .dlt-tour-leader {
+        transition: width 190ms ease-out, transform 190ms ease-out;
+    }
+}
+
+.dlt-tour-card:focus {
+    outline: none;
+}
+
+.dlt-tour-top {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 9px;
+    align-items: center;
+}
+
+.dlt-tour-kicker {
+    color: var(--tour-gold);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .16em;
+}
+
+.dlt-tour-count {
+    color: #d4cbbb;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .05em;
+}
+
+.dlt-tour-progress {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 4px;
+    margin: 6px 0 9px;
+}
+
+.dlt-tour-progress span {
+    height: 3px;
+    background: #55534d;
+    transition: background-color 180ms ease;
+}
+
+.dlt-tour-progress .is-reached {
+    background: var(--tour-fog);
+}
+
+.dlt-tour-message h2 {
+    margin: 0 0 4px;
+    color: var(--tour-cream);
+    font-size: 23px;
+    font-weight: 900;
+    letter-spacing: .025em;
+    line-height: 1.18;
+}
+
+.dlt-tour-detail {
+    color: #e0d7c8;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.58;
+    overflow-wrap: anywhere;
+}
+
+.dlt-tour-actions {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    gap: 6px;
+    margin-top: 11px;
+}
+
+.dlt-tour-card button {
+    min-height: 34px;
+    padding: 4px 8px;
+    border: 1px solid #9a9283;
+    border-radius: 3px;
+    background: #1b1b1b4d;
+    box-shadow: none;
+    color: var(--tour-cream);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .015em;
+    white-space: nowrap;
+}
+
+.dlt-tour-card button:hover:not(:disabled) {
+    border-color: #d1c5b3;
+    background: #4e4b45;
+}
+
+.dlt-tour-card button:disabled {
+    border-color: #66625a;
+    color: #aaa397;
+    background: #201f1d80;
+}
+
+.dlt-tour-card button:focus-visible {
+    outline: 2px solid #a5d6ba;
+    outline-offset: 2px;
+}
+
+.dlt-tour-card .dlt-tour-close {
+    min-height: 29px;
+    width: 29px;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: #dcd2c2;
+    font: 700 22px/1 Georgia, serif;
+}
+
+.dlt-tour-card .dlt-tour-skip {
+    justify-self: start;
+    padding-inline: 5px;
+    border-color: transparent;
+    background: transparent;
+    color: #d2c6b3;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.dlt-tour-card .dlt-tour-next {
+    border-color: #f6ebd7;
+    background: var(--grain), linear-gradient(#f0e5ce, #d6c8ae);
+    color: var(--tour-ink);
+}
+
+.dlt-tour-card .dlt-tour-next:hover:not(:disabled) {
+    background: #f9eed8;
+    border-color: #fff3e0;
+}
+
+.dlt-tour-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@keyframes dlt-tour-enter {
+    from {opacity: 0; transform: translateY(-4px);}
+    to {opacity: 1; transform: translateY(0);}
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dlt-tour :is(.dlt-tour-card, .dlt-tour-card *, .dlt-tour-leader) {
+        animation: none;
+        transition: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .dlt-tour-marker {
+        border: 2px solid Highlight;
+        box-shadow: none;
+    }
+    .dlt-tour-progress .is-reached {
+        forced-color-adjust: none;
+        background: Highlight;
+    }
+}
+
+/* Browser windows need more room for the real form than the game's wider settings surface. */
+@media (max-width: 800px) {
+    .dlt-browser-settings .shell {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+    .dlt-browser-settings .shell > aside {
+        padding: 6px 10px 2px;
+        border-right: 0;
+        border-bottom: 1px solid #777f6b;
+    }
+    .dlt-browser-settings .shell .brand,
+    .dlt-browser-settings .shell .aside-note {
+        display: none;
+    }
+    .dlt-browser-settings .shell nav {
+        display: flex;
+        align-items: start;
+        gap: 4px;
+        min-height: 44px;
+        padding: 0 0 4px;
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
+    .dlt-browser-settings nav .nav-group {
+        display: contents;
+    }
+    .dlt-browser-settings nav .nav-group:has(> button.active) .subnav {
+        display: flex;
+        gap: 4px;
+        padding: 0;
+    }
+    .dlt-browser-settings nav button {
+        flex: none;
+        width: auto;
+        min-height: 34px;
+        padding: 6px 11px;
+        font-size: 13px;
+        white-space: nowrap;
+    }
+    .dlt-browser-settings nav button.active {
+        padding: 6px 11px 6px 18px;
+    }
+    .dlt-browser-settings header {
+        min-height: 0;
+        padding: 8px 12px;
+        gap: 6px;
+    }
+    .dlt-browser-settings header h1 {
+        font-size: 24px;
+    }
+    .dlt-browser-settings .header-status {
+        gap: 5px;
+        justify-content: flex-start;
+    }
+    .dlt-browser-settings .header-status button {
+        min-height: 32px;
+        padding: 4px 9px;
+        font-size: 12px;
+    }
+    .dlt-browser-settings .header-status #autoSaveStatus {
+        min-width: 0;
+    }
+    .dlt-browser-settings #contentScroll {
+        padding: 8px 10px 30px;
+    }
+    .dlt-browser-settings .page > .card {
+        padding: 13px;
+    }
+    .dlt-browser-settings .card :is(label, .grid > label) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+        padding: 8px 0;
+        min-height: 0;
+        font-size: 14px;
+    }
+    .dlt-browser-settings .card label.switch-line {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px !important;
+    }
+    .dlt-browser-settings .card :is(select, input, textarea) {
+        min-width: 0;
+        max-width: 100%;
+    }
+    .dlt-browser-settings .card label.switch-line input {
+        min-width: 0;
+    }
+    .dlt-browser-settings .card h3 {
+        font-size: 19px;
+        margin-bottom: 8px;
+    }
+    .dlt-browser-settings .card .model-profile-toolbar,
+    .dlt-browser-settings .card .model-profile-tabs {
+        flex-wrap: wrap;
+    }
+    .dlt-tour-card {
+        inset-inline: 10px;
+        bottom: 10px;
+        width: auto;
+        max-height: calc(100% - var(--dlt-tour-nav-bottom, 140px) - 20px);
+    }
+    .dlt-tour-marker::after {
+        right: auto;
+        top: auto;
+        bottom: -5px;
+        left: calc(50% - 3px);
+        clip-path: polygon(0 100%, 50% 0, 100% 100%);
+    }
+    .dlt-tour-leader {
+        display: none;
+    }
+}

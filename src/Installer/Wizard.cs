@@ -7,14 +7,14 @@ using System.Text.Json;
 
 namespace DeadlockTranslate.Setup;
 public sealed partial class Wizard : Form {
-    readonly Color bg=InstallerColors.Paper,card=InstallerColors.Card,ink=InstallerColors.Ink,accent=InstallerColors.Gold;
+    readonly Color bg=FirstSetupColors.Shell,card=FirstSetupColors.Card,ink=FirstSetupColors.Ink,accent=FirstSetupColors.Brass;
     Package package=new();readonly bool preview;Runner? runner;bool ready,busy,writing,completionNotes;int step;
     CancellationTokenSource? cancellation;JsonElement snapshot,plan;Dictionary<string,object?>? reviewed;
     readonly Panel content=new BufferedContentPanel(){Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(24)};
     readonly Label title=new(){AutoSize=true},subtitle=new(){AutoSize=true},stage=new(){AutoSize=true};
-    readonly ActionButton previous=new(){Text="上一步"},next=new(ButtonKind.Primary){Text="准备安装包"},cancelScan=new(){Text="取消扫描",Visible=false};
+    readonly ActionButton previous=new(){Text="上一步",WizardStyle=true},next=new(ButtonKind.Primary){Text="准备安装包",WizardStyle=true},cancelScan=new(){Text="取消扫描",Visible=false,WizardStyle=true};
     readonly ProgressBar progress=new(){Dock=DockStyle.Bottom,Height=5,Style=ProgressBarStyle.Marquee,Visible=false};
-    readonly ComboBox mode=new NativeComboBox(){DropDownStyle=ComboBoxStyle.DropDownList},game=new NativeComboBox(){DropDownStyle=ComboBoxStyle.DropDown};
+    readonly ComboBox mode=new NativeComboBox(wizard:true){DropDownStyle=ComboBoxStyle.DropDownList},game=new NativeComboBox(wizard:true){DropDownStyle=ComboBoxStyle.DropDown};
     readonly CheckedListBox user=new(){CheckOnClick=true,IntegralHeight=false,HorizontalScrollbar=true};
     readonly TextBox runtime=new(),steam=new(),launch=new(){ReadOnly=true},details=new(){Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
     readonly CheckBox configure=new(){Text="自动配置所选 Steam 账号的启动项",Checked=true,AutoSize=true},stopSteam=new(){Text="允许正常退出并重新打开 Steam（不会强制结束）",Checked=true,AutoSize=true},related=new(){Text="保留相关聊天/HUD Mod，并确认共存需要游戏验证",AutoSize=true},restoreConflicts=new(){Text="卸载时恢复本安装器曾停用、且未被改动的冲突包",Checked=true,AutoSize=true},removeCertificate=new(){Text="卸载时移除本程序证书信任（Windows 可能要求确认）",AutoSize=true},renew=new(){Text="续期或重新生成损坏证书（会备份旧证书）",AutoSize=true};
@@ -24,11 +24,12 @@ public sealed partial class Wizard : Form {
     readonly List<string> log=new();readonly string state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate");
     readonly string logFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate-Installer","installer.log");
     string completedRuntime="";
-    readonly InstallerAudit audit=new();readonly ResumeState? resume;bool resumeApplied;
+    readonly InstallerAudit audit;readonly ResumeState? resume;bool resumeApplied;
     readonly CheckBox allowReadOnly=new(){AutoSize=true,Text="允许临时解除 gameinfo.gi 的只读属性；完成或失败后恢复"};
     readonly CheckBox repairGameVpk=new(){AutoSize=true,Text="恢复游戏翻译包或修复改名关联；保留其他 Mod 文件"};
     public Wizard(bool preview=false,ResumeState? resume=null,bool maintenance=false,string[]? steamIds=null,QueuedInstallRequest? queuedUpdate=null){
         this.preview=preview;
+        audit=new InstallerAudit(persist:!preview);
         this.resume=resume;
         requestedSteamIds=steamIds??resume?.UserIds??[];
         steamOnly=steamIds!=null||resume?.SteamOnly==true;
@@ -44,10 +45,16 @@ public sealed partial class Wizard : Form {
         mode.SelectedIndexChanged+=(_,_)=>RefreshModeControls();
         conflicts.HorizontalScrollbar=true;
         conflicts.ItemCheck+=(_,e)=>{if(conflicts.Items[e.Index] is Conflict {Kind:"related"})e.NewValue=CheckState.Unchecked;};
-        next.Click+=async(_,_)=>await Next();previous.Click+=(_,_)=>{if(!busy&&step>0){step--;Draw();}};
+        next.Click+=async(_,_)=>await Next();
+        previous.Click+=(_,_)=>{if(step==FirstSetupPage)BackFirstSetup();else if(!busy&&step>0){step--;Draw();}};
+        firstSetupSkip.Click+=(_,_)=>SkipFirstSetup();
         cancelScan.Click+=(_,_)=>{cancelScan.Enabled=false;operationCancellation?.Cancel();};
-        FormClosing+=(_,e)=>{if(busy){e.Cancel=true;if(writing&&!suppressDialogs&&MessageBox.Show("安全停止安装并恢复后关闭？",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;closeAfterWork=true;operationCancellation?.Cancel();}};
-        FormClosed+=(_,_)=>{package.Dispose();releaseUpdates.Dispose();};
+        FormClosing+=(_,e)=>{
+            if(busy){e.Cancel=true;if(writing&&!suppressDialogs&&MessageBox.Show("安全停止安装并恢复后关闭？",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;closeAfterWork=true;operationCancellation?.Cancel();}
+            else if(step==FirstSetupPage&&guideOperation==GuideOperation.Save){e.Cancel=true;SetGuideStatus("正在确认保存结果，请稍候。");}
+            else StopFirstSetup();
+        };
+        Disposed+=(_,_)=>{StopFirstSetup();package.Dispose();releaseUpdates.Dispose();};
         Draw();
         if(!preview)Shown+=async(_,_)=>{
             await Prepare();
@@ -64,12 +71,13 @@ public sealed partial class Wizard : Form {
     static IEnumerable<JsonElement> Items(JsonElement e)=>e.ValueKind==JsonValueKind.Array?e.EnumerateArray():[];
     string Clean(string s)=>Environment.ExpandEnvironmentVariables(s.Trim().Trim('"'));
     Dictionary<string,object?> Request(string action)=>new(){["action"]=action,["state"]=state,["game"]=Clean(game.Text),["runtime"]=Clean(runtime.Text),["steam"]=Clean(steam.Text),["userId"]=SelectedSteamIds().FirstOrDefault()??"",["userIds"]=SelectedSteamIds(),["mode"]=Mode,["configureSteam"]=ConfigureSelectedSteam,["stopSteam"]=stopSteam.Checked,["allowRelated"]=related.Checked,["restoreConflicts"]=restoreConflicts.Checked,["removeCertificate"]=removeCertificate.Checked,["removeRuntime"]=removeRuntime.Checked,["allowReadOnlyGameinfo"]=allowReadOnly.Checked};
-    void Log(string text){if(InvokeRequired){BeginInvoke(()=>Log(text));return;}text=InstallerAudit.Redact(text).Replace('\r',' ').Replace('\n',' ');statusLine.Text=text;log.Add(DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff zzz")+"  "+text);if(log.Count>400)log.RemoveAt(0);details.Text=string.Join(Environment.NewLine,log);try{Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);if(File.Exists(logFile)&&new FileInfo(logFile).Length>1024*1024)File.Move(logFile,logFile+".1",true);File.AppendAllText(logFile,log[^1]+Environment.NewLine,Encoding.UTF8);}catch{}}
+    void Log(string text){if(InvokeRequired){BeginInvoke(()=>Log(text));return;}text=InstallerAudit.Redact(text).Replace('\r',' ').Replace('\n',' ');statusLine.Text=text;log.Add(DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff zzz")+"  "+text);if(log.Count>400)log.RemoveAt(0);details.Text=string.Join(Environment.NewLine,log);if(preview)return;try{Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);if(File.Exists(logFile)&&new FileInfo(logFile).Length>1024*1024)File.Move(logFile,logFile+".1",true);File.AppendAllText(logFile,log[^1]+Environment.NewLine,Encoding.UTF8);}catch{}}
     async Task Work(Func<Task> action,bool mutating=false){if(busy)return;using var cancellationForWork=new CancellationTokenSource();operationCancellation=cancellationForWork;busy=true;writing=mutating;errorMessage="";cancelScan.Text=mutating?"安全停止":"取消检查";cancelScan.Enabled=true;cancelScan.Visible=true;progress.Visible=true;SetInteractive(false);next.Enabled=previous.Enabled=false;navigation.Busy=true;navigation.Invalidate();try{await action();}catch(OperationCanceledException){Log("检查已取消。");}catch(InstallStepException e) when(Str(e.Failure,"code")=="cancelled"){Log(e.Message);}catch(Exception e){audit.Record("ui-failure",new{type=e.GetType().Name,message=InstallerAudit.Redact(e.Message)});errorMessage=e.Message;Log(e.Message);if(!suppressDialogs)MessageBox.Show(e.Message,"同频 · 当前步骤未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);}finally{operationCancellation=null;busy=writing=false;progress.Visible=false;cancelScan.Visible=false;if(closeAfterWork)BeginInvoke(Close);else Draw();}}
     async Task Prepare()=>await Work(async()=>{ready=false;Log("准备并校验内置安装包…");package.Dispose();package=new();await package.Prepare(Log,operationCancellation!.Token);runner=new(package,Log,audit,message=>statusLine.Text=message,()=>operationCancellation?.Token??default);if(resume!=null&&!resumeApplied)RestoreSelections(resume);await Inspect();if(resume!=null&&!resumeApplied){RestoreSelections(resume);resumeApplied=true;Log("已恢复管理员重开前的目录和选项。请重新检查并确认；不会自动安装。");}ready=true;Log("准备完成。请先确认本机证书。" );});
     async Task Inspect(){snapshot=await runner!.Run(Request("inspect"));var selectedGame=game.Text;game.Items.Clear();game.Text=selectedGame;foreach(var p in Items(Field(snapshot,"games")))game.Items.Add(p.GetString()!);if(string.IsNullOrWhiteSpace(game.Text))game.Text=Str(snapshot,"game");if(string.IsNullOrWhiteSpace(runtime.Text))runtime.Text=Str(snapshot,"runtime");if(string.IsNullOrWhiteSpace(steam.Text))steam.Text=Str(snapshot,"steam");ReadSteamAccounts(snapshot);renew.Checked=Str(Field(snapshot,"certificate"),"state") is "expired" or "private-missing";}
     async Task Next(){
         if(!ready){await Prepare();return;}
+        if(step==FirstSetupPage){await AdvanceFirstSetup();return;}
         if(step==0&&Items(Field(snapshot,"pending")).Any()){MessageBox.Show("请先处理上次未完成的安装。",Text);return;}
         if(step==0){if(Mode=="install"&&!Flag(Field(snapshot,"certificate"),"ready")){MessageBox.Show("请先点击“准备 / 信任证书”，完成 Windows 确认。",Text);return;}step=1;Draw();return;}
         if(step==1){if(steamOnly)await RetrySteam(default);else await PlanInstallation();return;}
@@ -84,6 +92,7 @@ public sealed partial class Wizard : Form {
             if(Mode=="uninstall"&&!configure.Checked&&MessageBox.Show("需要自行删除所有相关 Steam 账号中的翻译启动前缀，否则残留前缀可能阻止游戏启动。确认采用手动清理？",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
             if(selected.Length>0&&MessageBox.Show("所选资源包会整体停用，可能同时影响其皮肤或 UI。是否按当前选择继续？",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             reviewed=Request("apply");BindReviewedRuntime(reviewed);reviewed["reviewedRecordHash"]=Str(plan,"recordHash");reviewed["reviewFingerprint"]=Str(plan,"reviewFingerprint");reviewed["repairMissing"]=Flag(plan,"needsRepair")&&repairMissing.Checked;reviewed["repairGameVpk"]=Flag(plan,"needsGameRepair")&&repairGameVpk.Checked;reviewed["recoveryTarget"]=Str(Field(plan,"gameVpk"),"target");reviewed["disable"]=selected.Select(c=>new{file=c.File,hash=c.Hash}).ToArray();
+            reviewed["offerFirstSetup"]=Flag(plan,"firstSetup");
             step=3;Draw();
             await Work(async()=>{
                 var result=await RunWithBackendConfirmation(reviewed);
@@ -97,16 +106,28 @@ public sealed partial class Wizard : Form {
                     try{await Task.Run(SaveInstallerSource);}
                     catch(Exception e){audit.Record("installer-source-unavailable",new{type=e.GetType().Name});}
                 }
-                step=4;await Inspect();
+                firstSetupIncluded=ShouldOfferFirstSetup(outcome);
+                firstSetupTourUnavailable=false;
+                step=firstSetupIncluded?FirstSetupPage:4;
+                try{await Inspect();}
+                catch(Exception e) when(firstSetupIncluded&&e is not OperationCanceledException){
+                    completionNotes=true;
+                    Log("安装后的状态检查尚未完成："+e.Message);
+                }
                 if(Mode!="uninstall"){
                     try{health=await runner!.Run(Request("health"));}
                     catch(Exception e){Log("安装后体检尚未完成："+e.Message);}
                 }
             },true);
-            if(step==3&&!closeAfterWork){step=0;await Work(Inspect);}
+            if(step==FirstSetupPage&&!closeAfterWork)await LoadFirstSetup();
+            if(step==3&&!closeAfterWork){
+                var applyError=errorMessage;
+                step=0;await Work(Inspect);
+                if(applyError.Length>0){errorMessage=applyError;Draw();}
+            }
             return;
         }
-        if(step==4){step=0;reviewed=null;if(Mode=="uninstall")mode.SelectedIndex=0;await Work(Inspect);}
+        if(step==4){step=0;reviewed=null;firstSetupIncluded=false;if(Mode=="uninstall")mode.SelectedIndex=0;await Work(Inspect);}
     }
     private async Task<JsonElement?> RunWithBackendConfirmation(Dictionary<string,object?> request)
     {

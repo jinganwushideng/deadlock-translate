@@ -60,6 +60,103 @@ const port = () => new Promise(resolve => {
 
         assert.equal(await switchState(), 'false');
         assert.equal(await page.locator('#voiceModel option').count(), 5);
+        assert.match(await page.locator('#voiceCaptureStatus').textContent(), /系统支持按进程采集/);
+        const voiceApiRoute = '**/api/voice';
+        await page.route(voiceApiRoute, async route => {
+            const response = await route.fetch();
+            const status = await response.json();
+            const allowed = status.settings.compatibilityCapture;
+            await route.fulfill({
+                response,
+                json: { ...status, supported: allowed, status: allowed ? status.status : 'unavailable',
+                    capture: { issue: allowed ? null : 'windows-build-too-old', windowsBuild: 19045,
+                        minimumBuild: 20348, compatibilityAvailable: true, mode: 'output-device' } }
+            });
+        });
+        try {
+            await page.reload();
+            await openVoice();
+            assert.match(await page.locator('#voiceCaptureStatus').textContent(), /已自动选择兼容采集/);
+            assert.equal(await page.locator('#voiceStatus').textContent(), '已关闭');
+            assert.equal(await voiceSwitch.isDisabled(), false);
+            assert.equal(await page.getByRole('checkbox', { name: '允许兼容采集' }).count(), 0);
+            assert.match(await page.locator('#voiceCompatibilityNotice').innerText(), /一起上传/);
+            const enabledCompatibility = patchReply();
+            await voiceSwitch.click();
+            const enabledResponse = await enabledCompatibility;
+            assert.deepEqual(enabledResponse.request().postDataJSON(), { enabled: true, compatibilityCapture: true });
+            assert.equal((await enabledResponse.json()).settings.compatibilityCapture, true);
+            await page.waitForFunction(() => document.getElementById('voiceEnabled').getAttribute('aria-checked') === 'true');
+            assert.match(await page.locator('#voiceCaptureStatus').textContent(), /当前使用兼容采集/);
+            await page.reload();
+            await openVoice();
+            assert.equal(await switchState(), 'true');
+            const switchedOff = patchReply();
+            await voiceSwitch.click();
+            const offResponse = await switchedOff;
+            assert.deepEqual(offResponse.request().postDataJSON(), { enabled: false });
+            assert.equal((await offResponse.json()).settings.compatibilityCapture, true);
+            await page.waitForFunction(() => document.getElementById('voiceEnabled').getAttribute('aria-checked') === 'false');
+        } finally {
+            await page.unroute(voiceApiRoute);
+        }
+        await page.reload();
+        await openVoice();
+        await page.route(voiceApiRoute, route => route.fulfill({ status: 503, json: { error: '测试连接中断' } }));
+        try {
+            await page.waitForFunction(() => document.getElementById('voiceStatus').textContent === '测试连接中断');
+            assert.equal(await page.locator('#voiceCaptureStatus').isVisible(), false);
+        } finally {
+            await page.unroute(voiceApiRoute);
+        }
+        await page.waitForFunction(() => document.getElementById('voiceStatus').textContent === '已关闭');
+        assert.match(await page.locator('#voiceCaptureStatus').textContent(), /系统支持按进程采集/);
+        assert.equal(await page.locator('#voiceApiMode').inputValue(), 'local');
+        await page.locator('#voiceApiMode').selectOption('realtime');
+        assert.equal(await page.locator('#voiceLocalControls').isVisible(), false, 'API should hide local model controls by default');
+        assert.equal(await page.locator('#voiceApiLocalFallback').isChecked(), false);
+        await page.locator('#voiceApiLocalFallback').check();
+        assert.equal(await page.locator('#voiceLocalControls').isVisible(), true, 'fallback makes model settings available');
+        await page.locator('#voiceApiLocalFallback').uncheck();
+        await page.locator('#voiceApiKey').fill('fixture-voice-dpapi-only');
+        const apiSaved = patchReply();
+        await page.locator('#voiceSave').click();
+        const apiStatus = await (await apiSaved).json();
+        assert.equal(apiStatus.settings.apiMode, 'realtime');
+        assert.equal(apiStatus.hasApiKey, true);
+        assert.ok(!JSON.stringify(apiStatus).includes('fixture-voice-dpapi-only'));
+        assert.ok(!fs.readFileSync(path.join(state, 'voice-api.dpapi')).includes('fixture-voice-dpapi-only'));
+        const cleared = patchReply();
+        await page.locator('#voiceApiClear').click();
+        assert.equal((await (await cleared).json()).hasApiKey, false);
+        await page.locator('#voiceApiProvider').selectOption('custom');
+        await page.locator('#voiceApiOutput').selectOption('direct');
+        await page.locator('#voiceApiEndpoint').fill('https://api.deepseek.com/v1/tools/asr');
+        assert.equal(await page.locator('#voiceApiMode').inputValue(), 'sliced');
+        assert.equal(await page.locator('#voiceApiOutput').inputValue(), 'transcript');
+        assert.equal(await page.locator('#voiceApiModel').isVisible(), false);
+        assert.equal(await page.locator('#voiceLanguage').isVisible(), false);
+        const deepSeekSaved = patchReply();
+        await page.locator('#voiceSave').click();
+        const deepSeekOptions = (await (await deepSeekSaved).json()).settings;
+        assert.equal(deepSeekOptions.apiMode, 'sliced');
+        assert.equal(deepSeekOptions.apiProvider, 'custom');
+        assert.equal(deepSeekOptions.apiModel, '');
+        await page.locator('#voiceApiMode').selectOption('deepseek');
+        assert.equal(await page.locator('#voiceApiKey').isVisible(), false);
+        assert.equal(await page.locator('#voiceApiProvider').isVisible(), false);
+        assert.match(await page.locator('#voiceDeepSeekStatus').innerText(), /保存 API 密钥/);
+        assert.equal(await page.locator('#voiceApiLocalFallback').isChecked(), false);
+        const presetSaved = patchReply();
+        await page.locator('#voiceSave').click();
+        const presetResponse = await presetSaved;
+        assert.equal((await presetResponse.json()).settings.apiMode, 'deepseek');
+        assert.equal(Object.hasOwn(presetResponse.request().postDataJSON(), 'apiKey'), false);
+        assert.equal(fs.existsSync(path.join(state, 'voice-api.dpapi')), false);
+        await page.locator('#voiceApiMode').selectOption('local');
+        const restoredLocal = patchReply();
+        await page.locator('#voiceSave').click();
+        await restoredLocal;
         const testMode = page.getByRole('switch', { name: '队友语音测试模式' });
         assert.equal(await testMode.getAttribute('aria-checked'), 'false', 'an opted-in test build starts the official backend with diagnostics off');
         assert.match(await page.locator('#teammateVoiceCard').innerText(), /模型越大.*占用越多/);

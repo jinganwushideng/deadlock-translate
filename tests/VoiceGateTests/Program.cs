@@ -50,6 +50,16 @@ Check(recovery.Take(2200, long.MaxValue, 370, speaking: false) == null, "an utte
 Check(!recovery.IsInWindow(1, 16000), "the recovery deadline starts at the stop edge");
 recovery.Begin(1, 3);
 Check(!recovery.Contains(1), "a third utterance releases the oldest audio");
+var cloudRecovery = new CaptionRecovery();
+cloudRecovery.Append(Enumerable.Repeat(0.08f, 4000).ToArray());
+var prefix = cloudRecovery.Begin(3, 9, returnPrefix: true);
+Check(prefix is { Length: 3200 } && prefix.All(sample => sample == 0.08f), "cloud audio starts with a 200 ms snapshot");
+cloudRecovery.Append(new float[1600]);
+cloudRecovery.End(2000, audible: true);
+Check(cloudRecovery.TakeCloudRetry(9, 4000) is { Utterance: 9, Samples.Length: 4800, BudgetMs: 13000 },
+    "opt-in cloud retry retains leading audio and the remaining stop-time budget");
+Check(cloudRecovery.TakeCloudRetry(9, 4100) == null, "a failed cloud turn only retries once");
+
 var sampleTiming = new CaptionRecovery();
 sampleTiming.Begin(1, 4);
 sampleTiming.Append(new float[35_840]); // 2.24 s, like one missed callout in the match.

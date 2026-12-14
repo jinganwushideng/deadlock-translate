@@ -8,7 +8,7 @@ namespace DeadlockTranslate;
 
 public sealed record DeepSeekTokens(int? Input,int? Output,int? Reasoning,int? CacheHit,int? CacheMiss);
 public sealed record DeepSeekCost(decimal Minimum,decimal Maximum);
-public sealed record DeepSeekCharge(string Request,string Task,string Category,DateTimeOffset At,string Model,DeepSeekTokens Tokens,DeepSeekCost? Cost,string RateVersion);
+public sealed record DeepSeekCharge(string Request,string Task,string Category,DateTimeOffset At,string Model,DeepSeekTokens Tokens,DeepSeekCost? Cost,string RateVersion,int? AudioMs=null);
 public sealed record DeepSeekBalance(string Currency,decimal Total,decimal Granted,decimal ToppedUp);
 public sealed record DeepSeekNotice(long Id,string Category,int Requests,int MissingUsage,DeepSeekCost? Cost,DateTimeOffset At);
 
@@ -103,13 +103,31 @@ public sealed class DeepSeekUsage(ConfigStore store,HttpClient http) {
 
     public void Record(string id,string category,string model,Uri? endpoint,string? key,DeepSeekTokens tokens){
         if(string.IsNullOrEmpty(key)||!IsOfficial(endpoint?.AbsoluteUri))return;
-        var accountId=Identify(key);
         var operation=task.Value;
         var now=DateTimeOffset.UtcNow;
         var row=new DeepSeekCharge(id,operation?.Id??id,operation?.Category??category,now,model,tokens,Estimate(model,tokens,now),RateVersion);
+        StoreCharge(key,row,operation);
+    }
+
+    internal void RecordSpeech(string requestId,string key,int? audioMs){
+        const string category="voice-asr";
+        var id="asr:"+requestId;
+        var operation=task.Value;
+        DeepSeekCost? cost=null;
+        if(audioMs is >0 and <=120000){
+            var seconds=Math.Ceiling(audioMs.Value/1000m);
+            cost=new(seconds*.39m/3600m,seconds*.78m/3600m);
+        }
+        var row=new DeepSeekCharge(id,operation?.Id??id,category,DateTimeOffset.UtcNow,"deepseek-asr",
+            new(null,null,null,null,null),cost,"deepseek-asr-2026-12-03-cny",cost==null?null:audioMs);
+        StoreCharge(key,row,operation);
+    }
+
+    private void StoreCharge(string key,DeepSeekCharge row,UsageTask? operation){
+        var accountId=Identify(key);
         lock(gate){
             var account=Open(accountId);
-            if(!account.Charges.TryAdd(id,row))return;
+            if(!account.Charges.TryAdd(row.Request,row))return;
             try{
                 File.AppendAllText(Ledger(accountId),Environment.NewLine+JsonSerializer.Serialize(row)+Environment.NewLine);
             }catch(IOException){account.StorageError=true;}
@@ -137,7 +155,9 @@ public sealed class DeepSeekUsage(ConfigStore store,HttpClient http) {
     private static object Sum(IEnumerable<DeepSeekCharge> selection){
         var rows=selection.ToArray();
         return new{requests=rows.Length,input=rows.Sum(x=>(long)(x.Tokens.Input??0)),output=rows.Sum(x=>(long)(x.Tokens.Output??0)),
-            reasoning=rows.Sum(x=>(long)(x.Tokens.Reasoning??0)),cacheHit=rows.Sum(x=>(long)(x.Tokens.CacheHit??0)),unreported=rows.Count(x=>x.Tokens.Input==null||x.Tokens.Output==null),
+            reasoning=rows.Sum(x=>(long)(x.Tokens.Reasoning??0)),cacheHit=rows.Sum(x=>(long)(x.Tokens.CacheHit??0)),
+            audioSeconds=rows.Sum(x=>(long)(x.AudioMs??0))/1000m,
+            unreported=rows.Count(x=>x.Category=="voice-asr"?x.AudioMs==null:x.Tokens.Input==null||x.Tokens.Output==null),
             unpriced=rows.Count(x=>x.Cost==null),cost=Total(rows)};
     }
     private static object Period(IEnumerable<DeepSeekCharge> rows){

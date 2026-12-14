@@ -1,5 +1,7 @@
 using DeadlockTranslate;
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,9 +11,22 @@ var steamMarker=Array.IndexOf(initialArgs,"--steam-game");
 var loggingArgs=steamMarker>=0?initialArgs[..steamMarker]:initialArgs;
 var dirIndex=Array.IndexOf(loggingArgs,"--data-dir");
 var dataDir=dirIndex>=0&&dirIndex+1<loggingArgs.Length?loggingArgs[dirIndex+1]:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate");
+if(steamMarker<0 && loggingArgs.Contains("--game-log-export")){
+    await GameLogExportWindow.RunAsync(dataDir,loggingArgs);
+    return;
+}
 var adminRequested=loggingArgs.Contains("--admin-compatible");
 var ownerIndex=Array.IndexOf(loggingArgs,"--elevation-owner");
 var noShell=loggingArgs.Contains("--no-shell");
+var settingsRequested=loggingArgs.Contains("--settings");
+string? firstSetupId=null;
+var guidedOption=Array.IndexOf(loggingArgs,"--first-setup");
+if(guidedOption>=0 && steamMarker<0 && !loggingArgs.Contains("--launch") && !loggingArgs.Contains("--follow-game")){
+    if(!settingsRequested || guidedOption+1>=loggingArgs.Length ||
+        Array.IndexOf(loggingArgs,"--first-setup",guidedOption+1)>=0 ||
+        !FirstSetupSession.HasPendingInstaller(loggingArgs[guidedOption+1]))return;
+    firstSetupId=loggingArgs[guidedOption+1];
+}
 var backendElevated=StartupCompatibility.Elevated();
 var adminCompatible=ownerIndex>=0||StartupCompatibility.UseLegacyExplicitMode(adminRequested,steamMarker>=0,loggingArgs.Contains("--launch"));
 string owner;
@@ -93,7 +108,18 @@ if(steamGame!=null){
 }
 async Task ReuseInstance(){
     if(followGame){using var follow=await localControl.PostAsync(controlOrigin+"/control/"+pairing+"/follow-game",null);follow.EnsureSuccessStatusCode();}
-    if(args.Contains("--settings")){using var settings=await localControl.PostAsync(controlOrigin+"/control/"+pairing+"/settings",null);settings.EnsureSuccessStatusCode();}
+    if(firstSetupId is { } id){
+        using var request=new HttpRequestMessage(HttpMethod.Post,controlOrigin+"/control/"+pairing+"/first-setup"){
+            Content=JsonContent.Create(new FirstSetupControlRequest(id,instanceScope))
+        };
+        request.Headers.Add("X-DLT-Request","1");
+        using var response=await localControl.SendAsync(request);
+        if(response.StatusCode is HttpStatusCode.Gone or HttpStatusCode.Conflict)return;
+        if(!response.IsSuccessStatusCode)throw new StartupFault("first-setup-unavailable","当前后台无法打开首次设置。请返回安装器，或稍后通过翻译设置配置。");
+    }else if(settingsRequested && !noShell){
+        using var settings=await localControl.PostAsync(controlOrigin+"/control/"+pairing+"/settings",null);
+        settings.EnsureSuccessStatusCode();
+    }
     LaunchRequestedGame();
 }
 var existingInstance=await InstanceCoordinator.Prepare(localControl,controlOrigin,pairing,instanceScope,requiredElevation,backendElevated);
@@ -104,6 +130,7 @@ if(existingInstance!=null){
 var profileDir = BuildInfo.IsLite ? LiteProfile.Open(dataDir) : dataDir;
 var config = new ConfigStore(profileDir);
 var settingsToken=Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+var firstSetup=new FirstSetupSession();
 var builder=WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args=[], ContentRootPath=AppContext.BaseDirectory, WebRootPath=Path.Combine(AppContext.BaseDirectory,"wwwroot") });
 System.Security.Cryptography.X509Certificates.X509Certificate2? loadedCertificate=null;
 string? certificateError=null;
@@ -132,7 +159,7 @@ await using var outgoing=new OutgoingService(config,translators.TranslateOutgoin
 outgoingSource=outgoing;
 using var hotkey=args.Contains("--no-hotkey")?null:new NativeHotkey(config,audit);
 await using var app=builder.Build();
-using var releaseUpdates=new ReleaseUpdates(profileDir,BuildInfo.Version,lite:BuildInfo.IsLite);
+using var releaseUpdates=new ReleaseUpdates(profileDir,BuildInfo.Version,lite:BuildInfo.IsLite,exitReminderRoot:dataDir);
 using var buildTextSlot=new SemaphoreSlim(BuildTextJobs.MaxParallelBatches,BuildTextJobs.MaxParallelBatches);
 var buildTextCache=BuildInfo.IsLite?null:new BuildTextCache(dataDir);
 var buildTextJobs=BuildInfo.IsLite?null:new BuildTextJobs(app.Lifetime.ApplicationStopping);
@@ -142,12 +169,30 @@ var maintenance=new MaintenanceInspection(dataDir,AppContext.BaseDirectory,port)
 if(!noShell)app.Lifetime.ApplicationStarted.Register(()=>_ = releaseUpdates.RunDaily(app.Lifetime.ApplicationStopping));
 await using var llmKeepAlive=new LlmKeepAlive(config,translators,()=>engine.Connected,audit,app.Lifetime.ApplicationStopping);
 if(gameExecutable.Length==0)gameExecutable=installedGame;
-async Task StopAfterUpdateHandoff(bool gameExited)
+async Task StopAfterManualUpdateHandoff()
 {
     await releaseUpdates.WaitForQueuedHandoff();
-    if(gameExited || releaseUpdates.QueuedInstallerLaunched)app.Lifetime.StopApplication();
+    if(releaseUpdates.QueuedInstallerLaunched)app.Lifetime.StopApplication();
 }
-await using var gameLifecycle=new GameLifecycle(gameExecutable,()=>_ = StopAfterUpdateHandoff(gameExited:true));
+async Task FinishGameSession(GameEndReason reason)
+{
+    var stopping=app.Lifetime.ApplicationStopping;
+    try {
+        await releaseUpdates.WaitForQueuedHandoff();
+        if(reason==GameEndReason.Exited && CanOpenDesktop() && !stopping.IsCancellationRequested &&
+            string.Equals(gameExecutable,installedGame,StringComparison.OrdinalIgnoreCase) && releaseUpdates.Status().Queue==null &&
+            GameProcess.IsRunning(gameExecutable)==false)
+            await ExitUpdatePrompt.Run(releaseUpdates,dataDir,stopping,
+                gameRunning:()=>GameProcess.IsRunning(gameExecutable)!=false,manualOnly:backendElevated);
+    } catch(OperationCanceledException) when(stopping.IsCancellationRequested) { }
+    catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or HttpRequestException or OperationCanceledException) {
+        audit.Record("backend",LogKind.RequestRejected,new(Stage:"exit-update",FailureType:ex.GetType().Name));
+    } finally {
+        if(reason==GameEndReason.LaunchTimeout || releaseUpdates.QueuedInstallerLaunched || GameProcess.IsRunning(gameExecutable)!=true)
+            app.Lifetime.StopApplication();
+    }
+}
+await using var gameLifecycle=new GameLifecycle(gameExecutable,FinishGameSession);
 await using var voice=BuildInfo.IsLite?null:new VoiceService(dataDir,AppContext.BaseDirectory,gameExecutable,config,translators,audit,hotkey,terms);
 string SafeGamePath(){try{return GameProcess.ResolveGame(dataDir);}catch{return "";}}
 var gameLogs=new GameLogCollector(audit);
@@ -169,10 +214,22 @@ object Diagnostics(bool force=false){
 }
 string Origin(HttpContext? ctx=null)=>ctx==null?$"http://localhost:{port}":(ctx.Request.IsHttps?"https://":"http://")+ctx.Request.Host.ToUriComponent();
 string SessionCookie(HttpContext ctx)=>ctx.Request.IsHttps?"dlt-session-tls":"dlt-session";
+void SetSessionCookie(HttpContext ctx)=>ctx.Response.Cookies.Append(SessionCookie(ctx),settingsToken,new CookieOptions{Secure=ctx.Request.IsHttps,HttpOnly=true,SameSite=SameSiteMode.Strict,IsEssential=true,Path="/"});
 void OpenExport(string path){if(!args.Contains("--no-shell"))try{Process.Start(new ProcessStartInfo("explorer.exe","/select,\""+path+"\""){UseShellExecute=true});}catch{}}
 string SettingsUrl()=>Origin()+"/settings/"+settingsToken;
+string FirstSetupUrl(string id)=>SettingsUrl()+"/first-setup/"+id;
 bool Same(string? a,string b)=>a!=null && a.Length==b.Length && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a),Encoding.UTF8.GetBytes(b));
-void OpenSettings()=>Process.Start(new ProcessStartInfo(SettingsUrl()){UseShellExecute=true});
+bool HasSettingsSession(HttpContext ctx)=>Same(ctx.Request.Cookies[SessionCookie(ctx)],settingsToken);
+bool CanOpenDesktop()=>!noShell && Environment.UserInteractive;
+void OpenSettings(){using var browser=Process.Start(new ProcessStartInfo(SettingsUrl()){UseShellExecute=true});}
+bool OpenFirstSetup(string url){
+    if(!CanOpenDesktop() || backendElevated)return false;
+    try{using var browser=Process.Start(new ProcessStartInfo(url){UseShellExecute=true});return true;}
+    catch(Exception ex) when(ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException){
+        audit.Record("backend",LogKind.RequestRejected,new(Stage:"first-setup-browser",FailureType:ex.GetType().Name));
+        return false;
+    }
+}
 void LaunchRequestedGame(){
     if(steamGame!=null){
         try{using var child=steamGame.Start(gameExecutable);}
@@ -197,9 +254,12 @@ app.Use(async(ctx,next)=>{
         bridgeTraffic.AddOrUpdate(ctx.Request.Method=="POST"?"buildTextPost":"buildTextPage",1,(_,count)=>count+1);
     if(path.StartsWith("/bridge/",StringComparison.Ordinal) || path.StartsWith("/menu/",StringComparison.Ordinal))
         ctx.Response.Headers["Content-Security-Policy"]="default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'";
-    if(path.StartsWith("/api/",StringComparison.Ordinal)) {
-        if(!Same(ctx.Request.Cookies[SessionCookie(ctx)],settingsToken)) {ctx.Response.StatusCode=401; return;}
+    if(path.StartsWith("/api/",StringComparison.OrdinalIgnoreCase)) {
+        if(!HasSettingsSession(ctx)) {ctx.Response.StatusCode=401; return;}
         if(ctx.Request.Method!="GET" && (ctx.Request.Headers.Origin!=Origin(ctx) || ctx.Request.Headers["X-DLT-Request"]!="1")) {ctx.Response.StatusCode=403;return;}
+        if(ctx.Request.Headers.TryGetValue(FirstSetupSession.Header,out var guided) && !firstSetup.IsActive(guided.ToString())){
+            ctx.Response.StatusCode=StatusCodes.Status410Gone;return;
+        }
     }
     try { await next(); }
     catch(ArgumentException ex) {audit.Record("backend",LogKind.RequestRejected,new(Reason:LogReason.InvalidData));ctx.Response.StatusCode=400; await ctx.Response.WriteAsJsonAsync(new {error=ex.Message});}
@@ -209,12 +269,26 @@ app.Use(async(ctx,next)=>{
 app.MapGet("/health",()=>new {app="DeadlockTranslate",version=BuildInfo.Version,buildId=BuildInfo.Id,clientBuildId=Volatile.Read(ref clientBuildId),featureRevision="optional-llm-keepalive-priority-warmup-installer-first-open-community",port,httpsPort,httpsReady=certificateDiagnostics.CanServe,certificateThumbprint=localCertificate?.Thumbprint,followingGame=gameLifecycle.Active,features=new[]{"auto-save-settings","full-screen-settings-navigation","settings-background-modes","native-settings-editor","optional-llm-keepalive","build-identity","native-nudge-telemetry","direction-profiles","bounded-discovery","term-preview","multipart-send","preset-messages","incoming-style","own-translation-display-filter","independent-feed-recovery","feed-layout-diagnostics","native-root-reflow","native-owned-birth","native-plain-text","native-layout-controller","native-direct-binding","bounded-hud-ancestry","native-prebuilt-bubble-template","native-roster-hero-identity","dual-incoming-display","hero-display-identity","game-display-preview","ten-incoming-lines","native-display-retry","independent-incoming-feed","typed-display-diagnostics","bridge-self-heal","receive-burst-threshold-2","bounded-hud-discovery","fair-incoming-polling","retired-session-protection","persisted-game-metrics","hotkey-noise-summary","outgoing-tone","outgoing-case-postprocess","stream-progress","send-context","thinking-controls","llm-usage-diagnostics","configurable-output-budget","typed-output-errors","compact-name-prompts","local-name-lists","translation-stage-timings","native-hotkey-recording","game-settings-focus","legacy-chinese-name-style","hero-aliases","api-config-diagnostics","escape-settings","outgoing-alt-space","native-chat-submit","independent-hud-intake","native-chat-target-restore","outgoing-display-mode","incoming-scope-all-players","strict-channel-wait-echo","game-linked-exit","steam-command-launch","game-permission-watch","native-chat-target-classes","multilingual-targets","persistent-diagnostics","custom-outgoing-hotkey"}});
 app.MapGet("/settings/{token}",(string token,HttpContext ctx)=>{
     if(!Same(token,settingsToken)) return Results.NotFound();
-    ctx.Response.Cookies.Append(SessionCookie(ctx),settingsToken,new CookieOptions{Secure=ctx.Request.IsHttps,HttpOnly=true,SameSite=SameSiteMode.Strict,IsEssential=true,Path="/"});
+    SetSessionCookie(ctx);
     return Results.Redirect("/");
 });
+app.MapGet("/settings/{token}/first-setup/{id}",(string token,string id,HttpContext ctx)=>{
+    if(!Same(token,settingsToken))return Results.NotFound();
+    if(!firstSetup.TakeTour(id))return FirstSetupSession.Gone();
+    SetSessionCookie(ctx);
+    return Results.Redirect("/#first-setup");
+});
+app.MapGet("/first-setup.js",()=>Results.File(Path.Combine(staticRoot,"first-setup.js"),"text/javascript; charset=utf-8"));
+app.MapGet("/first-setup.css",()=>Results.File(Path.Combine(staticRoot,"first-setup.css"),"text/css; charset=utf-8"));
+app.MapGet("/api/first-setup/{id}",(string id)=>firstSetup.IsActive(id)?Results.Ok(new{active=true,lite=BuildInfo.IsLite}):FirstSetupSession.Gone());
+app.MapPost("/api/first-setup/{id}/completed",(string id,HttpContext ctx)=>{
+    if(ctx.Request.Headers[FirstSetupSession.Header]!=id || !firstSetup.Signal(id,completed:true))return FirstSetupSession.Gone();
+    return Results.Ok(new{ok=true,opened=OpenFirstSetup(FirstSetupUrl(id))});
+});
+app.MapPost("/api/first-setup/{id}/skipped",(string id)=>firstSetup.Signal(id,completed:false)?Results.Ok(new{ok=true}):FirstSetupSession.Gone());
 app.MapGet("/in-game/{key}",(string key,HttpContext ctx)=>{
     if(!Same(key,pairing))return Results.NotFound();
-    ctx.Response.Cookies.Append(SessionCookie(ctx),settingsToken,new CookieOptions{Secure=ctx.Request.IsHttps,HttpOnly=true,SameSite=SameSiteMode.Strict,IsEssential=true,Path="/"});
+    SetSessionCookie(ctx);
     return Results.File(Path.Combine(staticRoot,"index.html"),"text/html; charset=utf-8");
 });
 app.MapGet("/",(HttpContext ctx)=> Same(ctx.Request.Cookies[SessionCookie(ctx)],settingsToken) ? Results.File(Path.Combine(staticRoot,"index.html"),"text/html; charset=utf-8") : Results.Content("请通过游戏内“翻译设置”按钮或 Settings.cmd 打开此页面。","text/plain; charset=utf-8"));
@@ -285,28 +359,29 @@ app.MapPost("/api/maintenance/open",(HttpContext ctx,CancellationToken cancellat
     await maintenance.OpenInstaller(ctx.RequestAborted);return new{opened=true};
 }));
 app.MapGet("/api/updates",()=>releaseUpdates.Status());
-app.MapPost("/api/updates/open/github",()=>OpenCommunityLink(ReleaseUpdates.GitHubReleases, "GitHub 发布页链接", true));
-if(BuildInfo.IsLite)app.MapPost("/api/updates/open/lite",()=>{
-    try{return OpenCommunityLink(releaseUpdates.CurrentInstallerUrl(), "精简版安装器链接", true);}
-    catch(IOException ex){return Results.Conflict(new{error=ex.Message});}
-});
-app.MapPost("/api/updates/open/quark",()=>OpenCommunityLink(ReleaseUpdates.QuarkShare, "夸克网盘链接", true));
-app.MapPost("/api/updates/open/baidu",()=>OpenCommunityLink(ReleaseUpdates.BaiduShare, "百度网盘链接", true));
-app.MapPost("/api/updates/open/auto",async(HttpContext ctx)=>{
-    try{
-        var route=await releaseUpdates.SelectDownloadChannel(ctx.RequestAborted);
-        ctx.RequestAborted.ThrowIfCancellationRequested();
-        var opened=OpenCommunityLink(route.Url,"更新下载地址",true);
-        return opened is IStatusCodeHttpResult {StatusCode:>=400}?opened:Results.Ok(route);
-    }catch(IOException ex){return Results.Conflict(new{error=ex.Message});}
-});
+IResult OpenUpdatePage(string url){
+    if(CanOpenDesktop() && ExitUpdatePrompt.OpenManualPage(url,unelevated:backendElevated))return Results.Ok(new{opened=true});
+    return Results.Conflict(new{error="无法打开普通权限的浏览器，请复制以下地址手动打开。"+url});
+}
+app.MapPost("/api/updates/open/github",()=>OpenUpdatePage(releaseUpdates.GitHubDownloadPage));
+app.MapPost("/api/updates/open/cnb",()=>OpenUpdatePage(releaseUpdates.CnbDownloadPage));
+app.MapPost("/api/updates/open/quark",()=>OpenUpdatePage(releaseUpdates.QuarkDownloadUrl));
+app.MapPost("/api/updates/open/baidu",()=>OpenUpdatePage(releaseUpdates.BaiduDownloadUrl));
+if(!BuildInfo.IsLite){
+    app.MapPost("/api/updates/open/legacy-quark",()=>OpenUpdatePage(ReleaseUpdates.LegacyQuarkShare));
+    app.MapPost("/api/updates/open/legacy-baidu",()=>OpenUpdatePage(ReleaseUpdates.LegacyBaiduShare));
+}
 app.MapPost("/api/updates/check",(HttpContext ctx,CancellationToken cancellation)=>MaintenanceResult(async()=>await releaseUpdates.Check(false,ctx.RequestAborted)));
 app.MapPost("/api/updates/dismiss",()=>MaintenanceResult(()=>{releaseUpdates.Dismiss();return Task.FromResult<object?>(releaseUpdates.Status());}));
 app.MapPost("/api/updates/automatic",(UpdatePreference value)=>MaintenanceResult(()=>{releaseUpdates.SetAutomatic(value.Enabled);return Task.FromResult<object?>(releaseUpdates.Status());}));
-app.MapPost("/api/updates/download",()=>MaintenanceResult(()=>{releaseUpdates.StartDownload();return Task.FromResult<object?>(releaseUpdates.Status());}));
+app.MapPost("/api/updates/exit-reminder",(UpdatePreference value)=>MaintenanceResult(()=>{releaseUpdates.SetExitReminder(value.Enabled);return Task.FromResult<object?>(releaseUpdates.Status());}));
+app.MapPost("/api/updates/download",(CancellationToken ct)=>MaintenanceResult(async()=>{
+    await releaseUpdates.StartDownloadAfterCheck(ct);
+    return releaseUpdates.Status();
+}));
 app.MapPost("/api/updates/queue",()=>MaintenanceResult(()=>{
-    if(noShell||backendElevated)throw new IOException("当前后台无法启动自动更新，请从安装器检查更新。");
-    if(releaseUpdates.QueueUpdate(dataDir,app.Lifetime.ApplicationStopping))_ = StopAfterUpdateHandoff(gameExited:false);
+    if(noShell||backendElevated)throw new IOException("当前后台无法自动打开安装器。请使用本页的手动下载渠道，或退出游戏后以普通权限打开安装器检查更新。");
+    if(releaseUpdates.QueueUpdate(dataDir,app.Lifetime.ApplicationStopping))_ = StopAfterManualUpdateHandoff();
     return Task.FromResult<object?>(releaseUpdates.Status());
 }));
 app.MapPost("/api/updates/cancel",()=>{releaseUpdates.CancelDownload();return Results.Ok(releaseUpdates.Status());});
@@ -324,8 +399,13 @@ app.MapPost("/api/display-preview",(DisplayPreviewOptions value)=>!engine.Connec
 app.MapDelete("/api/display-preview",()=>Results.Ok(displayPreview.Stop()));
 app.MapPut("/api/config",(Settings value,HttpContext ctx)=>{
     var expected=ctx.Request.Headers.IfMatch.ToString().Trim('"');
-    try{if(config.Save(BuildInfo.IsLite?LiteProfile.Constrain(value):value,expected.Length==0?null:expected))engine.ClearCache();return Results.Json(config.Public());}
-    catch(ConfigConflictException){return Results.Json(new{error="另一个设置窗口已修改配置，请处理冲突后保存；当前输入已保留。",current=config.Public()},statusCode:409);}
+    IResult Save(){
+        try{if(config.Save(BuildInfo.IsLite?LiteProfile.Constrain(value):value,expected.Length==0?null:expected))engine.ClearCache();return Results.Json(config.Public());}
+        catch(ConfigConflictException){return Results.Json(new{error="另一个设置窗口已修改配置，请处理冲突后保存；当前输入已保留。",current=config.Public()},statusCode:409);}
+    }
+    if(!ctx.Request.Headers.TryGetValue(FirstSetupSession.Header,out var guided))return Save();
+    if(expected.Length==0)return Results.StatusCode(StatusCodes.Status428PreconditionRequired);
+    return firstSetup.WhileActive(guided.ToString(),Save);
 });
 app.MapPost("/api/provider-config/check",(ApiConfigurationInput input)=>Results.Json(ApiConfigurationDiagnostics.Inspect(config,input)));
 app.MapPost("/api/provider-config/test",async(ApiConfigurationInput input,HttpContext ctx)=>Results.Json(await translators.TestApiConfiguration(input,audit,ctx.RequestAborted)));
@@ -437,9 +517,16 @@ app.MapPost("/api/diagnostics/export",async()=>{
     try{var path=await DiagnosticExport.Create(dataDir,audit,Diagnostics(true),config.Current);OpenExport(path);return Results.Ok(new{file=path});}
     catch(Exception ex){audit.Record("export",LogKind.ExportFailed,new(FailureType:ex.GetType().Name));return Results.Json(new{error="诊断包导出失败，请检查日志目录写入权限。"},statusCode:500);}
 });
-app.MapPost("/api/test",async(TestRequest req)=>{
+app.MapPost("/api/test",async(TestRequest req,HttpContext ctx)=>{
     if(req.Text.Length is <1 or >1024 || (req.Provider!="fast" && req.Provider!="quality") || req.Direction is not ("incoming" or "outgoing")) return Results.BadRequest(new{error="测试输入无效"});
-    var timer=Stopwatch.StartNew(); var c=config.Current;using var expense=translators.Spend.Begin("probe");
+    var (c,revision)=config.Snapshot();
+    if(ctx.Request.Headers.TryGetValue(FirstSetupSession.Header,out var guided)){
+        if(!firstSetup.IsActive(guided.ToString()))return FirstSetupSession.Gone();
+        var expected=ctx.Request.Headers.IfMatch.ToString().Trim('"');
+        if(expected.Length==0)return Results.Json(new{error="请先保存翻译配置，再进行试译。"},statusCode:StatusCodes.Status428PreconditionRequired);
+        if(expected!=revision)return Results.Conflict(new{error="另一窗口已修改设置，请检查配置后再试译。"});
+    }
+    var timer=Stopwatch.StartNew();using var expense=translators.Spend.Begin("probe");
     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(req.Provider=="quality"?c.LlmTimeoutSeconds:c.FastTimeoutSeconds));
     try { var result=req.Direction=="outgoing"?await translators.TranslateOutgoing(req.Text,c with{OutgoingMode=req.Provider},req.Provider=="fast",timeout.Token):req.Provider=="quality"?await translators.Quality(req.Text,[],c,timeout.Token):await translators.Fast(req.Text,c,timeout.Token);if(req.Provider=="quality")expense.CompletedWithoutCharge();expense.Dispose();return Results.Ok(new{translation=result,elapsedMs=timer.ElapsedMilliseconds,expense=c.DeepSeekCostPopup&&DeepSeekUsage.IsOfficial(c.LlmBaseUrl)?expense.Receipt:null}); }
     catch(OperationCanceledException) {audit.Record("translation",LogKind.TranslationFailed,new(Reason:LogReason.Timeout,Provider:req.Provider=="quality"?"quality":c.FastProvider,Stage:"provider-test",FailureType:"OperationCanceledException",ElapsedMs:timer.ElapsedMilliseconds));return Results.Json(new{error="请求超时",elapsedMs=timer.ElapsedMilliseconds},statusCode:504);}
@@ -821,12 +908,25 @@ addEventListener('hashchange',dispatch);dispatch();
 """.Replace("PAIRING",pairing);
     return Results.Content(script,"text/html; charset=utf-8");
 });
-app.MapPost("/control/{key}/settings",(string key,HttpContext ctx)=>{if(!Same(key,pairing) || (ctx.Request.Headers.Origin.Count>0 && ctx.Request.Headers.Origin!=Origin(ctx)))return Results.NotFound();OpenSettings();return Results.Ok();});
+app.MapPost("/control/{key}/settings",(string key,HttpContext ctx)=>{if(!Same(key,pairing) || (ctx.Request.Headers.Origin.Count>0 && ctx.Request.Headers.Origin!=Origin(ctx)))return Results.NotFound();if(!CanOpenDesktop())return Results.Conflict();OpenSettings();return Results.Ok();});
 app.MapGet("/menu/{key}",(string key)=>{
     if(!Same(key,pairing)) return Results.NotFound();
     return Results.Content("<!doctype html><meta charset=\"utf-8\"><title>DLTMENU:loading</title><script>fetch('/control/"+pairing+"/settings',{method:'POST'}).then(r=>{document.title=r.ok?'DLTMENU:opened':'DLTMENU:error';}).catch(()=>document.title='DLTMENU:error');</script>","text/html; charset=utf-8");
 });
 app.MapPost("/control/{key}/session",(string key,HttpContext ctx)=>{if(!Same(key,pairing) || (ctx.Request.Headers.Origin.Count>0 && ctx.Request.Headers.Origin!=Origin(ctx)))return Results.NotFound();return Results.Ok(new{url=SettingsUrl()});});
+app.MapPost("/control/{key}/first-setup",(string key,FirstSetupControlRequest request,HttpContext ctx)=>{
+    if(!Same(key,pairing) || ctx.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote) ||
+        ctx.Request.Headers.ContainsKey("Origin") || ctx.Request.Headers.ContainsKey("Sec-Fetch-Site") || ctx.Request.Headers["X-DLT-Request"]!="1")return Results.NotFound();
+    if(!InstanceCoordinator.Matches(request.Scope,instanceScope))return Results.Conflict();
+    if(!FirstSetupSession.IsId(request.Id))return FirstSetupSession.Gone();
+    var admission=firstSetup.Admit(request.Id);
+    if(admission==FirstSetupSession.Admission.Gone)return FirstSetupSession.Gone();
+    if(admission==FirstSetupSession.Admission.Busy)return Results.Conflict();
+    // Only the installation's pinned HTTPS connection may acquire the setup cookie here.
+    if(ctx.Request.IsHttps)SetSessionCookie(ctx);
+    return Results.Ok(new{active=true,alreadyActive=admission==FirstSetupSession.Admission.AlreadyActive,
+        lite=BuildInfo.IsLite, buildId=BuildInfo.Id});
+});
 app.MapPost("/control/{key}/instance",(string key,InstanceScope requested,HttpContext ctx)=>{
     if(!Same(key,pairing)||(ctx.Request.Headers.Origin.Count>0&&ctx.Request.Headers.Origin!=Origin(ctx)))return Results.NotFound();
     return InstanceCoordinator.Matches(requested,instanceScope)?Results.Ok(new InstanceInfo(BuildInfo.Version,backendElevated,!backendElevated,true)):Results.Conflict();
@@ -857,8 +957,10 @@ try {
     await ReuseInstance();
     return;
 }
-if(followGame)gameLifecycle.Arm();
-if(args.Contains("--settings")) OpenSettings();
+if(followGame)gameLifecycle.Arm();else gameLifecycle.Observe();
+if(firstSetupId is { } id){
+    firstSetup.Admit(id);
+}else if(settingsRequested && CanOpenDesktop())OpenSettings();
 LaunchRequestedGame();
 try { Process.GetCurrentProcess().PriorityClass=ProcessPriorityClass.BelowNormal; }catch { }
 var permissionWatch=canFollowGamePermission?WatchGamePermission(app.Lifetime.ApplicationStopping):Task.CompletedTask;

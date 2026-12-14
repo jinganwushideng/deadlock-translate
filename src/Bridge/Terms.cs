@@ -11,6 +11,8 @@ public record TermPreviewInput(string Text,string Direction="incoming",string Pr
 public record PreparedTermText(string Text,Dictionary<string,string> Map,Term[] Hints,int Revision=0,TermMatchPreview[]? Matches=null);
 public sealed class Terms {
     private readonly string userPath;
+    private readonly IReadOnlyDictionary<string, string> defaultSpokenNames;
+    internal IReadOnlyDictionary<string, string> StockNameTranslations() => defaultSpokenNames;
     private sealed class Snapshot {
         public readonly Term[] Items;
         public readonly int Revision;
@@ -57,6 +59,10 @@ public sealed class Terms {
     public Terms(string dataDirectory, string defaultsFile) {
         userPath = Path.Combine(dataDirectory, "terms.json");
         var defaults = File.Exists(defaultsFile) ? JsonSerializer.Deserialize<Term[]>(File.ReadAllText(defaultsFile), ConfigStore.Json) ?? [] : [];
+        defaultSpokenNames = defaults.Where(term => term.Kind == "name" && term.English == term.Source &&
+                term.English.Length is > 1 and <= 60 && term.Target.Any(IsHan))
+            .GroupBy(term => term.English, StringComparer.OrdinalIgnoreCase)
+            .Take(350).ToDictionary(group => group.Key, group => group.First().Target, StringComparer.OrdinalIgnoreCase);
         var items = File.Exists(userPath) ? JsonSerializer.Deserialize<Term[]>(File.ReadAllText(userPath), ConfigStore.Json) ?? [] : defaults;
         Validate(items);current=new(items);
     }

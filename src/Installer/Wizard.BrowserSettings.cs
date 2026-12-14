@@ -10,12 +10,12 @@ public sealed partial class Wizard
 
     private async Task OpenBrowserSettings()
     {
-        if(!ready||busy||openingBrowserSettings)return;
+        if(!ready||busy||openingBrowserSettings||step==FirstSetupPage)return;
         openingBrowserSettings=true;
         browserSettings.Enabled=false;
         try{
             await InstalledSettingsLauncher.OpenAsync(state,info=>{
-                if(IsDisposed||Disposing||closeAfterWork)return;
+                if(IsDisposed||Disposing||closeAfterWork||step==FirstSetupPage)return;
                 if(busy||writing)throw new IOException("请等当前安装操作完成，再打开后台设置。");
                 using var process=Process.Start(info)??throw new IOException("无法启动翻译后台。");
                 Log("已请求打开后台和默认浏览器设置页。");
@@ -34,8 +34,11 @@ public sealed partial class Wizard
 
 internal static class InstalledSettingsLauncher
 {
-    internal static async Task OpenAsync(string state,Action<ProcessStartInfo> start)
+    internal static async Task OpenAsync(string state,Action<ProcessStartInfo> start,string? firstSetupId=null,CancellationToken cancellation=default)
     {
+        if(firstSetupId!=null&&(!Guid.TryParseExact(firstSetupId,"N",out var parsed)||firstSetupId!=parsed.ToString("N")))
+            throw new ArgumentException("首次设置会话无效。",nameof(firstSetupId));
+        cancellation.ThrowIfCancellationRequested();
         var recordPath=Path.Combine(state,"install-manifest.json");
         Package.NoLinks(recordPath);
         if(!File.Exists(recordPath))throw new IOException("还没有安装翻译后台。完成安装后即可使用此入口。");
@@ -62,10 +65,15 @@ internal static class InstalledSettingsLauncher
             var expected=entries.Length==1?Text(entries[0],"sha256"):"";
             if(expected.Length!=64||!expected.All(Uri.IsHexDigit))throw new IOException("后台文件缺少有效校验记录，请先修复安装。");
             await using var file=new FileStream(executable,FileMode.Open,FileAccess.Read,FileShare.Read,65536,true);
-            var actual=Convert.ToHexString(await SHA256.HashDataAsync(file));
+            var actual=Convert.ToHexString(await SHA256.HashDataAsync(file,cancellation));
             if(!actual.Equals(expected,StringComparison.OrdinalIgnoreCase))throw new IOException("已安装的后台文件校验失败，请先修复安装。");
             var info=new ProcessStartInfo(executable){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=runtime};
             info.ArgumentList.Add("--settings");
+            if(firstSetupId!=null){
+                info.ArgumentList.Add("--first-setup");
+                info.ArgumentList.Add(firstSetupId);
+            }
+            cancellation.ThrowIfCancellationRequested();
             start(info);
         }
     }

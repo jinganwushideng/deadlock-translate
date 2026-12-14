@@ -19,10 +19,6 @@ public sealed class Runner(Package package,Action<string> progress,InstallerAudi
         audit?.Record("step-start",new{action,game=request.GetValueOrDefault("game"),runtime=request.GetValueOrDefault("runtime"),mode=request.GetValueOrDefault("mode")});
         await File.WriteAllTextAsync(input,JsonSerializer.Serialize(request),new UTF8Encoding(true),ct);
         var powershell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),@"System32\WindowsPowerShell\v1.0\powershell.exe");
-        if(!File.Exists(powershell)){
-            audit?.Record("step-start-failed",new{action,type="WindowsPowerShellMissing",nativeError=2});
-            throw new IOException("找不到 Windows 自带的 Windows PowerShell。请恢复系统的 Windows PowerShell 组件后重试。");
-        }
         var info=new ProcessStartInfo(powershell){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,WorkingDirectory=package.Scripts};
         info.Environment["DLT_INSTALL_CANCEL"]=signal;
         info.Environment["DLT_INSTALL_PROGRESS"]=progressFile;
@@ -38,7 +34,13 @@ public sealed class Runner(Package package,Action<string> progress,InstallerAudi
         // Error output may contain command-line or private Steam arguments. Do not log it.
         process.ErrorDataReceived+=(_,_)=>{};
         try{if(!process.Start())throw new IOException("无法启动 Windows PowerShell。");}
-        catch(Exception e) when(e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException){audit?.Record("step-start-failed",new{action,type=e.GetType().Name,nativeError=(e as System.ComponentModel.Win32Exception)?.NativeErrorCode});throw new IOException("无法启动 Windows PowerShell。请重试或导出安装日志。",e);}
+        catch(Exception e) when(e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException){
+            var nativeError=(e as System.ComponentModel.Win32Exception)?.NativeErrorCode;
+            audit?.Record("step-start-failed",new{action,started=false,elapsedMs=timer.ElapsedMilliseconds,nativeError,hresult=$"0x{e.HResult:X8}"});
+            throw new IOException(nativeError is 2 or 3
+                ? "找不到 Windows 自带的 Windows PowerShell。请导出安装日志，检查 Windows PowerShell 组件后重新检测。"
+                : "Windows 未能启动安装器的 PowerShell 工作进程。请检查 Windows 是否有阻止此操作的提示，并导出安装日志。");
+        }
         process.BeginOutputReadLine();process.BeginErrorReadLine();
         long? cancellationRequested=null;
         bool timedOut=false;
@@ -77,17 +79,22 @@ public sealed class Runner(Package package,Action<string> progress,InstallerAudi
             }
         }
         try{File.Delete(signal);}catch(IOException){}catch(UnauthorizedAccessException){}
-        if(!File.Exists(output)){audit?.Record("step-missing-result",new{action,elapsedMs=timer.ElapsedMilliseconds,exitCode=process.ExitCode});throw new IOException("安装步骤退出时没有返回结果。可以重新检测或导出安装日志。");}
-        using var doc=await ReadResult(output,action,process.ExitCode);
         var operations=Path.Combine(package.Root,"operations.jsonl");
         try{if(File.Exists(operations)&&new FileInfo(operations).Length<2*1024*1024){
             foreach(var line in await File.ReadAllLinesAsync(operations))try{
                 using var entry=JsonDocument.Parse(line);var root=entry.RootElement;
-                if(root.TryGetProperty("stage",out var s)&&s.GetString()?.Length<=80&&root.TryGetProperty("path",out var p)&&p.GetString()?.Length<=1024&&root.TryGetProperty("outcome",out var o))
-                    audit?.Record("file-operation",new{operationAt=root.TryGetProperty("at",out var at)&&DateTimeOffset.TryParse(at.GetString(),out var timestamp)?(DateTimeOffset?)timestamp:null,stage=s.GetString(),path=p.GetString(),outcome=o.GetString(),expectedHash=TraceHash(root,"expectedHash"),actualHash=TraceHash(root,"actualHash")});
+                var operationAt=root.TryGetProperty("at",out var at)&&DateTimeOffset.TryParse(at.GetString(),out var timestamp)?(DateTimeOffset?)timestamp:null;
+                var traceStage=TraceString(root,"stage");
+                if(traceStage=="child-process"){
+                    if(root.TryGetProperty("childProcess",out var child)&&child.ValueKind==JsonValueKind.Object)
+                        RecordChildTrace(audit,action,operationAt,child);
+                }else if(traceStage?.Length<=80&&TraceString(root,"path") is {Length:<=1024} path)
+                    audit?.Record("file-operation",new{operationAt,stage=traceStage,path,outcome=TraceString(root,"outcome"),expectedHash=TraceHash(root,"expectedHash"),actualHash=TraceHash(root,"actualHash")});
             }catch(JsonException){}catch(InvalidOperationException){}
             File.Delete(operations);
         }}catch(IOException){audit?.Record("trace-read-failed",new{action});}catch(UnauthorizedAccessException){audit?.Record("trace-read-failed",new{action});}
+        if(!File.Exists(output)){audit?.Record("step-missing-result",new{action,started=true,elapsedMs=timer.ElapsedMilliseconds,exitCode=process.ExitCode});throw new IOException("安装器的 PowerShell 工作进程已退出，未返回结果。请导出安装日志后重新检测。");}
+        using var doc=await ReadResult(output,action,process.ExitCode,timer.ElapsedMilliseconds);
         if(!doc.RootElement.GetProperty("ok").GetBoolean()){
             if(doc.RootElement.TryGetProperty("failure",out var failure)){audit?.Record("step-failed",new{action,elapsedMs=timer.ElapsedMilliseconds,failure});throw new InstallStepException(failure);}
             throw new IOException(doc.RootElement.GetProperty("error").GetString());
@@ -103,16 +110,43 @@ public sealed class Runner(Package package,Action<string> progress,InstallerAudi
         if(doc.RootElement.GetProperty("data").TryGetProperty("failures",out var failures)&&failures.ValueKind==JsonValueKind.Array)foreach(var failure in failures.EnumerateArray())audit?.Record("optional-step-failed",new{action,failure});
         return doc.RootElement.GetProperty("data").Clone();
     }
-    async Task<JsonDocument> ReadResult(string path,string action,int exitCode){
+    async Task<JsonDocument> ReadResult(string path,string action,int exitCode,long elapsedMs){
         try{
             if(new FileInfo(path).Length>8*1024*1024)throw new JsonException();
             var result=JsonDocument.Parse(await File.ReadAllTextAsync(path,Encoding.UTF8));
             var root=result.RootElement;
             if(root.ValueKind==JsonValueKind.Object&&root.TryGetProperty("ok",out var ok)&&
-                ((ok.ValueKind==JsonValueKind.True&&root.TryGetProperty("data",out _))||
-                 (ok.ValueKind==JsonValueKind.False&&(root.TryGetProperty("failure",out _)||root.TryGetProperty("error",out _)))))return result;
+                ((ok.ValueKind==JsonValueKind.True&&root.TryGetProperty("data",out var data)&&data.ValueKind==JsonValueKind.Object)||
+                 (ok.ValueKind==JsonValueKind.False&&
+                  (root.TryGetProperty("failure",out var failure)?failure.ValueKind==JsonValueKind.Object:
+                   root.TryGetProperty("error",out var error)&&error.ValueKind==JsonValueKind.String))))return result;
             result.Dispose();throw new JsonException();
-        }catch(JsonException e){audit?.Record("step-invalid-result",new{action,exitCode});throw new IOException("安装步骤返回的结果损坏。请重新检测或导出日志。",e);}
+        }catch(Exception e) when(e is JsonException or IOException or UnauthorizedAccessException){
+            audit?.Record("step-invalid-result",new{action,started=true,elapsedMs,exitCode});
+            throw new IOException("安装器的 PowerShell 工作进程返回的结果无法读取。请导出安装日志后重新检测。");
+        }
     }
+    static void RecordChildTrace(InstallerAudit? audit,string action,DateTimeOffset? operationAt,JsonElement child)
+    {
+        var script=TraceString(child,"script");
+        var stage=TraceString(child,"stage");
+        var outcome=TraceString(child,"outcome");
+        if(script is not ("Manage-Mod.ps1" or "Update-Mod.ps1" or "Configure-Steam.ps1" or "Trust-Local-Https.ps1") ||
+           stage is not ("core-install-preflight" or "core-update-preflight" or "core-repair-preflight" or "core-uninstall-preflight" or
+                         "script-Manage-Mod" or "script-Update-Mod" or "script-Configure-Steam" or
+                         "steam-preflight" or "steam-configuration" or "steam-uninstall-preview" or "steam-uninstall" or "certificate" or "remove-certificate") ||
+           outcome is not ("complete" or "child-start-failed" or "child-startup-timeout" or "child-preview-timeout" or
+                           "child-no-result" or "child-invalid-result" or "child-reported-failure"))return;
+        var hresult=TraceString(child,"hresult");
+        audit?.Record("child-process",new{
+            action,operationAt,script,stage,outcome,
+            started=child.TryGetProperty("started",out var started)&&started.ValueKind==JsonValueKind.True,
+            probe=child.TryGetProperty("probe",out var probe)&&probe.ValueKind==JsonValueKind.True,
+            elapsedMs=TraceNumber(child,"elapsedMs"),exitCode=TraceNumber(child,"exitCode"),nativeError=TraceNumber(child,"nativeError"),
+            hresult=hresult is {Length:10}&&hresult.StartsWith("0x",StringComparison.Ordinal)&&hresult[2..].All(Uri.IsHexDigit)?hresult:null
+        });
+    }
+    static string? TraceString(JsonElement root,string key)=>root.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.String?value.GetString():null;
+    static long? TraceNumber(JsonElement root,string key)=>root.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.Number&&value.TryGetInt64(out var number)?number:null;
     static string? TraceHash(JsonElement root,string key)=>root.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.String&&value.GetString() is {Length:64} hash&&hash.All(Uri.IsHexDigit)?hash:null;
 }

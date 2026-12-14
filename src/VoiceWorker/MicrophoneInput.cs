@@ -27,6 +27,8 @@ internal sealed class MicrophoneInput(Action<object> output, Action wake, int pr
     private int nextPreviewSamples = FirstPreviewSamples;
     private bool previewVisible;
 
+    public bool IsActive { get { lock (gate) return current != null; } }
+
     public bool HasPending { get { lock (gate) return pending.Reader.TryPeek(out _) || preview is not null; } }
 
     public bool TryRead(out MicWork? work)

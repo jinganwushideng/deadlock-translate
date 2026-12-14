@@ -11,7 +11,8 @@
     [string]$ResultFile,
     [string]$ErrorResultFile,
     [switch]$PreviewRuntime,
-    [string]$ExpectedReviewHash
+    [string]$ExpectedReviewHash,
+    [string]$InstallerReceiptFile
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Install-Safety.ps1')
@@ -141,5 +142,6 @@ if($Apply -and $taskActual -cne $taskPlan.after){throw 'LaunchOptions read-back 
 $taskResult=[ordered]@{userId=$UserId;file=$taskFile;before=$taskPlan.before;after=$taskPlan.after;beforeHash=(Launch-Hash $taskOriginal.bytes);actual=$taskActual;applied=[bool]$Apply;changed=([bool]$Apply -and $taskChanged);alreadyConfigured=(-not $taskChanged);backup=$taskBackup;steamStoppedNormally=$taskStopped;steamRestartRequested=$taskRestarted}
 $taskJson=$taskResult|ConvertTo-Json -Depth 3
 if($ResultFile){$taskOutput=[IO.Path]::GetFullPath($ResultFile);if($taskOutput -ieq $taskFile -or $taskOutput -ieq $taskExecutable){throw 'ResultFile overlaps protected input'};[IO.File]::WriteAllText($taskOutput,$taskJson,[Text.UTF8Encoding]::new($true))}
+Write-DltChildReceipt $InstallerReceiptFile
 Write-Output $taskJson
 }catch{Save-DltFailure $_ $ErrorResultFile 'steam-configuration' $taskFile;throw}

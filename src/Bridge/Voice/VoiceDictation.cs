@@ -72,6 +72,7 @@ internal sealed class VoiceDictation(Func<OutgoingLanguageSelection?> sendLangua
 
     private bool Live => CanUse(current) && seenAt > 0 && clock() - seenAt < 1250;
     public bool CanSend { get { lock (gate) return Live; } }
+    public bool Capturing { get { lock (gate) return phase is "starting" or "recording" or "finishing"; } }
 
     public bool Process(int key, int flags, bool down, bool up, KeyModifiers modifiers, bool allowed)
     {

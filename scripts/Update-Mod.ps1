@@ -13,7 +13,9 @@
     [string]$TraceFile,
     [switch]$ValidatePackagePaths,
     [switch]$RequireEmptyRuntime,
-    [switch]$RequireStoppedBackend
+    [switch]$RequireStoppedBackend,
+    [switch]$InstallerProbe,
+    [string]$InstallerReceiptFile
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Game-SearchPaths.ps1')
@@ -51,7 +53,7 @@ function Safe-File([string]$root,[string]$relative){
     if($taskParts[-1].ToLowerInvariant() -in $taskPrivate -or [IO.Path]::GetExtension($relative).ToLowerInvariant() -in @('.pfx','.dpapi','.cer')){throw '安装包包含个人配置或证书文件，已停止。'}
     if($taskParts.Length -gt 1 -and $taskParts[0] -notin @('wwwroot','data','LICENSES','source','voice')){throw '安装包包含未支持的程序目录。'}
     if($taskParts[0] -eq 'voice' -and ($taskParts -join '/') -notmatch '^voice/(DeadlockVoiceWorker\.exe|runtimes/(?:cuda/|vulkan/)?win-x64/(?:whisper|ggml(?:-(?:base|cpu|cuda|vulkan))?-whisper)\.dll)$'){throw '安装包包含未支持的语音组件文件。'}
-    if($taskParts.Length -eq 1 -and $taskParts[0] -notmatch '^(DeadlockTranslate\.(exe|pdb|staticwebassets\.endpoints\.json)|dlt_translate_dir\.vpk|pairing\.key|Manage-Mod\.ps1|Configure-Steam\.ps1|Find-Deadlock\.ps1|Game-SearchPaths\.ps1|Install-Safety\.ps1|Installer-Workflow\.ps1|Installer-Transaction\.ps1|Vpk-Recovery\.ps1|Backup-Maintenance\.ps1|Repair-GameConfig\.cmd|Export-Diagnostics\.cmd|Update-Mod\.ps1|Install\.cmd|Uninstall\.cmd|Launch(?:-Admin)?\.cmd|Settings\.cmd|Update\.cmd|覆盖更新\.cmd|Trust-Local-Https\.(ps1|cmd)|Renew-Local-Https\.cmd|LICENSE|NOTICE|SOURCE\.txt|web\.config|.*\.(md|txt|json))$'){
+    if($taskParts.Length -eq 1 -and $taskParts[0] -notmatch '^(DeadlockTranslate\.(exe|pdb|staticwebassets\.endpoints\.json)|dlt_translate_dir\.vpk|pairing\.key|Manage-Mod\.ps1|Configure-Steam\.ps1|Find-Deadlock\.ps1|Game-SearchPaths\.ps1|Install-Safety\.ps1|Installer-Workflow\.ps1|Installer-Transaction\.ps1|Vpk-Recovery\.ps1|Backup-Maintenance\.ps1|Repair-GameConfig\.cmd|Export-Diagnostics\.cmd|Update-Mod\.ps1|Install\.cmd|Uninstall\.cmd|Launch(?:-Admin)?\.cmd|Settings\.cmd|打开浏览器设置\.cmd|导出游戏日志\.cmd|Update\.cmd|覆盖更新\.cmd|Trust-Local-Https\.(ps1|cmd)|Renew-Local-Https\.cmd|LICENSE|NOTICE|SOURCE\.txt|web\.config|.*\.(md|txt|json))$'){
         Throw-DltFault 'package-file-unsupported' 'package-validation' $relative ('安装包包含未支持的程序文件：'+$relative) '请使用配套的完整安装包，或导出日志联系维护者。'
     }
     $taskPath=Join-Path $root ($taskParts -join [IO.Path]::DirectorySeparatorChar)
@@ -320,6 +322,7 @@ function Merge-FirstSwitchTerms($Active,$Inactive,$OldDefaults,$NewDefaults){
 }
 
 try{
+    if($InstallerProbe){Write-DltChildReceipt $InstallerReceiptFile 'ready';return}
     $PackageFolder=Full-Path $PackageFolder;$StateDirectory=Full-Path $StateDirectory
     if($ValidatePackagePaths){
         No-Links $PackageFolder
@@ -626,6 +629,10 @@ try{
         Write-DltInstallTrace 'backup-cleanup' $taskBackup ('removed-'+$taskCleanup.removedCount+'-preserved-warnings-'+@($taskCleanup.warnings).Count)
         if($taskCleanup.removedCount){Write-Output ('已清理旧更新备份：'+$taskCleanup.removedCount+' 份；保留最近两份成功备份。')}
     }catch{Write-DltInstallTrace 'backup-cleanup' $taskBackup 'preserved-cleanup-unavailable';Write-Output '更新已完成；旧备份清理未完成，可在翻译设置的“诊断与日志”中重新检查。'}
+    $receipt='complete'
+    if($script:DltEditionHotkeyConflict){$receipt+='-hotkey'}
+    if($script:DltEditionLlmProfileRetained){$receipt+='-llm'}
+    Write-DltChildReceipt $InstallerReceiptFile $receipt
 }catch{Save-DltFailure $_ $ErrorResultFile 'update';throw}
 finally{
     if($taskBackup -and -not $taskUpdateSucceeded -and (Test-Path -LiteralPath $taskBackup)){try{Set-DltBackupState $taskBackup 'failed'}catch{}}

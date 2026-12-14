@@ -24,11 +24,22 @@ internal sealed class CaptionRecovery
         public bool Attempted { get; set; }
     }
 
-    public void Begin(long epoch, int id)
+    public float[]? Begin(long epoch, int id, bool returnPrefix = false)
     {
         previous = current;
         current = new(epoch, id, preRoll);
         preRoll.Clear();
+        return returnPrefix ? current.Audio.ToArray() : null;
+    }
+
+    public CaptionWork? TakeCloudRetry(int id, long now)
+    {
+        if (Find(id) is not { Ended: long end, Attempted: false } turn ||
+            turn.Audio.Count < 1920 || now >= end + VoiceCaptionTiming.RecoveryWindowMs) return null;
+        turn.Attempted = true;
+        int remaining = (int)(end + VoiceCaptionTiming.RecoveryWindowMs - now);
+        return new(turn.Epoch, long.MaxValue, turn.Audio.ToArray(), now, id,
+            turn.Audio.Count / 16, Recovery: true, BudgetMs: remaining);
     }
 
     public void Append(float[] audio)

@@ -15,6 +15,27 @@ async Task Ready(string id){for(var i=0;i<200;i++){if(View(id).State=="ready")re
 OutgoingStatus Status(long seq,string id,int part,string state,string? reason=null,string channel="team")=>new(seq,id,part,state,channel,now,reason);
 void Exchange(OutgoingStatus[] status,OutgoingPartAck[]? ack=null,string[]? sent=null)=>sender.Exchange("session",[],sent??[],partAcks:ack,statuses:status);
 
+if (OperatingSystem.IsWindows())
+{
+    var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-t 127.0.0.1")
+    {
+        UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
+    };
+    using var ownWorker = System.Diagnostics.Process.Start(start)!;
+    using var unrelated = System.Diagnostics.Process.Start(start)!;
+    try
+    {
+        ownWorker.StandardInput.Close();
+        await VoiceService.StopWorkerAsync(ownWorker).WaitAsync(TimeSpan.FromSeconds(4));
+        Check(ownWorker.HasExited && !unrelated.HasExited, "shutdown reaps an unresponsive worker without closing an unrelated process");
+    }
+    finally
+    {
+        if (!ownWorker.HasExited) ownWorker.Kill();
+        if (!unrelated.HasExited) unrelated.Kill();
+    }
+}
+
 foreach (var mic in new DictationSignal?[] { null, new("voice-test", "record", "测试麦克风", "zh") })
 {
     var frame = VoiceService.FormatWorkerPulse(true, false, 2, mic, trace: true);
@@ -28,6 +49,59 @@ foreach (var mic in new DictationSignal?[] { null, new("voice-test", "record", "
 }
 Check(JsonSerializer.Deserialize<VoiceOptions>("""{"enabled":true,"backend":"vulkan"}""", ConfigStore.Json)?.TestMode == false,
     "existing voice settings default to test mode off");
+Check(new VoiceOptions().ApiMode == "local" && !new VoiceOptions().ApiLocalFallback,
+    "existing voice preferences preserve local recognition and cloud fallback defaults off");
+var cloudTarget = TranslationLanguages.Presets[0];
+var cloudPreset = VoiceApiProfile.Resolve(new VoiceOptions(ApiMode: "realtime", ApiOutput: "direct"), cloudTarget);
+Check(cloudPreset.Direct && cloudPreset.Realtime && cloudPreset.Endpoint.Scheme == "wss" &&
+    cloudPreset.Endpoint.Query.Contains(cloudPreset.Model, StringComparison.Ordinal), "Bailian direct stream resolves the matching model");
+var customVoice = VoiceApiProfile.Resolve(new VoiceOptions(ApiMode: "sliced", ApiProvider: "custom",
+    ApiEndpoint: "https://example.com/v1/chat/completions", ApiModel: "speech"), cloudTarget);
+Check(!customVoice.Realtime && !customVoice.Direct && customVoice.Endpoint.Host == "example.com",
+    "custom short-audio mode preserves the full HTTPS endpoint");
+const string deepSeekAsrUrl = "https://api.deepseek.com/v1/tools/asr";
+var deepSeekVoiceOptions = new VoiceOptions(ApiMode: "sliced", ApiProvider: "custom", ApiEndpoint: deepSeekAsrUrl, Language: "en");
+var deepSeekVoice = VoiceApiProfile.Resolve(deepSeekVoiceOptions.Validated(), cloudTarget);
+Check(deepSeekVoice.DeepSeekAsr && !deepSeekVoice.Realtime && !deepSeekVoice.Direct &&
+    deepSeekVoice.Model.Length == 0 && deepSeekVoice.Source == "auto",
+    "official DeepSeek slice mode requires neither model nor source language");
+try
+{
+    _ = (deepSeekVoiceOptions with { ApiOutput = "direct" }).Validated();
+    throw new InvalidOperationException("DeepSeek voice direct translation was accepted");
+}
+catch (ArgumentException) { }
+try
+{
+    _ = (deepSeekVoiceOptions with { ApiMode = "realtime" }).Validated();
+    throw new InvalidOperationException("DeepSeek voice streaming was accepted");
+}
+catch (ArgumentException) { }
+var presetAsr = VoiceApiProfile.Resolve(new VoiceOptions(ApiMode: "deepseek", ApiProvider: "custom",
+    ApiEndpoint: "https://unrelated.example/v1/chat/completions", ApiOutput: "direct", Language: "en").Validated(), cloudTarget);
+Check(presetAsr.DeepSeekAsr && !presetAsr.Realtime && !presetAsr.Direct && presetAsr.Source == "auto",
+    "DeepSeek voice preset sends shared credentials only to the exact official ASR route");
+var otherAsr = VoiceApiProfile.Resolve(deepSeekVoiceOptions with
+    { ApiEndpoint = "https://api.deepseek.com.example.org/v1/tools/asr", ApiModel = "custom" }, cloudTarget);
+Check(!otherAsr.DeepSeekAsr, "DeepSeek protocol only matches the official host");
+var slicer = new VoiceApiSlice();
+byte[] voiceFrame = new byte[1280];
+for (int i = 1; i < voiceFrame.Length; i += 2) voiceFrame[i] = 10;
+int segmentsBeforeEnd = 0;
+for (int i = 0; i < 110; i++) if (slicer.Append(voiceFrame) != null) segmentsBeforeEnd++;
+Check(segmentsBeforeEnd >= 2 && slicer.Flush() != null, "long continuous speech yields slices before the end and retains the tail");
+Check(new VoiceApiSlice().Append(new byte[1280]) == null && VoiceApiClient.Wav(voiceFrame).Length == 1324,
+    "silent slices are ignored and requests preserve a PCM WAV header");
+
+Check(VoiceService.CaptureIssue(new Version(10, 0, 19045), true) == "windows-build-too-old" &&
+    VoiceService.CaptureIssue(new Version(10, 0, 20348), true) == null &&
+    VoiceService.CaptureIssue(new Version(10, 0, 22631), false) == "voice-worker-missing",
+    "teammate voice identifies the Windows build limit separately from a missing worker");
+Check(!new VoiceOptions().CompatibilityCapture &&
+    VoiceService.CaptureIssue(new Version(10, 0, 19045), true, compatibilityCapture: true) == null &&
+    !VoiceService.CanUseCompatibilityCapture(new Version(10, 0, 22631)) &&
+    VoiceService.CaptureIssue(new Version(10, 0, 19045), false, compatibilityCapture: true) == "voice-worker-missing",
+    "Windows 10 can use game output only after opting in, and newer Windows keeps process capture");
 var measured = DiagnosticLog.Clean(new(Stage: "voice-asr-empty", ElapsedMs: 215, Voice: new("vulkan", "small-q5_1", 4, 780, 360, -22.45, 1, "en")));
 Check(measured.Stage == "voice-asr-empty" && measured.ElapsedMs == 215 && measured.Voice?.AudioMs == 780 && measured.Voice.Language == "en",
     "voice diagnostics preserve numeric measurements and supported device metadata");
@@ -233,6 +307,33 @@ var restart=new DeepSeekUsage(spendConfig,spendHttp);
 Check(StatusOf(spend).GetProperty("balance")[0].GetProperty("total").GetDecimal()==17m&&
     StatusOf(restart).GetProperty("lifetime").GetProperty("total").GetProperty("requests").GetInt32()==2,
     "official balance stays separate from estimated spend and journal aggregates survive restart");
+var voiceFolder=Path.Combine(folder,"deepseek-voice");
+var sharedConfig=new ConfigStore(voiceFolder);
+var voiceTerms=new Terms(voiceFolder,Path.Combine(voiceFolder,"no-default-terms.json"));
+using(var voiceTranslators=new Translators(sharedConfig,voiceTerms,spendHttp))
+await using(var voiceSettingsService=new VoiceService(voiceFolder,voiceFolder,"",sharedConfig,voiceTranslators,log,null,voiceTerms)){
+    voiceSettingsService.Save(new VoiceOptions(ApiMode:"deepseek"));
+    bool VoiceKeyAvailable()=>JsonSerializer.SerializeToElement(voiceSettingsService.Status(),ConfigStore.Json).GetProperty("hasApiKey").GetBoolean();
+    Check(!VoiceKeyAvailable(),"DeepSeek voice waits for an official chat key");
+    sharedConfig.Save(sharedConfig.Current with{LlmBaseUrl="https://example.org/v1",LlmPreset="custom",LlmKey="fixture-custom-key"});
+    Check(!VoiceKeyAvailable(),"DeepSeek voice does not reuse a third-party chat key");
+    sharedConfig.Save(sharedConfig.Current with{LlmBaseUrl="https://api.deepseek.com/v1",LlmKey="fixture-shared-key"});
+    Check(VoiceKeyAvailable()&&!File.Exists(Path.Combine(voiceFolder,"voice-api.dpapi"))&&
+        !JsonSerializer.Serialize(voiceSettingsService.Status()).Contains("fixture-shared-key"),
+        "DeepSeek voice reads the official chat key without storing or returning another copy");
+
+    var meter=voiceTranslators.Spend;
+    using var batch=meter.Begin("voice-asr");
+    meter.RecordSpeech("asr-integration-test","fixture-shared-key",1500);
+    meter.RecordSpeech("asr-integration-test","fixture-shared-key",1500);
+    Check(meter.GameNotice(0)==null,"speech slices wait for the utterance to finish before notifying");
+    batch.Dispose();
+    var speech=StatusOf(meter).GetProperty("lifetime").GetProperty("categories").GetProperty("voice-asr");
+    Check(batch.Receipt is {Requests:1,MissingUsage:0,Category:"voice-asr"}&&
+        speech.GetProperty("audioSeconds").GetDecimal()==1.5m&&speech.GetProperty("input").GetInt32()==0&&
+        speech.GetProperty("cost").GetProperty("minimum").GetDecimal()==2*.39m/3600m,
+        "DeepSeek voice records official audio duration and cost once in the shared ledger");
+}
 var providerFixture=new DeepSeekTranslationFixture();
 using(var translatedHttp=new HttpClient(providerFixture)){
  var translationTerms=new Terms(spendFolder,Path.Combine(spendFolder,"no-default-terms.json"));

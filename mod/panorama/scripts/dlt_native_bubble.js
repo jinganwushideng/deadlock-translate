@@ -27,6 +27,51 @@
     function has(panel, name) { try { return valid(panel) && panel.BHasClass(name); } catch (_) { return false; } }
     function norm(value) { return String(value || '').replace(/\s+/g, ' ').trim(); }
     function box(panel) { try { return { width: Number(panel.actuallayoutwidth), height: Number(panel.actuallayoutheight) }; } catch (_) { return { width: 0, height: 0 }; } }
+    function pointX(point) {
+        var x = point && (point.x === undefined ? point[0] : point.x);
+        return typeof x === 'number' && isFinite(x) ? x : NaN;
+    }
+    function positionInHost(panel, host) {
+        try {
+            var x = pointX(panel.GetPositionWithinAncestor(host));
+            if (isFinite(x)) return x;
+        } catch (_) {}
+        return pointX(panel.GetPositionWithinWindow()) - pointX(host.GetPositionWithinWindow());
+    }
+    function alignTranslation(host, label, width) {
+        try {
+            var source = host.FindChildTraverse('MessageText');
+            if (!valid(source)) return;
+            var wrapper = source.GetParent();
+            var paper = valid(wrapper) && wrapper.GetParent();
+            var bubble = valid(paper) && paper.GetParent();
+            if (!has(paper, 'TextContainer') || !has(bubble, 'ChatBubble') || bubble.GetParent() !== host) return;
+            var paperWidth = Number(paper.actuallayoutwidth), scale = Number(label.actualuiscale_x);
+            if (!(paperWidth > 0) || !(scale > 0) || !isFinite(paperWidth) || !isFinite(scale)) return;
+            var paperX = positionInHost(paper, host);
+            if (!isFinite(paperX)) return;
+
+            // The portrait side comes from this row's native layout. Long
+            // translations grow away from the portrait on either side.
+            var portrait = bubble.FindChildTraverse('HeroImage');
+            var portraitWidth = valid(portrait) && Number(portrait.actuallayoutwidth);
+            var portraitX = portraitWidth > 0 && !hidden(portrait) ? positionInHost(portrait, host) : NaN;
+            var right = portraitX + portraitWidth / 2 > paperX + paperWidth / 2;
+            var x = (paperX + (right ? paperWidth - width : 0)) / scale;
+            if (!isFinite(x)) return;
+
+            // MessageContents flows down and has no left padding. Align the
+            // owned label to that origin, then translate to the measured edge.
+            // Only native controls supply positions, so a delayed or already
+            // transformed label position cannot feed back into the next tick.
+            var offset = Math.round(x * 4) / 4;
+            if (get(label, 'dlt_native_anchor_x') === String(offset)) return;
+            label.style.horizontalAlign = 'left';
+            label.style.marginLeft = '0px';
+            label.style.transform = offset ? 'translateX(' + offset + 'px)' : 'none';
+            set(label, 'dlt_native_anchor_x', String(offset));
+        } catch (_) {}
+    }
     function hidden(panel) {
         for (var i = 0; i < 32 && valid(panel); i++) {
             var style = panel.style || {}, raw = style.opacity;
@@ -212,12 +257,13 @@
                 var host = row.FindChildTraverse('MessageContents'); if (!valid(host)) continue;
                 var carrier = host.FindChildTraverse('DltBubbleTranslation'), local = owned(host);
                 var active = valid(local) ? local : carrier;
-                if (valid(active) && !has(row, 'Expired') && !hidden(row) && !hidden(active)) {
+                if (valid(active) && active.GetParent() === host && has(active, 'DltNativeBubbleTemplate') && !has(row, 'Expired') && !hidden(row) && !hidden(active)) {
                     // Give the engine STALL_MS of ordinary layout first; only then
                     // escalate: a one-pixel root resize, then (only if that failed)
                     // the whole-root visibility cycle.
                     var layoutAt = Number(get(active, 'dlt_native_layout_at'));
                     var rect = box(active), age = layoutAt > 0 ? Date.now() - layoutAt : -1;
+                    if (rect.width > 0 && rect.height > 0) alignTranslation(host, active, rect.width);
                     if (get(active, 'dlt_native_nudge_state') === '2') {
                         set(active, 'dlt_native_nudge_state', rect.width > 0 && rect.height > 0 ? '3' : '4');
                         set(active, 'dlt_native_nudge_after_w', String(rect.width)); set(active, 'dlt_native_nudge_after_h', String(rect.height));

@@ -1,5 +1,7 @@
 {
-  "version": "0.7.6.3",
+  "version": "0.7.7",
+  "buildId": "0.7.7-bcf16968c8ec",
+  "featureRevision": "first-setup-voice-and-exit-update",
   "files": [
     {
       "file": ".gitattributes",
@@ -23,11 +25,11 @@
     },
     {
       "file": "build-info.json",
-      "sha256": "d96df713b0d95d8f19909d9fa2769e90276653a33da7776d0c6ee83e353d1863"
+      "sha256": "4b834469e581dd7061ec8bc36fb1ac0ced8a8db1bde51aea8399b4136cc9bb41"
     },
     {
       "file": "CHANGELOG.md",
-      "sha256": "b16513535eda5fa22568963083d09a533ce4bce39c6d0c7ace82da6562df1938"
+      "sha256": "bfe794a0004c59fd255a5c4bde4fdf1728ab967db8d1809931d0d42b30bbc318"
     },
     {
       "file": "CONTRIBUTING.md",
@@ -67,7 +69,7 @@
     },
     {
       "file": "docs/GUI-INSTALLER.md",
-      "sha256": "e3851c16fa2acf3d0ac85af05f58e8aa571fdb0613af51d83adf09d973d794cd"
+      "sha256": "01aaf7bd38cf76747c815c23c24441a9d722edfce3a2a56b9f8f64672c744852"
     },
     {
       "file": "docs/images/chat-bilingual.png",
@@ -83,15 +85,15 @@
     },
     {
       "file": "docs/LITE-CHANGELOG.md",
-      "sha256": "9d3bf40ecd44f3e10bf3adadcd13d8b0639fe1076b07b52afc5a10f215a25b90"
+      "sha256": "0e1d59d6b040b97e15fd055d6a7fe727ca0c174b747102ec288b8c62e7909797"
     },
     {
       "file": "docs/LITE-UPDATE-HISTORY.json",
-      "sha256": "efce344fa26618bb53d6ef0f418485f093d3b54ffc93fe400a280604297379cd"
+      "sha256": "e056c929de4c5d90fd138f28442a334e04d0918cde1dff86b34ac53648099039"
     },
     {
       "file": "docs/LITE.md",
-      "sha256": "e7ef47aaa06d4756bed81340099d1726e4f00d0e6eadbe4320a18d85ab8bf4e4"
+      "sha256": "71cb85b842115b233492f425590c1a0fa0e6fbfd24adbfcb1c8393547b05a8c3"
     },
     {
       "file": "docs/NATIVE-BUBBLE-ANALYSIS-0.6.20.md",
@@ -174,8 +176,12 @@
       "sha256": "fc3077ba6012f83f9a7846c249a716552155b043742fcba656ac3524c4c567f9"
     },
     {
+      "file": "docs/UPDATE-0.7.7.md",
+      "sha256": "3f290be1549de0d0693f9f930be8930df4f7799ef9f61a54fb2d45f0011c1f67"
+    },
+    {
       "file": "docs/UPDATE-HISTORY.json",
-      "sha256": "28ab7b77a7e636e4575695cdf22a93bf6292bd249efb580ac2000f67ad30cb6d"
+      "sha256": "aa854d9f6d329d092db504412ee1e4f90d8d880079311071e16b0f47448b0f3e"
     },
     {
       "file": "docs/USER-GUIDE.md",
@@ -275,7 +281,7 @@
     },
     {
       "file": "mod/panorama/scripts/dlt_chat.js",
-      "sha256": "d3d9fb09daeb1cc7a2011e378bbcc791f0ce14b7a2a481a8ad088863fdf4d211"
+      "sha256": "daeac3d8fdb986fc3219b0dec5f2b1b82d826118d01d5ea3c3a8348dbeb1292c"
     },
     {
       "file": "mod/panorama/scripts/dlt_menu.js",
@@ -283,11 +289,11 @@
     },
     {
       "file": "mod/panorama/scripts/dlt_native_bubble.js",
-      "sha256": "c78b358f6940b7300a94df7c05fa525dcc97a7038aebe448ee9ffc6ac75c91a5"
+      "sha256": "8fce97d8a31b9520833772e27e7648c4cd254c1beb2457f3b8dea72be3f746e3"
     },
     {
       "file": "mod/panorama/scripts/dlt_settings_window.js",
-      "sha256": "5b40feccdf971b2255661aca318d5de070d10c70c1ac3ecd1dea20fb0433b8b5"
+      "sha256": "512dc072cbd49f2b2a1e13791d11c35f92b5fc71f1058277bc67cce51fcd27cf"
     },
     {
       "file": "mod/panorama/styles/dlt_build_text.css",
@@ -319,7 +325,7 @@
     },
     {
       "file": "README.md",
-      "sha256": "f608b734db99f78f93842017d721be33b532ba67767d09c38ad836181c261dcd"
+      "sha256": "249d38594bdd56a4d4df92412d43475be40224839579d3e7423a2f1bd3b9647e"
     },
     {
       "file": "scripts/Backup-Maintenance.ps1",
@@ -327,7 +333,7 @@
     },
     {
       "file": "scripts/build.ps1",
-      "sha256": "c5bd6bfcaa772a6b429d32a13ea82b8a35f1ea7dd1dc02d65a7d9266ac20536b"
+      "sha256": "60a23052f91fb6bb8d58d48783a172b9d14c6533871bbbc7cc987b9d720f7e2d"
     },
     {
       "file": "scripts/build_external_updater.py",
@@ -355,7 +361,7 @@
     },
     {
       "file": "scripts/Configure-Steam.ps1",
-      "sha256": "8756411a86ad446e4e1ac8d649796443b1d6363d7dc7771c540ec64de12bf8fb"
+      "sha256": "e50c61cd659fe90467ac680d11f1896afc9a6bab13cb9d6a33e814d20478b71b"
     },
     {
       "file": "scripts/Export-Diagnostics.cmd",
@@ -363,7 +369,7 @@
     },
     {
       "file": "scripts/export_source.py",
-      "sha256": "a916bf26f74828c13f313f612ca7a04cab61da97fb29c914b2f8dcf46c676783"
+      "sha256": "3d17eb465f5b43ae2c0670e10aa97043956450322b1ee93aef82cda604c405f8"
     },
     {
       "file": "scripts/Find-Deadlock.ps1",
@@ -375,7 +381,7 @@
     },
     {
       "file": "scripts/Install-Safety.ps1",
-      "sha256": "d0315ac84115dfd033c07770ba451533d98653d8271743a567a34ed040726d66"
+      "sha256": "e669f70f92d29d02f3c40519339d8dc79583312b795c10fb9664065097def634"
     },
     {
       "file": "scripts/Install.cmd",
@@ -387,7 +393,7 @@
     },
     {
       "file": "scripts/Installer-Workflow.ps1",
-      "sha256": "d75678a84c63e55c3c9e311df08c8d6c1f39fef227aab3ed1fadc2963db4ade8"
+      "sha256": "ad687244a2dc1b785cb2b943353994fd434ccc1d3cfd9d22460691f09ea74fde"
     },
     {
       "file": "scripts/Launch-Admin.cmd",
@@ -399,7 +405,7 @@
     },
     {
       "file": "scripts/Manage-Mod.ps1",
-      "sha256": "85b36ba08b1cc368810e147b6c994a7af3a36b33f97f849f3fd2968ac4b07063"
+      "sha256": "d254becb3a115fd6d318f0fd464c74ab7c48a796eafdc2325f65e5cf8890e322"
     },
     {
       "file": "scripts/merge_term_defaults.py",
@@ -415,7 +421,7 @@
     },
     {
       "file": "scripts/package_share.py",
-      "sha256": "b217c858b921d919f260de286aa16a3cc4f75db7a84974e914349e10a8494ffa"
+      "sha256": "46ebab3d4d6ef7ead284843fad717ec5cd0d7ba066a34ad94e57f4281c616dc6"
     },
     {
       "file": "scripts/prepare_mod.py",
@@ -463,15 +469,23 @@
     },
     {
       "file": "scripts/Update-Mod.ps1",
-      "sha256": "381294050085226dfdf7ffe95669a971e66b7105c9a36d775b81a539f7a9e8e6"
+      "sha256": "7c514148a36aa6804982b12d9960b64abb9fffebebe1210d40df3a61406e853e"
     },
     {
       "file": "scripts/Vpk-Recovery.ps1",
-      "sha256": "92ed077cb0f53f26dd99f547436c2beeba9b87d632fc7f279777d4b332cc2036"
+      "sha256": "7de37918af09e05cd81ad86235d2360143b077328b147b152459e6aad6004ee5"
     },
     {
       "file": "scripts/vpk.py",
       "sha256": "6c2c92e9df5aec8231adabf5b9b4c2685a7fa0dfb8cbc14331fd18dff234fff6"
+    },
+    {
+      "file": "scripts/导出游戏日志.cmd",
+      "sha256": "eb6e24ba2a375b845f7cdf3a3d1c198b6184be265f9226fed0c7995160dfb07f"
+    },
+    {
+      "file": "scripts/打开浏览器设置.cmd",
+      "sha256": "c66c30ca8a48c59ad651a4a907154e13470268209991284e878da6a361c57877"
     },
     {
       "file": "SECURITY.md",
@@ -480,6 +494,10 @@
     {
       "file": "src/Bridge/ApiConfigurationDiagnostics.cs",
       "sha256": "791c3bf18eae8cd3ecf30597c6ed010cc5842a8eb653b79ca1016a12d96d3f2d"
+    },
+    {
+      "file": "src/Bridge/app.manifest",
+      "sha256": "dc023e0650457a44152eb7cc572fe3cf84c4cd488d4514c1924b7b29aa975119"
     },
     {
       "file": "src/Bridge/AsyncConcurrency.cs",
@@ -491,11 +509,11 @@
     },
     {
       "file": "src/Bridge/Bridge.csproj",
-      "sha256": "c2b8981c4c78b83e64f03e33122d00beca76f5b26d2abbf7cf47914aed2f59f0"
+      "sha256": "044fac085a4173d76df7b2a94c36dd5c327d0a21075998206d311e17576807ae"
     },
     {
       "file": "src/Bridge/BuildInfo.Generated.cs",
-      "sha256": "d67578f3487dd9729732c6ff8ea0c7d60f08653e2e3cf476158d63c8f5e5213e"
+      "sha256": "04ff5c0fe257fed00664d29510aedcb628d8139a5798854373178cebf5f5b62c"
     },
     {
       "file": "src/Bridge/BuildRankNames.cs",
@@ -551,15 +569,23 @@
     },
     {
       "file": "src/Bridge/DeepSeekUsage.cs",
-      "sha256": "3a6f8d738d8ae42779a705232cbe9b4f05ccd97566cca211cd773318173c2d86"
+      "sha256": "192f45139e667c7d96b8079abf898534875ef0720b86b8e4fb019f32e8d58971"
     },
     {
       "file": "src/Bridge/DiagnosticExport.cs",
-      "sha256": "1e050aa4014bd93e4ac62efd057ed4653cef584c9b0e4a027c25637975b90492"
+      "sha256": "42b89b1e1c6772229a85b91c73c66ad11365fabec5adf47e269b5894ee8fc38b"
     },
     {
       "file": "src/Bridge/DiagnosticLog.cs",
-      "sha256": "5f63183d4a6cf4b50784335b6f907b7640d3ef0c8bcd7e7fcc8b56b1d24289f7"
+      "sha256": "30a1c34bc5af7907e820634c425c72f9aa348e15a214fad4f5a64504ea43da32"
+    },
+    {
+      "file": "src/Bridge/ExitUpdatePrompt.cs",
+      "sha256": "5e01903a6d5e1d65ab73dcfdd6879aa5b47aa7a09efb25a39171e65a9f5db151"
+    },
+    {
+      "file": "src/Bridge/FirstSetupSession.cs",
+      "sha256": "38093c4bd337b734d41b56f836beb677c4256cc23ec8561c9d5117cfd45c64be"
     },
     {
       "file": "src/Bridge/GameElevationRequest.cs",
@@ -567,11 +593,19 @@
     },
     {
       "file": "src/Bridge/GameLifecycle.cs",
-      "sha256": "216f6656234239f18a1baeb58250577cca2a371b4a2c1a51115a23dfec96e53a"
+      "sha256": "055322d7e831c31b8fe9f4f9da1a58d8cc96af8daf6752c2279268f392f4c124"
     },
     {
       "file": "src/Bridge/GameLogCollector.cs",
       "sha256": "29a80aeebda174d48bdc61c9a3fdddc6fb936e4358ef57d43ade282adb246d43"
+    },
+    {
+      "file": "src/Bridge/GameLogExport.cs",
+      "sha256": "92bd9098af639cac83dce7e932f8a152b036de6e46a25d3fe65ef0470ff0e6ee"
+    },
+    {
+      "file": "src/Bridge/GameLogExportWindow.cs",
+      "sha256": "8b819eff581114d73fdc85c02b6bae37096b3ad7b2e42675de160b655278a42f"
     },
     {
       "file": "src/Bridge/GameMetricCollector.cs",
@@ -679,7 +713,7 @@
     },
     {
       "file": "src/Bridge/Program.cs",
-      "sha256": "50d89a97f20b1b2bd98be152b08fdb8dc1ac77f4e390a67579ee5b1ddcbef631"
+      "sha256": "fbbfaef09f580b40e3f788c4f1fd14621c693c2047247b220c08e27318c6df05"
     },
     {
       "file": "src/Bridge/ProviderFailures.cs",
@@ -703,7 +737,7 @@
     },
     {
       "file": "src/Bridge/ReleaseUpdates.cs",
-      "sha256": "19dfce9e7ac82e389e84533764fd4d4b1c3056644045ad95540eaab28480a02d"
+      "sha256": "f87ca9fbcf4287db0726b35aad8618eb7a92de2dca00c7fd6e1d88e0f80abc9e"
     },
     {
       "file": "src/Bridge/SecretClipboard.cs",
@@ -719,7 +753,7 @@
     },
     {
       "file": "src/Bridge/Terms.cs",
-      "sha256": "cce540b153b3468d7179c1be82c426fc747ef9070c9fda4c4daad8373480f500"
+      "sha256": "f006f735aa22b1e9c71d701b26845ae32195220f4da1430efbaa0e5a1803e7da"
     },
     {
       "file": "src/Bridge/TranslationLanguages.cs",
@@ -754,12 +788,16 @@
       "sha256": "265f4bf26a9dfd61f345b436240c2ef32077386a4fff6e6e7a07069161dbf479"
     },
     {
+      "file": "src/Bridge/Voice/VoiceApiClient.cs",
+      "sha256": "7fa60a4aa5afa916f1c923a1fcff08cdfbc8626432676621b095152248d77f30"
+    },
+    {
       "file": "src/Bridge/Voice/VoiceCudaRuntime.cs",
       "sha256": "a03f5a452565c60bdd905a8f07441ce1e2793f4eee70cc113130afdc4f676c85"
     },
     {
       "file": "src/Bridge/Voice/VoiceDictation.cs",
-      "sha256": "0c904072741b6002333c93aad22025c2be74ecdcf1d6e26baa22391a1c446399"
+      "sha256": "767b73180befd24f01fe5f1b81aba5f4f8ec60389ea00dedc73075397b307fa5"
     },
     {
       "file": "src/Bridge/Voice/VoiceLatency.cs",
@@ -771,11 +809,15 @@
     },
     {
       "file": "src/Bridge/Voice/VoiceOptions.cs",
-      "sha256": "82b2fc4ef1d96dee10114e1812d45d9576ec580879ca6d4dc7be867bc2f5b7eb"
+      "sha256": "91ce6b7b9083dda716bbfc7a4641aa06fac356b7f911b47d09e4dce5a7964146"
+    },
+    {
+      "file": "src/Bridge/Voice/VoiceService.Api.cs",
+      "sha256": "2ee4a51130b583c2d2051377ea28a0128cf3f423c01426fa87527fc3ea9d037b"
     },
     {
       "file": "src/Bridge/Voice/VoiceService.cs",
-      "sha256": "0ff079364749d2b3bee3be65d981e0c4330a1e74f4f73f589a219a00017b3eff"
+      "sha256": "50923570426ce70125e79ac733870a27cc783f54de025e58d1f60e05ba050347"
     },
     {
       "file": "src/Bridge/Voice/VoiceTrace.cs",
@@ -786,12 +828,20 @@
       "sha256": "36638446b1bd7f6eda08d4069dd9b3ca03e1cc7193c95f4be91ccd200543dfbe"
     },
     {
+      "file": "src/Bridge/wwwroot/first-setup.css",
+      "sha256": "1750ce10dace76c4a052067cdacdf6e98e52b9b5fed3acf3da8903e8ef013bee"
+    },
+    {
+      "file": "src/Bridge/wwwroot/first-setup.js",
+      "sha256": "4798ceabb82cf5af248fa069ffa7af3eb46e0746ab329d56699c011a8c70eb51"
+    },
+    {
       "file": "src/Bridge/wwwroot/index.html",
-      "sha256": "ad585fe797681d2abe67e5b71d5ca1825219a8835ac46e07ebe25eca3b0982f3"
+      "sha256": "8675af01e611853e9bc1d3e70ccc956134e23f5c41221faa4e4b8fccfb36102d"
     },
     {
       "file": "src/Bridge/wwwroot/lite.html",
-      "sha256": "82988db09e2239a52d2cdb805b9f3b05f05dc89c4be1329c52bb4234309f7cb9"
+      "sha256": "4f297fa6d0e6df0bdba4fc3a6a9f460e2f9727f635d566f11a5bdca25195bad1"
     },
     {
       "file": "src/Bridge/wwwroot/settings-background-v3-flat.png",
@@ -807,11 +857,11 @@
     },
     {
       "file": "src/Bridge/wwwroot/settings-navigation.js",
-      "sha256": "b76ec5ac3d55d141b6199bfe2fb3f26fac9b998c67766c7737cec80101d42525"
+      "sha256": "c17fb20957a51166e576905c5bc360a13037e31c02fbdf6e6368283b8cd9e6d2"
     },
     {
       "file": "src/Bridge/wwwroot/style.css",
-      "sha256": "30960fcd180f4c1653339e7d715ee6292510f353a965119691df485e34a25d70"
+      "sha256": "de178de8b9743c68eaa0e7a452308aefe2e89065eebe64201b0c39aa46f81e84"
     },
     {
       "file": "src/Bridge/wwwroot/voice-benchmark.json",
@@ -819,11 +869,35 @@
     },
     {
       "file": "src/Bridge/wwwroot/voice-settings.js",
-      "sha256": "4009ba48fa17aef8894e53d015910dc74e7ca5b009517b4f8569da153ae062e9"
+      "sha256": "a89b9940d742fe4759851afeb6e95d463e4c5a525f475ec70e17aa7275473cad"
     },
     {
       "file": "src/Installer/app.manifest",
       "sha256": "5331f5c011203bb9095a8faa14b7553c183926d9af616121a44ce3c8906458e7"
+    },
+    {
+      "file": "src/Installer/FirstSetupClient.cs",
+      "sha256": "03bb54db2d0f63c1a984ca853ff7e5e8f4dae68f4773773f0baa34d48a8c4fc6"
+    },
+    {
+      "file": "src/Installer/FirstSetupControls.cs",
+      "sha256": "6d3ae2de667e65a7eec70161f8dcac95722a1beb9f221990794fc3e12e6a2a6a"
+    },
+    {
+      "file": "src/Installer/FirstSetupDesktopLauncher.cs",
+      "sha256": "b622d60fa9ab42f69d157f45a16dd2e0c4c13394754ec6a3250cfae8315f7f93"
+    },
+    {
+      "file": "src/Installer/FirstSetupDraft.cs",
+      "sha256": "1dc812de71ebdd10683c65060f153d150656d3483fab80fff8b0567121f71d81"
+    },
+    {
+      "file": "src/Installer/FirstSetupPreviewClient.cs",
+      "sha256": "2d67ab96480fba169671df3b975752bf9431ee799aa782f936a40b8bfb995f33"
+    },
+    {
+      "file": "src/Installer/FirstSetupSession.cs",
+      "sha256": "3b04ef00a4eef3c04bfadceec6f3221cdcda6075d73bca754b27f4d0a0bffe4c"
     },
     {
       "file": "src/Installer/GameUpdateNoticeWindow.cs",
@@ -831,7 +905,7 @@
     },
     {
       "file": "src/Installer/Installer.csproj",
-      "sha256": "8d5b70d7c0fd7492cbdfd7409a12613a806efbf10cc6e3e1dc71df97084b669d"
+      "sha256": "1735f541e2638203be315417894e582198bf4ed0e5293e32e9fe5bd312bc0b8b"
     },
     {
       "file": "src/Installer/InstallerAnnouncement.cs",
@@ -839,11 +913,11 @@
     },
     {
       "file": "src/Installer/InstallerAudit.cs",
-      "sha256": "d79fa3d3c9b5c44f5f388887fce5aa373cd1e6bc7186005ae8e564993ebcc965"
+      "sha256": "e5d69abc2439655a202768236c074211a9ea0468720324dfee8aed9d0604c26a"
     },
     {
       "file": "src/Installer/NativeFields.cs",
-      "sha256": "6b3d90398c9e1d6cd3bdcaff9c50d4eef45cb439521a87e5694c745e7f126cae"
+      "sha256": "ee820dcd3b8af38d1a1887578d3316e8b008582deafba12b18e5e244ea9fd33c"
     },
     {
       "file": "src/Installer/Package.cs",
@@ -859,7 +933,7 @@
     },
     {
       "file": "src/Installer/ReleaseNotesWindow.cs",
-      "sha256": "a60336bb052e118116d3621323888c22e0751356e7d688eb450c1f43674b3f6e"
+      "sha256": "c7ac570fc1869bd82d30e6a9fc14c850dd7cb613c3ba6f9b078e55cd8939fa26"
     },
     {
       "file": "src/Installer/ResumeState.cs",
@@ -867,23 +941,35 @@
     },
     {
       "file": "src/Installer/Runner.cs",
-      "sha256": "28eacb75505f6adf709e36ec63c7532b2d0b6c44d95c29232db92b6fa5c2b7d2"
+      "sha256": "581c2aaf1f69b85aec282bc27e0df1f34f348a0754e157d7e86c8adc2b399af6"
     },
     {
       "file": "src/Installer/UiControls.cs",
-      "sha256": "e03fc575fe3b00e4d95290d1232591da11b162e25be87800eb37e1085b308663"
+      "sha256": "77e53d30217efcbec0d631c380f9b800aa97a24745665eb4b20446feb856a665"
     },
     {
       "file": "src/Installer/Wizard.BrowserSettings.cs",
-      "sha256": "ac3b598fbca5428dde7478d681b59d30882ac4510d9933d891ee7dfec28a2ce4"
+      "sha256": "9af3017559fbe4485cb40ba14e81a3432b2ce3acf69de32c11404b62f435a618"
     },
     {
       "file": "src/Installer/Wizard.cs",
-      "sha256": "45ffcd6ada02754d64ce22ff8bed2331bad43fa80c673cfaa54bc98272ae6895"
+      "sha256": "00e74b990ddaa2a7fc0d3137ad019bcce1fb230d3e3776b0c9fbbba1b48b1287"
+    },
+    {
+      "file": "src/Installer/Wizard.FirstSetup.cs",
+      "sha256": "8fe92d3fe67cf9efd9cecbd55e1b5c442bf52d35d8192de7a77ccbc068173b61"
+    },
+    {
+      "file": "src/Installer/Wizard.FirstSetup.Views.cs",
+      "sha256": "a161e665eab2d97f26680e327cb3261fba10ba78f391689d1cb4f5d4b3a56a9c"
+    },
+    {
+      "file": "src/Installer/Wizard.GameLogExport.cs",
+      "sha256": "2a1e894bc513ba28968841edb810bf4deee953184cd2776e4f03c5ba32d6726d"
     },
     {
       "file": "src/Installer/Wizard.Maintenance.cs",
-      "sha256": "feaa88a8ed15f5f6f4995e323150162c771be18ec07278223e3e61bf41a8db18"
+      "sha256": "b248b95055db3eae3643a0330b43ef4d7ca0d7763b39a1d1de40312ac4699376"
     },
     {
       "file": "src/Installer/Wizard.QueuedUpdate.cs",
@@ -895,27 +981,27 @@
     },
     {
       "file": "src/Installer/Wizard.SteamSelection.cs",
-      "sha256": "f58c459d30718faeec2bbc4f86c41fc0c617e85cd3e35f59e6488505bb89645e"
+      "sha256": "c39d5af283ef67905bc43df769cf3af8c00cf75bc81d253ce9b8741143f31c04"
     },
     {
       "file": "src/Installer/Wizard.Views.cs",
-      "sha256": "60b15a6bc9e85035530e264f8f825edf92ac96e3315209d246bb149c5194b2d9"
+      "sha256": "8c05ef1a9a035351dd476214cef4c11d9cffe4fed7fdf54d5200431c2847047f"
     },
     {
       "file": "src/Settings/app.ts",
-      "sha256": "8a2237bab0dadfc236bb072d6972c2a69315767e5c5d3b37b07695d9993f0bd6"
+      "sha256": "423103ac1cd0162ed1a1338e11bc6cbe6a62dbfb893eb3698fa52ed75d644d4d"
     },
     {
       "file": "src/Settings/glossary.ts",
-      "sha256": "cf504fe17c3a68094c1b7cfe9765ac115b563fc6059b7a26d2c757c34615da08"
+      "sha256": "2dcce1cb80d36ea999411f42c3a2d265e23a53200c88ba274463265e8b15ad16"
     },
     {
       "file": "src/Settings/lite.ts",
-      "sha256": "30269079cdac420b50843541638a6e0ff0db9559dc4252be5936483459326c68"
+      "sha256": "7ddd43acc22492be521fcc7ff7a581bb9816af12b4c3a06612e03c5e839cb8cf"
     },
     {
       "file": "src/Settings/native-input.ts",
-      "sha256": "199c9b3041405a40d1cfa2c270b61ea08de0d20548be1c220fd6c277d36f2952"
+      "sha256": "336bbe87de07f3e881dba39e4be675a3d103659bb219af80f5e2aaf0790ae455"
     },
     {
       "file": "src/Settings/package-lock.json",
@@ -927,7 +1013,7 @@
     },
     {
       "file": "src/Settings/persistence.ts",
-      "sha256": "717e699a5f3cddb87922ed64dc989386d32da3deedd7b637ffcbdb8640260c16"
+      "sha256": "42041dba6af240a44c1bcdb36af53871bdfaa57e3fd7b32b820f6f9d9eb93dd9"
     },
     {
       "file": "src/Settings/tsconfig.json",
@@ -939,7 +1025,7 @@
     },
     {
       "file": "src/Settings/update-status.ts",
-      "sha256": "eb1a3a7f9982f1cf8b08f052c13fd53adfc6a472b4b9eb5612c6476a3b3e9588"
+      "sha256": "71ad4ab84e618124135fef7636e6c1810979d464b7779532ef826f99714e0fd8"
     },
     {
       "file": "src/Shared/CuBlasPackage.cs",
@@ -962,8 +1048,12 @@
       "sha256": "fe8d1f40e508a1e6ec6761ae13527d9e1148da5d9ce8bcae435e936d81c10141"
     },
     {
+      "file": "src/VoiceWorker/Audio/WasapiProcessCapture.Compatibility.cs",
+      "sha256": "b769c1e21869094dc34878031a127b7c411b65cb75266ef7d87af9b45723f4b3"
+    },
+    {
       "file": "src/VoiceWorker/Audio/WasapiProcessCapture.cs",
-      "sha256": "892ba4d5fb27c821cbe8727859f6af4df4f22b4970ecb436838c317305275c4c"
+      "sha256": "441285815e0aea396ba47136f8c2b6f91ecba033b51fa4375f7820a507fae78d"
     },
     {
       "file": "src/VoiceWorker/Audio/WavCodec.cs",
@@ -979,7 +1069,7 @@
     },
     {
       "file": "src/VoiceWorker/CaptionRecovery.cs",
-      "sha256": "c3f0c48d1a8e5e01f26c77d57c45f738bae0fe857afdbcdd006d158f3682ef87"
+      "sha256": "345c2c09ea37376f982e65199bb4f3374782e9e33931fc5a91b05e0358a92f9b"
     },
     {
       "file": "src/VoiceWorker/CudaDependencies.cs",
@@ -995,11 +1085,11 @@
     },
     {
       "file": "src/VoiceWorker/MicrophoneInput.cs",
-      "sha256": "26df1a2a3cc54fcd4b4c9c4ce33c0fe6f2ad12fd87931370fad32546e82ebd72"
+      "sha256": "f33a2142df45646105c526f63fdb6711e1d41e58e0aea80a590a268b4854736c"
     },
     {
       "file": "src/VoiceWorker/Program.cs",
-      "sha256": "fbc489b8c8dbdd6ede2ad969322c0d5231377f83f3c27a93d3ef1c361786b76a"
+      "sha256": "139875f12f423b8ecfd6c174c28083d2553acf21a59f4c066f99fcf1bf020e83"
     },
     {
       "file": "src/VoiceWorker/VoiceRecognition.cs",
@@ -1163,7 +1253,7 @@
     },
     {
       "file": "tests/CoreTests/Program.cs",
-      "sha256": "d7fa94dadb743729748d1c6882e7870d11a7b75c747e4627823f853a3ff1ac12"
+      "sha256": "f06df344f0546eef9fd4ee319a022d1d6367e4c8132aca099b35f489ae16444f"
     },
     {
       "file": "tests/corpus.tsv",
@@ -1226,6 +1316,18 @@
       "sha256": "47973165a9dc478657c2f1828979b8b18ce509cce8f38001cc14bbebcdbca1bb"
     },
     {
+      "file": "tests/first-setup-ui.test.cjs",
+      "sha256": "f48b11ae1645ad3d478d849d34343274587d0af2dc47f8d8e019700081546361"
+    },
+    {
+      "file": "tests/FirstSetupBridgeTests/FirstSetupBridgeTests.csproj",
+      "sha256": "9d1233140f76205e067e187d1548f0f0e73c66c169e493d8373007c19712e78f"
+    },
+    {
+      "file": "tests/FirstSetupBridgeTests/Program.cs",
+      "sha256": "422f25f8d1f9cbc4c05ea9b5a462cd452c3c1b8ad923028ae92f1d5403c9d81d"
+    },
+    {
       "file": "tests/game-location.test.ps1",
       "sha256": "9190805233fb1b31c1aaa1c88f8c73753da2e74f39bf981e38c1cf5ee0cedddb"
     },
@@ -1236,6 +1338,14 @@
     {
       "file": "tests/game-window.test.cjs",
       "sha256": "6f866d8b7f1f176e8d7bb375feb1b64881859d22348352627a9e9ac8522f1469"
+    },
+    {
+      "file": "tests/GameLogExportTests/GameLogExportTests.csproj",
+      "sha256": "11e13edcf86bf56b1ed3120744af90dd4df2f736e77846a2e3759d83ed6f1aea"
+    },
+    {
+      "file": "tests/GameLogExportTests/Program.cs",
+      "sha256": "00a96e321748343c231f95b9ff1b4f48a6fa0fefcbb6bceaa324753ba94a502b"
     },
     {
       "file": "tests/GlossaryTests/GlossaryTests.csproj",
@@ -1315,7 +1425,7 @@
     },
     {
       "file": "tests/installer-workflow.test.py",
-      "sha256": "ce44c0867ed84400415fd399a6ebfa80f90670ff7b21a84eb7af53d0c20528a7"
+      "sha256": "672d346ce0e7b4e9344734743ee60e3b89cc39840f41767f0dad2be611987edb"
     },
     {
       "file": "tests/installer.test.ps1",
@@ -1327,7 +1437,7 @@
     },
     {
       "file": "tests/InstallerTests/Program.cs",
-      "sha256": "d25e2fed0ceb6f9594438b643a7623bd9204a97886fec5a6687b3180f98fd5ae"
+      "sha256": "71c0817b4b28903520364d21eef5e36425a57bee57378bee0681cbb3091f9b06"
     },
     {
       "file": "tests/keepalive-http-ui.test.cjs",
@@ -1367,11 +1477,11 @@
     },
     {
       "file": "tests/lifecycle.test.cjs",
-      "sha256": "2f9deda83ddcba83d4229533d1946ecefa925550f3feda675d2e71c662dcb721"
+      "sha256": "f88e8c351400968611e2781240facc809a1076f7b72c6e3546c4578a814055be"
     },
     {
       "file": "tests/lite-settings.test.cjs",
-      "sha256": "143f9f880c2003bef7d60d86abff085717bd96a1bc554ab0aa2685ab7f85a034"
+      "sha256": "08c4deca89b3586b0245ae428a6620e565963ae7e82627408e671c03598c35b2"
     },
     {
       "file": "tests/live-corpus.cjs",
@@ -1396,6 +1506,10 @@
     {
       "file": "tests/NamePerformanceTests/Program.cs",
       "sha256": "5200c81ecb7b8d70f77060cda060df61ccf80fad4996a55ef3cf7a310a46f41c"
+    },
+    {
+      "file": "tests/native-bubble-alignment.test.cjs",
+      "sha256": "7754e0646633e528a969d244f8d1bebb0449148fb2156276b18b177a85db0d22"
     },
     {
       "file": "tests/native-bubble-layout.test.py",
@@ -1475,7 +1589,7 @@
     },
     {
       "file": "tests/NativeSendTests/Program.cs",
-      "sha256": "3713aedfc277aa40f3e529f307fbb67d5fe6227d59435d2daf44a1091ad5d8af"
+      "sha256": "193b2581a443d94b73ee33d3b05b6e29e39b19d693e7a1bfad3821881b43c345"
     },
     {
       "file": "tests/optimization-ui.test.cjs",
@@ -1566,12 +1680,16 @@
       "sha256": "b034229b0ed6c67e9ae0d2bf9986182951b9e060a60ceb08f3a64cd0a7385ef3"
     },
     {
+      "file": "tests/ReleaseUpdateTests/DualUpdateChecks.cs",
+      "sha256": "a0e30fe93836a18ce4619900a89a5cfb8e71c0b1082f7bc097921760b3a8bb28"
+    },
+    {
       "file": "tests/ReleaseUpdateTests/Program.cs",
-      "sha256": "51ca456eca39188c65a0d06302d3b8e2a8fc554bd44625f4a4049219f7c8a335"
+      "sha256": "8c8ca26da109e1f52ccc15c98866fac087b2c565fad27456b61b4d46be60919b"
     },
     {
       "file": "tests/ReleaseUpdateTests/ReleaseUpdateTests.csproj",
-      "sha256": "13a60f52e7a746298851b903718068789b582f1ebb0ce9308a4838428eb82a14"
+      "sha256": "6a6a11faa3dd4a165f40401a6353ca9db21f77942b5b51f4e4ace09cf4effd29"
     },
     {
       "file": "tests/runtime-alert-ui.test.cjs",
@@ -1643,7 +1761,7 @@
     },
     {
       "file": "tests/settings-reload.test.cjs",
-      "sha256": "8fc9e7773a8c1054690c30a77da3e96d103f0244cca954709a97749dec8e45bf"
+      "sha256": "ec11bca08bf554a74e8befe83cfffea53a115ec31a2c46b2612bdb43eb3c965b"
     },
     {
       "file": "tests/settings-surface-alpha.test.cjs",
@@ -1723,7 +1841,7 @@
     },
     {
       "file": "tests/update-routing-ui.test.cjs",
-      "sha256": "9157b853a821ca5de52cafc87dcf6abef6a05eea49d9aa779ad4bb2ebdb04b4e"
+      "sha256": "420de541c6ddd2cd74c268664d08218a6b16d68d1452150a5971c41f98e3b667"
     },
     {
       "file": "tests/update.test.py",
@@ -1743,11 +1861,11 @@
     },
     {
       "file": "tests/voice-settings-ui.test.cjs",
-      "sha256": "29ee2575f51fb5186f57e8ab5f38780f983f98866e26e87c8b95db032d1c9f77"
+      "sha256": "985a758a8abd40fb61ab6cd6c94007b9077cfe97a600acef1b00ae6729c246ce"
     },
     {
       "file": "tests/VoiceGateTests/Program.cs",
-      "sha256": "161c58d7e4c11c055ce01fb0386cb541717f06ccfa54fc6293593c8d3107b0ac"
+      "sha256": "abc165f91e6b879650951de38cda927dd4864a18007e8c834ac2bec23752d0bf"
     },
     {
       "file": "tests/VoiceGateTests/VoiceGateTests.csproj",
@@ -1763,8 +1881,7 @@
     },
     {
       "file": "version.json",
-      "sha256": "f65b06994bef7261e82095d85a1d059b0d8862628cce47e75558219118092e43"
+      "sha256": "b44a0e2a765d749042cb51e94e100cbacdc8b428851db07bb00988849bd78d47"
     }
-  ],
-  "scan": "known credential formats and personal Windows paths; not an exhaustive secret audit"
+  ]
 }

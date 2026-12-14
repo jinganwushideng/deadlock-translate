@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace DeadlockTranslate;
 
-internal sealed class VoiceService : IAsyncDisposable
+internal sealed partial class VoiceService : IAsyncDisposable
 {
     // The worker reads exactly one JSON message per line.
     private static readonly JsonSerializerOptions WorkerJson = new(JsonSerializerDefaults.Web);
@@ -32,10 +32,11 @@ internal sealed class VoiceService : IAsyncDisposable
     private CaptionTurn? currentTurn, previousTurn;
     private string status = "off";
     private string? activeBackend;
+    private bool compatibilityOutputReady;
     private string? executionBackend;
     private string? draftMode;
     private string? problem;
-    private bool failed;
+    private bool failed, waitForDictationBeforeCloud;
     private string? testStage, testHud;
     private long testAt, workerStartedAt;
     private VoiceTrace? testEvidence;
@@ -49,6 +50,9 @@ internal sealed class VoiceService : IAsyncDisposable
         public long CaptionAt { get; set; }
         public long Part { get; set; }
         public bool DraftTranslationStarted { get; set; }
+        public CloudVoiceTurn? Cloud { get; set; }
+        public bool RetryCloud { get; set; }
+        public long? RetractedCaption { get; set; }
         public string? TranslatedSource { get; set; }
         public string? TranslatedLanguage { get; set; }
         public CancellationTokenSource? TranslationStop { get; set; }
@@ -92,6 +96,8 @@ internal sealed class VoiceService : IAsyncDisposable
         this.hotkey = hotkey;
         this.terms = terms;
         optionsFile = Path.Combine(state, "voice-settings.json");
+        voiceKeyFile = Path.Combine(state, "voice-api.dpapi");
+        ReadVoiceKey();
         workerFile = Path.Combine(runtime, "voice", "DeadlockVoiceWorker.exe");
         Models = new VoiceModels(Path.Combine(state, "voice-models"));
         Cuda = new VoiceCudaRuntime(Path.Combine(state, "voice-cuda"), workerFile, RestartCuda);
@@ -109,8 +115,22 @@ internal sealed class VoiceService : IAsyncDisposable
 
     public VoiceModels Models { get; }
     public VoiceCudaRuntime Cuda { get; }
-    private bool Supported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348) && WorkerAvailable;
-    private bool WorkerAvailable => OperatingSystem.IsWindows() && File.Exists(workerFile);
+    private static readonly Version MinimumProcessLoopbackVersion = new(10, 0, 20348);
+    private static readonly Version? WindowsVersion = OperatingSystem.IsWindows() ? Environment.OSVersion.Version : null;
+    private bool WorkerAvailable => WindowsVersion != null && File.Exists(workerFile);
+    private bool Supported => CaptureIssue(WindowsVersion, WorkerAvailable, options.CompatibilityCapture) == null;
+
+    internal static bool CanUseCompatibilityCapture(Version? windowsVersion) =>
+        windowsVersion != null && windowsVersion.Major >= 10 && windowsVersion < MinimumProcessLoopbackVersion;
+
+    internal static string? CaptureIssue(Version? windowsVersion, bool workerAvailable,
+        bool compatibilityCapture = false)
+    {
+        if (windowsVersion == null) return "windows-required";
+        if (!workerAvailable) return "voice-worker-missing";
+        if (windowsVersion >= MinimumProcessLoopbackVersion) return null;
+        return compatibilityCapture && CanUseCompatibilityCapture(windowsVersion) ? null : "windows-build-too-old";
+    }
 
     public async Task<JsonElement> Microphones(CancellationToken ct)
     {
@@ -136,14 +156,36 @@ internal sealed class VoiceService : IAsyncDisposable
     public object Status(bool checkCuda = false)
     {
         lock (gate)
+        {
+            bool workerAvailable = WorkerAvailable;
+            bool compatibilityAvailable = workerAvailable && CanUseCompatibilityCapture(WindowsVersion);
+            var captureIssue = CaptureIssue(WindowsVersion, workerAvailable, options.CompatibilityCapture);
+            bool supported = captureIssue == null;
+            bool usingCompatibility = compatibilityAvailable && options.CompatibilityCapture;
             return new
             {
                 settings = options,
-                status, problem, activeBackend, executionBackend, draftMode, supported = Supported,
+                status = !supported ? "unavailable" : !options.Enabled ? "off" : waitForDictationBeforeCloud ? "switching" : status,
+                problem = problem ?? cloudProblem, activeBackend, executionBackend, draftMode, supported,
+                capture = new
+                {
+                    issue = captureIssue,
+                    windowsBuild = WindowsVersion?.Build,
+                    minimumBuild = MinimumProcessLoopbackVersion.Build,
+                    compatibilityAvailable,
+                    mode = compatibilityAvailable ? "output-device" : supported ? "process" : null,
+                    waitingForGameOutput = usingCompatibility && matchActive && status == "ready" && !compatibilityOutputReady
+                },
+                incomingEnabled = config.Current.Enabled,
+                waitingForVoiceSignal = matchActive && SignalFresh && !available,
+                hasApiKey = VoiceKey(options).Length != 0,
+                deepSeekChatConfigured = OfficialDeepSeekVoiceKey().Length != 0,
+                dictationUsesLocalModel = config.Current.VoiceInputEnabled,
                 models = VoiceModels.Presets.Select(item => new { item.Id, item.Name, item.Bytes, installed = Models.Installed(item) }).ToArray(),
                 download = Models.Status(),
-                cuda = Cuda.Status(Supported && (checkCuda || options.Backend == "cuda"))
+                cuda = Cuda.Status(supported && (checkCuda || options.ApiMode == "local" && options.Backend == "cuda"))
             };
+        }
     }
 
     public void Save(VoiceOptions value)
@@ -164,15 +206,30 @@ internal sealed class VoiceService : IAsyncDisposable
                 Language = update.Language ?? options.Language,
                 Translation = update.Translation ?? options.Translation,
                 TestMode = update.TestMode ?? options.TestMode,
-                LightweightDraft = update.LightweightDraft ?? options.LightweightDraft
-            });
+                LightweightDraft = update.LightweightDraft ?? options.LightweightDraft,
+                ApiMode = update.ApiMode ?? options.ApiMode,
+                ApiProvider = update.ApiProvider ?? options.ApiProvider,
+                ApiOutput = update.ApiOutput ?? options.ApiOutput,
+                ApiEndpoint = update.ApiEndpoint ?? options.ApiEndpoint,
+                ApiModel = update.ApiModel ?? options.ApiModel,
+                ApiRegion = update.ApiRegion ?? options.ApiRegion,
+                ApiWorkspace = update.ApiWorkspace ?? options.ApiWorkspace,
+                ApiLocalFallback = update.ApiLocalFallback ?? options.ApiLocalFallback,
+                CompatibilityCapture = update.CompatibilityCapture ?? options.CompatibilityCapture
+            }, update.ApiKey, update.ClearApiKey);
             return Status();
         }
     }
 
-    private void ApplyOptions(VoiceOptions value)
+    private void ApplyOptions(VoiceOptions value, string? key = null, bool clear = false)
     {
         value = value.Validated();
+        if (value.ApiMode != "local") VoiceApiProfile.Resolve(value, TranslationLanguages.Incoming(config.Current));
+        bool keyChanged = WriteVoiceKey(value, key, clear);
+        bool defer = value.Enabled && value.ApiMode != "local" &&
+            (waitForDictationBeforeCloud || options.ApiMode == "local") && hotkey?.Dictation?.Capturing == true;
+        if (keyChanged && !defer) Reset();
+        cloudProblem = null;
         if (value != options)
         {
             bool testChanged = value.TestMode != options.TestMode;
@@ -181,7 +238,12 @@ internal sealed class VoiceService : IAsyncDisposable
             if (restart)
                 ConfigStore.WriteAtomic(optionsFile, JsonSerializer.SerializeToUtf8Bytes(value with { TestMode = false }, ConfigStore.Json));
             options = value;
-            if (restart) Reset();
+            if (restart && defer)
+            {
+                waitForDictationBeforeCloud = true;
+                ClearCaptionTurns();
+            }
+            else if (restart) Reset();
             if (testChanged)
             {
                 testStage = testHud = null;
@@ -224,6 +286,7 @@ internal sealed class VoiceService : IAsyncDisposable
                 latency.End(utterance, now);
                 if (currentTurn != null) currentTurn.EndedAt ??= now;
                 previousTurn?.StopTranslation();
+                previousTurn?.Cloud?.Stop();
                 previousTurn = currentTurn;
                 utterance++;
                 currentTurn = new(utterance);
@@ -234,10 +297,15 @@ internal sealed class VoiceService : IAsyncDisposable
                 latency.End(utterance, now);
                 if (currentTurn != null) currentTurn.EndedAt ??= now;
             }
-            if (currentTurn is { } current && now >= current.Deadline) current.StopTranslation();
+            if (currentTurn is { } current && now >= current.Deadline)
+            {
+                current.StopTranslation();
+                current.Cloud?.Stop();
+            }
             if (previousTurn is { } previous && now >= previous.Deadline)
             {
                 previous.StopTranslation();
+                previous.Cloud?.Stop();
                 previousTurn = null;
             }
             latency.Collect(now, ReportLatency);
@@ -269,21 +337,25 @@ internal sealed class VoiceService : IAsyncDisposable
             var late = hasHud ? previousTurn?.Visible(now, previous: true) : null;
             if (options.TestMode && visible != null) latency.Issue(visible);
             if (options.TestMode && late != null) latency.Issue(late);
-            bool active = hasHud && (speaking || currentTurn?.TranslationActive == true || previousTurn?.TranslationActive == true);
-            return enabled || debug is not null ? new { enabled, active, captionsAvailable = hasHud, caption = visible, previous = late, debug, measureHud = options.TestMode } : null;
+            bool active = hasHud && (speaking || currentTurn?.TranslationActive == true || previousTurn?.TranslationActive == true ||
+                currentTurn?.Cloud is { Finished: false } || previousTurn?.Cloud is { Finished: false });
+            return enabled || debug is not null ? new { enabled, active, captionsAvailable = hasHud, caption = visible, previous = late, retract = currentTurn?.RetractedCaption, retractPrevious = previousTurn?.RetractedCaption, debug, measureHud = options.TestMode } : null;
         }
     }
 
-    private void Reset(bool keepHud = false)
+    private void Reset(bool keepHud = false, bool keepDictation = false)
     {
         latency.Collect(Environment.TickCount64, ReportLatency, reset: true);
         epoch++;
         testStage = testHud = null;
         testEvidence = null;
-        if (!keepHud) { available = false; speaking = false; matchActive = false; }
-        hotkey?.Dictation?.Cancel();
+        speaking = false;
+        if (!keepHud) { available = false; matchActive = false; }
+        waitForDictationBeforeCloud = false;
+        if (!keepDictation) hotkey?.Dictation?.Cancel();
         ClearCaptionTurns();
         activeBackend = null;
+        compatibilityOutputReady = false;
         executionBackend = null;
         draftMode = null;
         if (status is "ready" or "loading") status = "waiting";
@@ -293,6 +365,8 @@ internal sealed class VoiceService : IAsyncDisposable
     {
         currentTurn?.StopTranslation();
         previousTurn?.StopTranslation();
+        currentTurn?.Cloud?.Stop();
+        previousTurn?.Cloud?.Stop();
         currentTurn = previousTurn = null;
     }
 
@@ -311,7 +385,7 @@ internal sealed class VoiceService : IAsyncDisposable
 
     // A short bridge interruption closes the audio gate without unloading the model.
     private bool SignalFresh => Environment.TickCount64 - seenAt < SignalFreshMs;
-    private bool TeammateSignal => SignalFresh && available && options.Enabled && config.Current.Enabled;
+    private bool TeammateSignal => SignalFresh && available && options.Enabled && config.Current.Enabled && !waitForDictationBeforeCloud;
     private bool WorkerWanted
     {
         get
@@ -373,9 +447,17 @@ internal sealed class VoiceService : IAsyncDisposable
     {
         var pid = FindGame();
         lock (gate) workerPid = pid;
-        var model = await Models.Verify(selected, ct);
+        bool cloud = selected.Enabled && selected.ApiMode != "local";
+        string model = "";
+        bool usingDictation = hotkey != null && VoiceDictation.CanUse(config.Current);
+        if (!cloud || selected.ApiLocalFallback || usingDictation)
+        {
+            try { model = await Models.Verify(selected, ct); }
+            catch (IOException) when (cloud) { }
+            catch (UnauthorizedAccessException) when (cloud) { }
+        }
         string? draft = null;
-        if (selected.Enabled && selected.LightweightDraft)
+        if (!cloud && selected.Enabled && selected.LightweightDraft)
         {
             try
             {
@@ -399,13 +481,13 @@ internal sealed class VoiceService : IAsyncDisposable
             {
                 try
                 {
-                    await RunDevice(selected, device, disableFlash, pid, model, draft, generation, ct);
+                    await RunDevice(selected, device, disableFlash, pid, model, draft, generation, ct, usingDictation);
                 }
                 catch (VoiceEngineStartupException) when (draft != null && DraftWasLoading(generation))
                 {
                     draft = null;
                     lock (gate) ReportTest("voice-draft-fallback", visible: false);
-                    await RunDevice(selected, device, disableFlash, pid, model, null, generation, ct);
+                    await RunDevice(selected, device, disableFlash, pid, model, null, generation, ct, usingDictation);
                 }
                 return;
             }
@@ -428,7 +510,7 @@ internal sealed class VoiceService : IAsyncDisposable
     }
 
     private async Task RunDevice(VoiceOptions selected, string device, bool disableFlash, int pid, string model,
-        string? draft, long generation, CancellationToken ct)
+        string? draft, long generation, CancellationToken ct, bool usingDictation)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = lifetime.Token;
@@ -436,7 +518,8 @@ internal sealed class VoiceService : IAsyncDisposable
         {
             if (!WorkerWanted || generation != epoch) return;
             status = "loading";
-            activeBackend = device;
+            compatibilityOutputReady = false;
+            activeBackend = selected.Enabled && selected.ApiMode != "local" ? "api" : device;
             executionBackend = null;
             draftMode = null;
             workerStartedAt = Environment.TickCount64;
@@ -450,13 +533,25 @@ internal sealed class VoiceService : IAsyncDisposable
         };
         foreach (var argument in new[] { "--game", pid.ToString(), model, device, selected.Language })
             start.ArgumentList.Add(argument);
+        bool cloud = selected.Enabled && selected.ApiMode != "local";
+        if (cloud)
+        {
+            start.ArgumentList.Add("--cloud-capture");
+            if (selected.ApiLocalFallback) start.ArgumentList.Add("--cloud-recovery");
+        }
         if (device == "cuda") start.ArgumentList.Add(Cuda.DirectoryPath);
         if (disableFlash) start.ArgumentList.Add("--no-flash-attention");
-        if (!selected.Enabled || !Supported) start.ArgumentList.Add("--no-loopback");
-        else if (draft != null)
+        if (!selected.Enabled || CaptureIssue(WindowsVersion, WorkerAvailable, selected.CompatibilityCapture) != null)
+            start.ArgumentList.Add("--no-loopback");
+        else
         {
-            start.ArgumentList.Add("--draft-model");
-            start.ArgumentList.Add(draft);
+            if (selected.CompatibilityCapture && CanUseCompatibilityCapture(WindowsVersion))
+                start.ArgumentList.Add("--compatibility-capture");
+            if (draft != null)
+            {
+                start.ArgumentList.Add("--draft-model");
+                start.ArgumentList.Add(draft);
+            }
         }
         using var worker = Process.Start(start) ?? throw new IOException("无法启动语音引擎。");
         bool fastVulkan = device == "vulkan" && !disableFlash;
@@ -472,13 +567,18 @@ internal sealed class VoiceService : IAsyncDisposable
                 bool ready;
                 bool teammate;
                 bool trace;
-                int speakingId;
+                int speakingId, retryId;
                 long? endedAt;
                 long? previousEndedAt;
                 DictationSignal? mic;
                 lock (gate)
                 {
                     if (!WorkerWanted || generation != epoch) return;
+                    if (cloud && usingDictation != (hotkey != null && VoiceDictation.CanUse(config.Current)))
+                    {
+                        Reset(keepHud: true);
+                        return;
+                    }
                     if (status == "loading" && Environment.TickCount64 - started > 90000)
                         throw new IOException("语音模型加载超时，请检查所选设备或模型。");
                     bool fresh = SignalFresh;
@@ -489,6 +589,11 @@ internal sealed class VoiceService : IAsyncDisposable
                         if (signalPaused) ClearCaptionTurns();
                         ReportTest(signalPaused ? "voice-signal-paused" : "voice-signal-resumed", visible: false);
                     }
+                    if (waitForDictationBeforeCloud && hotkey?.Dictation?.Capturing != true)
+                    {
+                        Reset(keepHud: true, keepDictation: true);
+                        return;
+                    }
                     teammate = TeammateSignal;
                     open = teammate && speaking;
                     trace = teammate && options.TestMode;
@@ -496,12 +601,14 @@ internal sealed class VoiceService : IAsyncDisposable
                     endedAt = currentTurn?.EndedAt;
                     previousEndedAt = previousTurn?.EndedAt;
                     ready = status == "ready";
+                    retryId = cloud && selected.ApiLocalFallback && model.Length > 0 && !open
+                        ? PendingCloudRetry() : 0;
                     mic = hotkey?.Dictation?.Poll(ready, fresh && matchActive && hotkey.IsForegroundProcess(pid));
                 }
                 if (!ready) { await Task.Delay(120, token); continue; }
                 using var writeTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 writeTimeout.CancelAfter(1500);
-                var pulse = FormatWorkerPulse(teammate, open, generation, mic, trace, speakingId, endedAt, previousEndedAt);
+                var pulse = FormatWorkerPulse(teammate, open, generation, mic, trace, speakingId, endedAt, previousEndedAt, retryId);
                 await worker.StandardInput.WriteLineAsync(pulse.AsMemory(), writeTimeout.Token);
                 await worker.StandardInput.FlushAsync(writeTimeout.Token);
                 await speechChanged.WaitAsync(120, token);
@@ -530,22 +637,34 @@ internal sealed class VoiceService : IAsyncDisposable
                 if (generation == epoch && !WorkerWanted) Reset();
             }
             lifetime.Cancel();
-            try
-            {
-                worker.StandardInput.Close();
-                using var grace = new CancellationTokenSource(350);
-                try { await worker.WaitForExitAsync(grace.Token); }
-                catch (OperationCanceledException) { if (!worker.HasExited) worker.Kill(); }
-            }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            try { await output; } catch (Exception) { /* Observed by the main loop or cancelled on exit. */ }
-            try { await errors; } catch (OperationCanceledException) { } catch (IOException) { }
+            await StopWorkerAsync(worker);
+            try { await Task.WhenAll(output, errors).WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (Exception) { /* Observed by the worker loop or cancelled during shutdown. */ }
         }
     }
 
+    internal static async Task StopWorkerAsync(Process worker)
+    {
+        // Only the Process instance created by this worker generation can be stopped.
+        // A broken input pipe must not skip reaping it, even if graceful shutdown fails.
+        try { worker.StandardInput.Close(); }
+        catch (Exception e) when (e is InvalidOperationException or IOException) { }
+        try
+        {
+            using var grace = new CancellationTokenSource(350);
+            try { await worker.WaitForExitAsync(grace.Token); }
+            catch (OperationCanceledException)
+            {
+                if (!worker.HasExited) worker.Kill();
+                await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            }
+        }
+        catch (Exception e) when (e is TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+    }
+
     internal static string FormatWorkerPulse(bool available, bool speaking, long epoch, DictationSignal? mic, bool trace = false,
-        int utterance = 0, long? endedAt = null, long? previousEndedAt = null) =>
-        JsonSerializer.Serialize(new { available, speaking, epoch, mic, trace, utterance, endedAt, previousEndedAt }, WorkerJson);
+        int utterance = 0, long? endedAt = null, long? previousEndedAt = null, int cloudRetry = 0) =>
+        JsonSerializer.Serialize(new { available, speaking, epoch, mic, trace, utterance, endedAt, previousEndedAt, cloudRetry }, WorkerJson);
 
     private void ReportLatency(string stage, int id, long elapsed) =>
         ReportTest(stage, new VoiceTrace(Utterance: id), elapsed, visible: false);
@@ -597,6 +716,25 @@ internal sealed class VoiceService : IAsyncDisposable
                 if (line.Length > 8192 || !line.StartsWith('{')) continue;
                 using var document = JsonDocument.Parse(line);
                 var root = document.RootElement;
+                if (root.TryGetProperty("compatibilityOutputReady", out var outputReady))
+                {
+                    lock (gate)
+                    {
+                        if (generation != epoch) continue;
+                        compatibilityOutputReady = outputReady.ValueKind == JsonValueKind.True;
+                        if (!compatibilityOutputReady)
+                        {
+                            ClearCaptionTurns();
+                            speaking = false;
+                        }
+                    }
+                    continue;
+                }
+                if (root.TryGetProperty("voiceApi", out var apiEvent))
+                {
+                    OnCloudAudio(generation, selected, root, apiEvent.GetString(), ct);
+                    continue;
+                }
                 if (root.TryGetProperty("micId", out var micId))
                 {
                     lock (gate)
@@ -643,7 +781,7 @@ internal sealed class VoiceService : IAsyncDisposable
                         ReadExecutionBackend(root);
                         var mode = root.TryGetProperty("draftMode", out var value) ? value.GetString() : null;
                         draftMode = mode is "shared" or "base" ? mode : selected.LightweightDraft ? "fallback" : "single";
-                        if (draftMode == "fallback") ReportTest("voice-draft-fallback", visible: false);
+                        if (selected.ApiMode == "local" && draftMode == "fallback") ReportTest("voice-draft-fallback", visible: false);
                         status = "ready";
                         ReportTest("voice-ready", elapsed: Environment.TickCount64 - workerStartedAt);
                         audit.Record("backend", LogKind.VoiceState, new(Stage: "ready"));
@@ -681,76 +819,14 @@ internal sealed class VoiceService : IAsyncDisposable
                 var evidence = new VoiceTrace(Utterance: utterance, Language: language,
                     AudioMs: root.TryGetProperty("audioMs", out var audioValue) && audioValue.TryGetInt32(out var audioMs) ? audioMs : null,
                     CpuMs: root.TryGetProperty("cpuMs", out var cpuValue) && cpuValue.ValueKind == JsonValueKind.Number && cpuValue.TryGetDouble(out var cpu) ? cpu : null);
-                var settings = config.Current;
-                var target = TranslationLanguages.Incoming(settings);
-                bool sameLanguage = TranslationLanguages.IsChinese(target)
-                    ? TranslationLanguages.SkipChineseIncoming(original, settings, language)
-                    : language != null && string.Equals(language, target.ServiceCode?.Split('-')[0], StringComparison.OrdinalIgnoreCase);
-                var skip = selected.Translation == "none" ? "voice-transcript-only" : sameLanguage ? "voice-same-language" : null;
-                lock (gate)
+                if (selected.ApiMode == "local")
                 {
-                    if (generation != epoch || !TeammateSignal || TurnFor(utterance) is not { } turn) continue;
-                    long now = Environment.TickCount64;
-                    if (now >= turn.Deadline || part > 0 && (part < turn.Part ||
-                        part == turn.Part && turn.Caption?.Final == true)) continue;
-                    ReadExecutionBackend(root);
-                    var local = skip == null && (target.ChineseGlossary || target.Id == "en")
-                        ? translators.LocalIncoming(original, settings) : null;
-                    bool samePart = part > 0 && part == turn.Part;
-                    string? finished = turn.Translation?.IsCompletedSuccessfully == true ? turn.Translation.Result : null;
-                    bool sameText = skip == null && local == null && turn.TranslatedSource == original && turn.TranslatedLanguage == language;
-                    bool canReuse = sameText && (turn.Pending != null || turn.Translation is { } task &&
-                        (!task.IsCompletedSuccessfully || finished != null));
-                    if (!samePart) turn.DraftTranslationStarted = false;
-                    bool startTranslation = skip == null && local == null && !canReuse && (!preview || !turn.DraftTranslationStarted);
-                    bool replaceTranslation = !canReuse && (!samePart || startTranslation || !preview || local != null || skip != null);
-                    if (replaceTranslation) turn.StopTranslation();
-
-                    var matchedTerms = turn.Caption is { } prior && prior.Text == original
-                        ? prior.MatchedTerms : CaptionTerms(original);
-                    long assigned;
-                    if ((samePart || canReuse) && turn.Caption is { } current)
-                    {
-                        assigned = current.Id;
-                        string? retained = skip == null && MatchesTranslationSource(original, turn.TranslatedSource)
-                            ? current.Translation : null;
-                        if (canReuse && finished != null) retained = finished;
-                        turn.Caption = current with { Text = original, Translation = local ?? retained,
-                            Language = language, MatchedTerms = matchedTerms,
-                            TranslationPhase = startTranslation ? "waiting" : skip == null && local == null ? current.TranslationPhase : null,
-                            Revision = current.Revision + 1, Final = !preview };
-                    }
-                    else
-                    {
-                        assigned = ++captionId;
-                        turn.Caption = new(assigned, original, local, Utterance: utterance, Final: !preview,
-                            Language: language, MatchedTerms: matchedTerms, TranslationPhase: startTranslation ? "waiting" : null);
-                    }
-                    turn.Part = part;
-                    turn.CaptionAt = now;
-                    var stage = preview ? "voice-preview-ok" : recovered ? "voice-retry-ok" : "voice-asr-ok";
-                    ReportTest(stage, evidence,
-                        result.TryGetProperty("milliseconds", out var duration) && duration.TryGetDouble(out var elapsed) ? elapsed : null,
-                        original.Length, visible: ReferenceEquals(turn, currentTurn));
-                    if (skip != null && !preview) ReportTest(skip, evidence, visible: ReferenceEquals(turn, currentTurn));
-                    if (!startTranslation) continue;
-
-                    if (preview) turn.DraftTranslationStarted = true;
-                    turn.TranslatedSource = original;
-                    turn.TranslatedLanguage = language;
-                    var request = new CaptionTranslation(original, language, settings, selected.Translation,
-                        generation, assigned, evidence, ct, recovered);
-                    if (ReferenceEquals(turn, previousTurn))
-                        turn.Pending = request;
-                    else
-                    {
-                        int incomingSlots = selected.Translation == "fast" ? settings.FastConcurrency :
-                            settings.LlmConcurrency - (settings.OutgoingEnabled && settings.ReserveSendSlot && settings.LlmConcurrency > 1 ? 1 : 0);
-                        if (incomingSlots == 1 && previousTurn?.Translation is { IsCompleted: false })
-                            previousTurn.StopTranslation();
-                        StartCaptionTranslation(turn, request);
-                    }
+                    lock (gate) if (generation == epoch) ReadExecutionBackend(root);
                 }
+                var transcriptOptions = recovered && selected.ApiMode != "local" &&
+                    selected.Translation == "none" ? selected with { Translation = "fast" } : selected;
+                AcceptTranscript(original, language, part, preview, recovered, utterance, generation, transcriptOptions, evidence, ct,
+                    result.TryGetProperty("milliseconds", out var duration) && duration.TryGetDouble(out var elapsed) ? elapsed : null);
             }
         }
         finally
@@ -761,6 +837,79 @@ internal sealed class VoiceService : IAsyncDisposable
                     currentTurn?.StopTranslation();
                     previousTurn?.StopTranslation();
                 }
+        }
+    }
+
+    private void AcceptTranscript(string original, string? language, long part, bool preview, bool recovered,
+        int utterance, long generation, VoiceOptions selected, VoiceTrace evidence, CancellationToken ct, double? elapsed,
+        bool cloud = false, bool allowDraftTranslation = true)
+    {
+        var settings = config.Current;
+        var target = TranslationLanguages.Incoming(settings);
+        bool sameLanguage = TranslationLanguages.IsChinese(target)
+            ? TranslationLanguages.SkipChineseIncoming(original, settings, language)
+            : language != null && string.Equals(language, target.ServiceCode?.Split('-')[0], StringComparison.OrdinalIgnoreCase);
+        var skip = selected.Translation == "none" ? "voice-transcript-only" : sameLanguage ? "voice-same-language" : null;
+        lock (gate)
+        {
+            if (generation != epoch || !TeammateSignal || TurnFor(utterance) is not { } turn) return;
+            long now = Environment.TickCount64;
+            if (now >= turn.Deadline || part > 0 && (part < turn.Part ||
+                part == turn.Part && turn.Caption?.Final == true)) return;
+            var local = skip == null && (target.ChineseGlossary || target.Id == "en")
+                ? translators.LocalIncoming(original, settings) : null;
+            bool samePart = part > 0 && part == turn.Part;
+            string? finished = turn.Translation?.IsCompletedSuccessfully == true ? turn.Translation.Result : null;
+            bool sameText = skip == null && local == null && turn.TranslatedSource == original && turn.TranslatedLanguage == language;
+            bool canReuse = sameText && (turn.Pending != null || turn.Translation is { } task &&
+                (!task.IsCompletedSuccessfully || finished != null));
+            if (!samePart) turn.DraftTranslationStarted = false;
+            bool startTranslation = skip == null && local == null && !canReuse && (!preview || allowDraftTranslation && !turn.DraftTranslationStarted);
+            bool replaceTranslation = !canReuse && (!samePart || startTranslation || !preview || local != null || skip != null);
+            if (replaceTranslation) turn.StopTranslation();
+
+            var matchedTerms = turn.Caption is { } prior && prior.Text == original
+                ? prior.MatchedTerms : CaptionTerms(original);
+            long assigned;
+            if ((cloud || samePart || canReuse) && turn.Caption is { } current)
+            {
+                assigned = current.Id;
+                string? retained = skip == null && MatchesTranslationSource(original, turn.TranslatedSource)
+                    ? current.Translation : null;
+                if (canReuse && finished != null) retained = finished;
+                turn.Caption = current with { Text = original, Translation = local ?? retained,
+                    Language = language, MatchedTerms = matchedTerms,
+                    TranslationPhase = startTranslation ? "waiting" : skip == null && local == null ? current.TranslationPhase : null,
+                    Revision = current.Revision + 1, Final = !preview };
+            }
+            else
+            {
+                assigned = ++captionId;
+                turn.Caption = new(assigned, original, local, Utterance: utterance, Final: !preview,
+                    Language: language, MatchedTerms: matchedTerms, TranslationPhase: startTranslation ? "waiting" : null);
+            }
+            turn.Part = part;
+            turn.CaptionAt = now;
+            var stage = preview ? "voice-preview-ok" : recovered ? "voice-retry-ok" : "voice-asr-ok";
+            ReportTest(stage, evidence, elapsed, original.Length, visible: ReferenceEquals(turn, currentTurn));
+            if (skip != null && !preview) ReportTest(skip, evidence, visible: ReferenceEquals(turn, currentTurn));
+            if (!startTranslation) return;
+
+            if (preview) turn.DraftTranslationStarted = true;
+            turn.TranslatedSource = original;
+            turn.TranslatedLanguage = language;
+            var request = new CaptionTranslation(original, language, settings, selected.Translation,
+                generation, assigned, evidence, ct, recovered);
+            if (ReferenceEquals(turn, previousTurn))
+                turn.Pending = request;
+            else
+            {
+                int incomingSlots = selected.Translation == "fast" ? settings.FastConcurrency :
+                    settings.LlmConcurrency - (settings.OutgoingEnabled && settings.ReserveSendSlot && settings.LlmConcurrency > 1 ? 1 : 0);
+                if (incomingSlots == 1 && previousTurn?.Translation is { IsCompleted: false })
+                    previousTurn.StopTranslation();
+                StartCaptionTranslation(turn, request);
+            }
         }
     }
 
@@ -884,6 +1033,7 @@ internal sealed class VoiceService : IAsyncDisposable
         await Cuda.DisposeAsync();
         Models.Dispose();
         speechChanged.Dispose();
+        voiceApi.Dispose();
         shutdown.Dispose();
     }
 

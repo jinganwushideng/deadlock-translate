@@ -10,7 +10,7 @@ public sealed record AudioProcessInfo(
     bool IsDeadlock,
     bool IsCommonAudioApp);
 
-public sealed class WasapiProcessCapture : IDisposable
+public sealed partial class WasapiProcessCapture : IDisposable
 {
     private const uint CLSCTX_ALL = 23;
     private const int AUDCLNT_SHAREMODE_SHARED = 0;
@@ -89,7 +89,8 @@ public sealed class WasapiProcessCapture : IDisposable
         Action<float[], bool> onStereo48kFrames,
         Action<string> onError,
         CancellationToken externalToken = default,
-        string? microphoneId = null)
+        string? microphoneId = null,
+        Action<bool>? compatibilityOutputChanged = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         await StopAsync();
@@ -102,7 +103,11 @@ public sealed class WasapiProcessCapture : IDisposable
         {
             try
             {
-                RunCaptureLoop(sourceMode, processId, ready, onStereo48kFrames, token, microphoneId);
+                if (sourceMode == "game-output")
+                    CaptureGameOutput(processId ?? throw new ArgumentException("缺少游戏进程 PID。"), ready,
+                        onStereo48kFrames, compatibilityOutputChanged, token);
+                else
+                    RunCaptureLoop(sourceMode, processId, ready, onStereo48kFrames, token, microphoneId);
             }
             catch (Exception ex)
             {
@@ -151,7 +156,9 @@ public sealed class WasapiProcessCapture : IDisposable
         TaskCompletionSource<bool> ready,
         Action<float[], bool> onStereo48kFrames,
         CancellationToken token,
-        string? microphoneId)
+        string? deviceId,
+        Func<bool>? routeStillActive = null,
+        Action? captureStarted = null)
     {
         IAudioClient? audioClient = null;
         IAudioCaptureClient? captureClient = null;
@@ -165,8 +172,8 @@ public sealed class WasapiProcessCapture : IDisposable
             audioClient = sourceMode switch
             {
                 "process" => ActivateProcessLoopback(processId ?? throw new ArgumentException("请选择要抓取的目标进程 PID。")),
-                "system" => ActivateDefaultEndpoint(dataFlow: 0 /* eRender */),
-                "mic" => ActivateDefaultEndpoint(dataFlow: 1 /* eCapture */, microphoneId),
+                "system" => ActivateDefaultEndpoint(dataFlow: 0 /* eRender */, deviceId),
+                "mic" => ActivateDefaultEndpoint(dataFlow: 1 /* eCapture */, deviceId),
                 _ => throw new ArgumentException($"不支持的音频源模式: {sourceMode}")
             };
 
@@ -228,12 +235,20 @@ public sealed class WasapiProcessCapture : IDisposable
             ThrowIfHrFailed(hr, $"IAudioClient.Start ({sourceMode})");
 
             ready.TrySetResult(true);
+            captureStarted?.Invoke();
+            long nextRouteCheck = Environment.TickCount64 + 1000;
 
             // 20ms silent fallback buffer when process loopback pauses event signaling during pure silence
             var idleSilenceStereo = new float[960 * 2];
+            long nextSilence = Environment.TickCount64 + 20;
 
             while (!token.IsCancellationRequested)
             {
+                if (routeStillActive != null && Environment.TickCount64 >= nextRouteCheck)
+                {
+                    if (!routeStillActive()) break;
+                    nextRouteCheck = Environment.TickCount64 + 1000;
+                }
                 bool signaled = useEventCallback
                     ? sampleEvent!.WaitOne(25)
                     : !token.WaitHandle.WaitOne(10);
@@ -264,9 +279,13 @@ public sealed class WasapiProcessCapture : IDisposable
                     }
                 }
 
-                if (!gotAnyPacket && !signaled && sourceMode == "process")
+                var now = Environment.TickCount64;
+                if (gotAnyPacket) nextSilence = now + 20;
+                else if ((!signaled && sourceMode == "process") ||
+                    (routeStillActive != null && now >= nextSilence))
                 {
                     onStereo48kFrames(idleSilenceStereo, isStereoSource);
+                    nextSilence = now + 20;
                 }
             }
         }

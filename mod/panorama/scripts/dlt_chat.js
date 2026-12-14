@@ -3,7 +3,7 @@
 // Separately maintained DeadlockTranslate implementation.
 // Independent Panorama adapter. No OCR, process memory access or console-based chat sending.
 // Pairing value is generated locally by the build; it is not a provider API key.
-var BUILD_ID = '0.7.6.3-2f467a7f90e9';
+var BUILD_ID = '0.7.7-bcf16968c8ec';
 var LITE = false;
 var CLIENT_VERSION = BUILD_ID.split('-')[0];
 var DLTOpenSettings = function () {};
@@ -429,8 +429,8 @@ var DLTChatInputChanged = function () {};
     function showExpense(data) {
         if (!data || !Array.isArray(data.items)) return;
         var now = Date.now(), group = state.expenseToast;
-        group = !group || now >= group.until ? {tasks:0, builds:0, voice:0, incoming:0, outgoing:0, minimum:0, maximum:0, priced:0, missing:0} :
-            {tasks:group.tasks, builds:group.builds, voice:group.voice, incoming:group.incoming, outgoing:group.outgoing, minimum:group.minimum, maximum:group.maximum, priced:group.priced, missing:group.missing};
+        group = !group || now >= group.until ? {tasks:0, builds:0, voice:0, speech:0, incoming:0, outgoing:0, minimum:0, maximum:0, priced:0, missing:0} :
+            {tasks:group.tasks, builds:group.builds, voice:group.voice, speech:group.speech, incoming:group.incoming, outgoing:group.outgoing, minimum:group.minimum, maximum:group.maximum, priced:group.priced, missing:group.missing};
         var added = false, sequence = state.deepSeekSeen || 0;
         for (var i = 0; i < data.items.length; i++) {
             var item = data.items[i];
@@ -438,7 +438,10 @@ var DLTChatInputChanged = function () {};
             sequence = item.id; added = true;
             group.tasks++;
             if (item.category === 'build') group.builds++;
-            else if (item.category === 'voice') group.voice++;
+            else if (item.category === 'voice' || item.category === 'voice-asr') {
+                group.voice++;
+                if (item.category === 'voice-asr') group.speech++;
+            }
             else if (item.category === 'incoming') group.incoming++;
             else if (item.category === 'outgoing') group.outgoing++;
             group.missing += item.missingUsage || 0;
@@ -459,13 +462,13 @@ var DLTChatInputChanged = function () {};
         var seen = balance && data.checkedAt ? new Date(data.checkedAt) : null;
         var time = seen && !isNaN(seen.getTime()) ? ('0' + seen.getHours()).slice(-2) + ':' + ('0' + seen.getMinutes()).slice(-2) : '';
         var heading = group.builds === group.tasks ? group.tasks === 1 ? '出装翻译完成' : '已翻译 ' + group.tasks + ' 套出装' :
-            group.voice === group.tasks ? '语音翻译共 ' + group.voice + ' 次' :
+            group.voice === group.tasks ? (group.speech ? '队友语音已处理' : '语音翻译共 ' + group.voice + ' 次') :
             group.voice ? '已完成 ' + group.tasks + ' 个翻译' :
             group.builds ? '已完成 ' + group.tasks + ' 个翻译' :
             group.incoming && group.outgoing ? '发送 ' + group.outgoing + ' · 接收 ' + group.incoming :
             group.outgoing ? '发送翻译 ' + group.outgoing + ' 条' : '接收翻译 ' + group.incoming + ' 条';
         if (!showLocalToast(heading, {
-            subtitle: 'DeepSeek' + (group.voice && group.voice !== group.tasks ? ' · 语音 ' + group.voice + ' 次'
+            subtitle: 'DeepSeek' + (group.voice && group.voice !== group.tasks ? (group.speech ? ' · 含队友语音' : ' · 语音 ' + group.voice + ' 次')
                 : !group.voice && time ? ' · 余额 ' + time : ''),
             costCaption: (group.voice ? '累计花费' : '本次花费') + (group.missing && group.priced ? '（部分）' : ''),
             cost: cost, balance: group.voice ? '' : balance ? '余额 ' + balance : '余额待查询',
@@ -1364,10 +1367,16 @@ var DLTChatInputChanged = function () {};
             return !has(p, 'LocalPlayer') && (has(p, 'VoiceActive') || has(p, 'PartyVoiceActive'));
         });
     }
-    function updateVoiceCaption(current, previous) {
+    function updateVoiceCaption(current, previous, retracted, retractedPrevious) {
         var now = Date.now();
         state.voiceCaptionDeadline = now + 1500;
         expireVoiceCards(now);
+        if (retracted || retractedPrevious) {
+            for (var index = state.voiceCards.length - 1; index >= 0; index--) {
+                var card = state.voiceCards[index];
+                if (card.captionId === retracted || card.captionId === retractedPrevious) removeVoiceCard(index);
+            }
+        }
         if ((!current && !previous) || !mountVoiceCaptions(now)) return;
         upsertVoiceCard(current, false, now);
         upsertVoiceCard(previous, true, now);
@@ -1510,7 +1519,7 @@ var DLTChatInputChanged = function () {};
     }
 
     function renderVoiceCaption(row, value, previous) {
-        var translated = value.translation && value.translation !== value.text;
+        var translated = value.translation && (value.direct || value.translation !== value.text);
         var phase = value.translationPhase === 'streaming' ? 'live'
             : value.translationPhase === 'fast' ? 'fast'
             : value.final && value.translationPhase === 'waiting' ? 'waiting'
@@ -1528,7 +1537,7 @@ var DLTChatInputChanged = function () {};
             row.chip.text = phase === 'fast' ? '快译' : '待译';
             row.main.html = true;
             row.main.text = voiceMarkup(translated ? value.translation : value.text, value.matchedTerms, phase === 'live');
-            row.original.visible = !!translated;
+            row.original.visible = !!translated && !value.direct;
             if (translated) row.original.text = value.text;
             row.visible = true;
         }
@@ -2362,7 +2371,7 @@ var DLTChatInputChanged = function () {};
         state.voiceBusyUntil = state.voiceEnabled && voice.active ? Date.now() + 1500 : 0;
         state.measureVoiceHud = !!(voice && voice.measureHud);
         if (!state.measureVoiceHud) state.voiceShown = [];
-        if (state.voiceEnabled && voice.captionsAvailable !== false) updateVoiceCaption(voice.caption, voice.previous);
+        if (state.voiceEnabled && voice.captionsAvailable !== false) updateVoiceCaption(voice.caption, voice.previous, voice.retract, voice.retractPrevious);
         else clearVoiceCaptions();
         updateVoiceDebug(voice && voice.debug);
         showDictation(payload.dictation, payload.outgoing);

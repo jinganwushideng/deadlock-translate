@@ -1,5 +1,5 @@
 const inGame = location.pathname.indexOf('/in-game/') === 0 || new URLSearchParams(location.search).get('inGame') === '1';
-interface Window { DltSettingsNavigation?: {activate(page:string,section?:string):void;cancel():void;locateElement(node:HTMLElement):void;readonly moving:boolean;readonly page:string}; DltSettingsBackground?: { apply(mode:string,context?:{nativeAvailable?:boolean,previewScene?:boolean}):{requested:string,effective:string};mode():string }; }
+interface Window { DltFirstSetup?: (edition: 'full', navigate: (page: string) => void) => void; DltSettingsNavigation?: {activate(page:string,section?:string,selectFirst?:boolean):void;cancel():void;locateElement(node:HTMLElement):void;readonly moving:boolean;readonly page:string}; DltSettingsBackground?: { apply(mode:string,context?:{nativeAvailable?:boolean,previewScene?:boolean}):{requested:string,effective:string};mode():string }; }
 let settingsInitialized=false,settingsClosing=false,settingsSignal=0,settingsReloadRequested=false;
 const settingsLoadId=new URLSearchParams(location.search).get('windowLoad')||'';
 function windowLoadSuffix(){return /^[0-9]{1,9}$/.test(settingsLoadId)?':load:'+settingsLoadId:'';}
@@ -98,8 +98,15 @@ async function selectPage(page:string,section?:string){
  try{await commitNativeEditor();}catch(e){notice((e as Error).message,true);return;}
  if(intent!==navigationIntent||settingsClosing)return;
  if(page!=='appearance')void stopDisplayPreview();if(page!=='shortcuts')void stopRecording();
- window.DltSettingsNavigation?.activate(page,section);$('pageTitle').textContent=titles[page];
+ window.DltSettingsNavigation?.activate(page,section,!document.documentElement.classList.contains('dlt-tour-active'));$('pageTitle').textContent=titles[page];
  if(page==='outgoing'||page==='shortcuts')void refreshOutgoing();if(page==='providers')void refreshDeepSeekUsage();scheduleAutoSave();
+}
+function navigateFirstSetup(page:string){
+ if(settingsClosing||!titles[page])return;
+ navigationIntent++;
+ if(page!=='shortcuts'&&recordingHotkey)void stopRecording();
+ window.DltSettingsNavigation?.activate(page,undefined,false);
+ $('pageTitle').textContent=titles[page];
 }
 document.querySelectorAll<HTMLButtonElement>('nav button[data-page]').forEach(b=>b.addEventListener('click',()=>void selectPage(b.dataset.page!)));
 document.querySelectorAll<HTMLButtonElement>('.subnav button').forEach(b=>b.addEventListener('click',()=>void selectPage(b.closest('.nav-group')!.querySelector<HTMLButtonElement>('[data-page]')!.dataset.page!,b.dataset.section)));
@@ -124,7 +131,7 @@ bind('test',async()=>{await save();$('testResult').textContent='正在翻译…'
 bind('stop',async()=>{await api('stop','POST',{});notice('后台已停止。再次使用时请运行启动器。');});
 let statusRefreshing=false,outgoingRefreshing=false;
 async function refresh(){if(statusRefreshing||settingsClosing)return;statusRefreshing=true;try{const status=await api('status');drawLlmRequests(status.requests?.recent||status.diagnostics?.llmRequests||[]);$('messages').textContent=status.engine.messages;$('pending').textContent=status.engine.pending;if(status.requests){const r=status.requests;$('queueStatus').textContent='免费翻译并发 '+r.fast.active+'/'+r.fast.limit+' · 大模型翻译并发 '+r.llm.active+'/'+r.llm.limit+' · 服务排队 '+(r.fast.waiting+r.llm.waiting)+' · 待发送 '+(status.sending?.pending||0);const receive=status.engine.scheduling;if(receive)$('queueStatus').textContent+=' · 接收'+(receive.burst?'并发':'逐条')+'（未完成 '+receive.unfinished+' / 触发 '+receive.threshold+'）';}$('termCount').textContent=status.terms;$('connection').textContent='后台已连接';renderDiagnostics(status.diagnostics);drawKeepAlive(status.diagnostics?.keepAlive);if(settingsInitialized)publishSettingsState('ready');$('gameStatus').textContent=status.engine.connected?'游戏已连接 · 译文仅对自己显示':'等待游戏连接 · 后台可以先进行试译';const m=status.gameEvidence?.metrics;$('displayStatus').textContent=m?'显示诊断：暂缓 '+(m.hudWaits||0)+' · 重试恢复 '+(m.hudRetryRecovered||0)+' · 原生过期 '+(m.hudNativeExpired||0)+' · 面板销毁 '+(m.hudPanelGone||0)+' · 重试结束 '+(m.hudRetryDropped||0)+' · 独立区写入 '+(m.feedRendered||0)+'（写入不等同于屏幕可见）':'';$('readerStatus').textContent=m?'读取计数：聊天栏 '+(m.regularRows||0)+' / HUD '+(m.hudRows||0)+' / 大厅 '+(m.lobbyRows||0)+(m.hotkeyDrops?'。有 '+(m.hotkeyDrops)+' 次快捷键未能取到聊天输入，可再按一次当前发送快捷键。':m.channelWaits?'。有 '+(m.channelWaits)+' 条消息等待频道确认，原文已保留。':m.channelFaults?'。检测到发送频道可能不一致，已暂停继续发送。':''):'';}catch(e){$('connection').textContent='后台未连接';renderRuntimeIssues(null,e);publishSettingsState('offline');}finally{statusRefreshing=false;}}
-Promise.all([api('config'),api('terms')]).then(([c,t])=>{loadFields(c);terms=t.items;savedTerms=clone(terms);termsTag=t.tag;drawTerms();settingsInitialized=true;setSaveStatus('所有更改已保存');window.DltSettingsNavigation?.activate('overview');publishSettingsState('ready');refresh();}).catch(e=>{notice(e.message,true);renderRuntimeIssues(null,e);publishSettingsState('error');});
+Promise.all([api('config'),api('terms')]).then(([c,t])=>{loadFields(c);terms=t.items;savedTerms=clone(terms);termsTag=t.tag;drawTerms();settingsInitialized=true;setSaveStatus('所有更改已保存');window.DltSettingsNavigation?.activate('overview',undefined,!window.DltFirstSetup);publishSettingsState('ready');window.DltFirstSetup?.('full',navigateFirstSetup);refresh();}).catch(e=>{notice(e.message,true);renderRuntimeIssues(null,e);publishSettingsState('error');});
 
 function drawKeepAlive(status:any){const node=document.getElementById('llmKeepAliveStatus');if(!node)return;if(!status){node.textContent='保活状态暂不可用，请确认后台版本。';return;}const labels:Record<string,string>={disabled:'自动保活已关闭',waiting:'等待下次保活',warming:'预热中，真实翻译会优先执行','waiting-for-game':'等待游戏连接',unconfigured:'未配置大模型密钥',unused:'当前未启用大模型翻译',busy:'翻译繁忙，本次保活跳过',cooldown:'翻译服务正在冷却，保活暂缓',succeeded:'预热成功',failed:'保活失败，稍后按退避间隔重试','rate-limited':'服务限流，已延后保活',unauthorized:'密钥或权限错误，保存修正后的设置再试',interrupted:'已给真实翻译让路',cancelled:'保活已取消','configuration-changed':'配置已变更，等待新设置'};node.textContent=(labels[status.state]||'等待保活')+' · 请求 '+(status.requests||0)+' / 成功 '+(status.successes||0)+(status.lastAttemptUtc?' · 最近 '+new Date(status.lastAttemptUtc).toLocaleTimeString()+' / '+status.lastElapsedMs+' ms':'')+(status.httpStatus&&status.httpStatus!==200?' · HTTP '+status.httpStatus:'');}
 bind('llmKeepAliveNow',async()=>{const button=$<HTMLButtonElement>('llmKeepAliveNow');button.disabled=true;try{notice('正在按已保存配置预热一次，可能消耗少量 API 额度。');const result=await api('llm/keep-alive','POST',{});drawKeepAlive(result);notice(result.state==='succeeded'?'模型预热完成。':'本次预热结束，请查看保活状态。');}catch(e){notice((e as Error).message,true);}finally{button.disabled=false;}});
@@ -280,42 +287,57 @@ async function copyText(value:string){
     try{if(!document.execCommand('copy'))throw new Error('Clipboard unavailable');}finally{input.remove();if(previous&&previous.focus)previous.focus();clipboardInProgress=false;}
 }
 function communityNotice(message:string,error=false){$('communityStatus').textContent=message;$('communityStatus').classList.toggle('error',error);}
-type ReleaseView=QueuedUpdateView & {currentVersion:string;available:boolean;version?:string;summary?:string;size:number;lastChecked?:string;retryAt?:string;checkError?:string;download:string;downloaded:number;downloadError?:string;automatic:boolean;mirrorVersion?:string;mirrorAvailable?:boolean;mirrors?:{quarkVersion?:string;baiduVersion?:string}};
-let updateBusy=false, updatePoll:ReturnType<typeof setTimeout>|null=null;
+type ReleaseView=QueuedUpdateView & {currentVersion:string;available:boolean;version?:string;summary?:string;size:number;lastChecked?:string;checkError?:string;downloadError?:string;automatic:boolean;exitReminderEnabled?:boolean;releaseSource?:string;mirrorVersion?:string;mirrorAvailable?:boolean;mirrors?:{quarkVersion?:string;baiduVersion?:string}};
+let updateBusy=false, updateSequence=0, updatePoll:ReturnType<typeof setTimeout>|null=null;
+function scheduleUpdatePoll(delay:number){
+    if(updatePoll!==null)clearTimeout(updatePoll);
+    updatePoll=setTimeout(()=>void refreshUpdates(),delay);
+}
 function renderUpdate(view:ReleaseView){
     $('updateNotice').hidden=!view.available&&!view.mirrorAvailable;
-    $('updateNoticeText').textContent=view.mirrorAvailable?`网盘文件夹标记新版 ${view.mirrorVersion}，可查看下载渠道。`:
-        view.available?`同频 ${view.version} 已发布 · ${(view.size/1048576).toFixed(1)} MB`:'';
-    const checked=view.lastChecked?` · 上次成功检查 GitHub ${new Date(view.lastChecked).toLocaleString()}`:'';
-    const progress=view.download==='downloading'?` · 已下载 ${(view.downloaded/1048576).toFixed(1)} / ${(view.size/1048576).toFixed(1)} MB`:view.download==='ready'?' · 下载完成': '';
-    const github=view.version?` · GitHub ${view.version}`:view.checkError?' · GitHub 版本暂无法确认':view.lastChecked?' · GitHub 暂无新版':' · 尚未检查更新';
-    $('releaseState').textContent=`当前 ${view.currentVersion}`+github+checked+progress;
+    $('updateNoticeText').textContent=view.available?`同频 ${view.version} 已发布 · ${(view.size/1048576).toFixed(1)} MB`:
+        view.mirrorAvailable?`网盘文件夹标记新版 ${view.mirrorVersion}，可查看下载渠道。`:'';
+    const checked=view.lastChecked?`上次成功检查 ${new Date(view.lastChecked).toLocaleString()}`:'';
+    const online=view.version?`${updateSourceText(view.releaseSource)||'在线版本'} ${view.version}`:
+        view.checkError?'在线版本暂无法确认':view.lastChecked?'在线渠道暂无新版':'尚未检查更新';
+    const progress=updateProgressText(view,inGame);
+    $('releaseState').textContent=[`当前 ${view.currentVersion}`,online,checked,progress].filter(Boolean).join(' · ');
     $('releaseSummary').textContent=view.summary||'';
     $('releaseSummary').hidden=!view.summary;
     $('releaseError').textContent=[view.checkError,view.downloadError].filter(Boolean).join(' ');
     $('releaseMirrors').hidden=!view.mirrors;
     $('releaseMirrors').textContent=view.mirrors?`网盘文件夹标记 · 夸克 ${view.mirrors.quarkVersion||'暂无法确认'} · 百度 ${view.mirrors.baiduVersion||'暂无法确认'}`:'';
     $<HTMLInputElement>('releaseAutomatic').checked=view.automatic;
-    const queued = queuedUpdateActive(view);
-    if(view.queue)$('releaseLinkStatus').textContent=queuedUpdateText(view);
-    $('releaseDownload').hidden=view.download==='downloading'||queued;
-    $('releaseCancel').hidden=view.download!=='downloading'&&!queued;
+    if(typeof view.exitReminderEnabled==='boolean')$<HTMLInputElement>('releaseExitReminder').checked=view.exitReminderEnabled;
+    const queued=queuedUpdateActive(view), downloading=updateDownloadActive(view);
+    $('releaseDownload').hidden=downloading||queued||(!inGame&&view.download==='ready');
+    $('releaseCancel').hidden=!downloading&&!queued;
     $('releaseInstall').hidden=view.download!=='ready'||inGame||queued||view.queue?.state==='launched';
-    if(updatePoll!==null)clearTimeout(updatePoll);
-    updatePoll=setTimeout(()=>void refreshUpdates(),view.download==='downloading'||queued?750:30000);
+    scheduleUpdatePoll(downloading||queued?750:30000);
 }
 async function refreshUpdates(){
     if(settingsClosing||updateBusy||!document.getElementById('releaseState'))return;
-    try{const view=await api('updates');if(typeof view.currentVersion==='string')renderUpdate(view);}
-    catch{updatePoll=setTimeout(()=>void refreshUpdates(),30000);}
+    const sequence=updateSequence;
+    try{const view=await api('updates');if(sequence===updateSequence&&typeof view.currentVersion==='string')renderUpdate(view);}
+    catch{if(sequence===updateSequence)scheduleUpdatePoll(30000);}
 }
 async function updateAction(action:string,data:unknown={}){
-    if(updateBusy)return;updateBusy=true;
+    if(updateBusy)return false;updateBusy=true;updateSequence++;
+    if(action==='check'||action==='download'){
+        $('releaseError').textContent='';
+        $('releaseState').textContent=action==='check'?'正在检查更新…':'正在检查更新并选择下载源…';
+    }
     try{
         const view=await api('updates/'+action,'POST',data);
         if(typeof view.currentVersion==='string')renderUpdate(view);
         else if(action==='install')$('releaseError').textContent='已打开校验通过的安装器。';
-    }catch(e){$('releaseError').textContent=(e as Error).message;}
+        return true;
+    }catch(e){
+        if(action==='check'||action==='download')$('releaseState').textContent='更新操作未完成。';
+        $('releaseError').textContent=(e as Error).message;
+        scheduleUpdatePoll(30000);
+        return false;
+    }
     finally{updateBusy=false;}
 }
 if(document.getElementById('maintenanceHealth')){
@@ -344,21 +366,14 @@ if(document.getElementById('maintenanceHealth')){
     if(inGame){
         $('releaseDownload').textContent='更新（退出游戏后安装）';
         $('releaseCancel').textContent='取消更新';
-        $('releaseDownloadHelp').textContent='从 GitHub 下载正式版并校验。可继续游戏，正常退出后自动覆盖安装。也可使用下方的下载渠道。';
+        $('releaseDownloadHelp').textContent='自动从 GitHub 或 CNB 下载并校验。确认更新后，可继续游戏，正常退出时打开安装器。下载失败时可使用夸克或百度网盘。';
     }
-    bind('releaseDownload',async()=>{
-        if(inGame){await updateAction('queue');return;}
-        if(updateBusy)return;updateBusy=true;
-        $('releaseLinkStatus').textContent='正在检测 GitHub 下载速度，最多约 6 秒…';
-        try{const route=await api('updates/open/auto','POST',{});$('releaseLinkStatus').textContent=route.message||'已在系统浏览器打开下载页。';}
-        catch(e){$('releaseLinkStatus').textContent=(e as Error).message;}
-        finally{updateBusy=false;void refreshUpdates();}
-    });
+    bind('releaseDownload',()=>updateAction(inGame?'queue':'download'));
     bind('releaseCancel',()=>updateAction('cancel'));
-    bind('releaseInstall',()=>{if(!inGame&&window.confirm('确认打开已校验的安装器？'))return updateAction('install');$('releaseError').textContent='请退出游戏后，在浏览器设置或安装器中打开更新。';});
+    bind('releaseInstall',()=>{if(!inGame&&window.confirm('确认打开已校验的安装器？请先退出 Deadlock。'))return updateAction('install');});
     bind('releaseDismiss',()=>updateAction('dismiss'));
     bind('releaseOpen',()=>selectPage('diagnostics','releaseUpdateCard'));
-    for(const [id, source] of [['releaseOpenGitHub','github'],['releaseOpenQuark','quark'],['releaseOpenBaidu','baidu']]){
+    for(const [id, source] of [['releaseOpenGitHub','github'],['releaseOpenCnb','cnb'],['releaseOpenQuark','quark'],['releaseOpenBaidu','baidu'],['releaseOpenLegacyQuark','legacy-quark'],['releaseOpenLegacyBaidu','legacy-baidu']]){
         bind(id,async()=>{
             const status=$('releaseLinkStatus');
             status.textContent='';
@@ -369,6 +384,12 @@ if(document.getElementById('maintenanceHealth')){
     $<HTMLInputElement>('releaseAutomatic').addEventListener('change',async e=>{
         const field=e.currentTarget as HTMLInputElement;field.disabled=true;
         try{await updateAction('automatic',{enabled:field.checked});await refreshUpdates();}finally{field.disabled=false;}
+    });
+    $<HTMLInputElement>('releaseExitReminder').addEventListener('change',async e=>{
+        const field=e.currentTarget as HTMLInputElement, enabled=field.checked;
+        field.disabled=true;
+        try{if(!await updateAction('exit-reminder',{enabled}))field.checked=!enabled;}
+        finally{field.disabled=false;}
     });
     setTimeout(()=>void refreshUpdates(),1500);
 }
@@ -875,7 +896,7 @@ bind('addLanguageBinding',()=>{
 bind('resetRuntimeSendLanguage',async()=>{await api('outgoing/language/reset','POST',{});await refreshOutgoing();});
 
 type DeepSeekCost={minimum:number;maximum:number};
-type DeepSeekSummary={requests:number;input:number;output:number;reasoning:number;cacheHit:number;unreported:number;unpriced:number;cost:DeepSeekCost|null};
+type DeepSeekSummary={requests:number;input:number;output:number;reasoning:number;cacheHit:number;audioSeconds?:number;unreported:number;unpriced:number;cost:DeepSeekCost|null};
 function deepSeekCostLabel(cost:DeepSeekCost|null){
  if(!cost)return '费用暂不可估算';
  const amount=(value:number)=>value===0?'0.00':value<0.000001?'<0.000001':value.toFixed(6).replace(/0+$/,'').replace(/\.$/,'');
@@ -888,7 +909,7 @@ function refreshDeepSeekVisibility(){
  if(!$('providers').hidden)void refreshDeepSeekUsage();
 }
 let spendRefresh=false,expenseToastTimer:ReturnType<typeof setTimeout>|undefined;
-const spendCategories:Record<string,string>={incoming:'接收翻译',outgoing:'发送翻译',build:'出装翻译',voice:'队友语音',probe:'试译与连接测试',keepalive:'预热'};
+const spendCategories:Record<string,string>={incoming:'接收翻译',outgoing:'发送翻译',build:'出装翻译',voice:'队友语音翻译','voice-asr':'队友语音识别',probe:'试译与连接测试',keepalive:'预热'};
 function formatBalance(data:any,details=false){
  if(!data.balance?.length)return data.configured?'余额等待查询':'请先保存 DeepSeek API 密钥';
  const amounts=data.balance.map((b:any)=>b.currency+' '+b.total+(details?'（赠金 '+b.granted+'，充值 '+b.toppedUp+'）':'')).join(' / ');
@@ -898,14 +919,14 @@ function drawDeepSeekUsage(data:any){
  const eligible=isDeepSeekUsageAddress(String(current.llmBaseUrl||''))&&data.eligible;
  if(!eligible){$('deepSeekUsageCard').hidden=true;return;}
  putText($('deepSeekBalance'),formatBalance(data,true)+(data.error?' · '+data.error:data.checking?' · 正在刷新':data.available===false?' · 账号余额当前不可用于调用':''));
- putText($('deepSeekUsageWarning'),data.storageError?'本地统计文件包含无法读取或写入的记录。':'费用按官方 Token 价格估算。余额以 DeepSeek 最近查询结果为准。');
+ putText($('deepSeekUsageWarning'),data.storageError?'本地统计文件包含无法读取或写入的记录。':'文字翻译按 Token 价格估算，语音识别按音频时长估算。余额以 DeepSeek 最近查询结果为准。');
  const rows=$('deepSeekUsageRows');clearChildren(rows);
  const keys=['run','today','lifetime'],labels=['本次后台运行','今日（北京时间）','累计'];
  const scope=keys.indexOf($<HTMLSelectElement>('deepSeekUsagePeriod').value);
  const period=data[keys[scope]];if(!period)return;
  function row(label:string,value:DeepSeekSummary){
   const tr=document.createElement('tr');
-  const parts=[label,String(value?.requests||0),String(value?.input||0),String(value?.cacheHit||0),String(value?.output||0),String(value?.reasoning||0),
+  const parts=[label+(value?.audioSeconds?' · '+Number(value.audioSeconds.toFixed(1))+' 秒音频':''),String(value?.requests||0),String(value?.input||0),String(value?.cacheHit||0),String(value?.output||0),String(value?.reasoning||0),
     value?.requests?deepSeekCostLabel(value.cost)+(value.unpriced?'（未计 '+value.unpriced+' 次）':''):'¥0'];
   for(const item of parts){const cell=document.createElement('td');cell.textContent=item;tr.append(cell);}
   rows.append(tr);

@@ -2,6 +2,22 @@
     const card = document.getElementById('teammateVoiceCard');
     const find = id => document.getElementById(id);
     const form = find('voiceForm');
+    const apiMode = find('voiceApiMode');
+    const apiProvider = find('voiceApiProvider');
+    const apiOutput = find('voiceApiOutput');
+    const apiKey = find('voiceApiKey');
+    const apiFallback = find('voiceApiLocalFallback');
+    const apiFields = ['apiMode', 'apiProvider', 'apiOutput', 'apiEndpoint', 'apiModel', 'apiRegion', 'apiWorkspace'];
+    const apiId = name => 'voice' + name[0].toUpperCase() + name.slice(1);
+    const cloudSelected = () => apiMode.value !== 'local' && !!apiMode.value;
+    const deepSeekSelected = () => {
+        if (apiProvider.value !== 'custom') return false;
+        try {
+            const url = new URL(find('voiceApiEndpoint').value.trim());
+            return url.origin === 'https://api.deepseek.com' && url.pathname === '/v1/tools/asr' &&
+                !url.search && !url.hash && !url.username && !url.password;
+        } catch { return false; }
+    };
     const model = find('voiceModel');
     const backend = find('voiceBackend');
     const draftSwitch = find('voiceLightweightDraft');
@@ -15,6 +31,8 @@
     const testSwitch = find('voiceTestMode');
     const saveButton = find('voiceSave');
     const note = find('voiceStatus');
+    const captureNote = find('voiceCaptureStatus');
+    const compatibilityNotice = find('voiceCompatibilityNotice');
     const field = id => find(id).value;
     let loaded = false;
     let saving = false;
@@ -24,12 +42,15 @@
     let saveRevision = 0;
     let pendingMessage = '';
     let errorMessage = '';
+    let connectionError = '';
     let cudaPending = false;
     let cudaError = '';
     let modelOptionsKey = '';
     let info;
+    const compatibilityPending = () => info?.capture?.mode === 'output-device' && !info.settings.compatibilityCapture;
+    const teammateVoiceEnabled = () => info?.settings.enabled === true && !compatibilityPending();
     const states = {
-        off: '已关闭', waiting: '等待进入对局', loading: '正在加载并预热模型',
+        off: '已关闭', switching: '本次语音输入结束后切换至 API', waiting: '等待进入对局', loading: '正在加载并预热模型',
         ready: '已就绪 · 队友发言时识别', unavailable: '语音组件不可用', error: '语音组件需要检查'
     };
     const deviceNames = { cuda: 'CUDA', vulkan: 'Vulkan GPU', cpu: 'CPU' };
@@ -67,7 +88,66 @@
             cudaError || cuda?.error || states[cuda?.availability] || '正在检测 CUDA 组件…';
         find('voiceCudaStatus').textContent = info?.supported ? status : states.unavailable;
     }
+    function refreshCapture() {
+        const capture = info?.capture;
+        captureNote.hidden = !capture || !!connectionError;
+        compatibilityNotice.hidden = capture?.mode !== 'output-device' || !!connectionError;
+        if (!capture) return;
+        if (capture.mode === 'output-device') {
+            captureNote.textContent = teammateVoiceEnabled()
+                ? '当前使用兼容采集，自动跟随 Deadlock 的输出设备。'
+                : '已自动选择兼容采集。点击「启用队友语音」即可使用。';
+            return;
+        }
+        const build = capture.windowsBuild;
+        switch (capture.issue) {
+            case 'windows-build-too-old':
+                captureNote.textContent = `检测到 Windows 构建号 ${build}。按进程采集需要 ${capture.minimumBuild} 或以上。当前系统不支持队友语音采集。`;
+                break;
+            case 'voice-worker-missing':
+                captureNote.textContent = '系统支持采集，但安装目录缺少语音组件。请使用完整版安装器检查并修复。';
+                break;
+            case 'windows-required':
+                captureNote.textContent = '队友语音需要 Windows 的进程音频采集功能。';
+                break;
+            default:
+                captureNote.textContent = `检测到 Windows 构建号 ${build}，系统支持按进程采集游戏音频。`;
+        }
+    }
     function refreshControls() {
+        const cloud = cloudSelected();
+        const sharedDeepSeek = apiMode.value === 'deepseek';
+        const deepSeek = cloud && !sharedDeepSeek && deepSeekSelected();
+        find('voiceApiConnection').hidden = sharedDeepSeek;
+        const keyStatus = find('voiceDeepSeekStatus');
+        keyStatus.hidden = !sharedDeepSeek;
+        if (sharedDeepSeek) keyStatus.textContent = info?.deepSeekChatConfigured
+            ? '复用聊天翻译的 DeepSeek 密钥。自动识别语种，按片转写后由同频翻译。'
+            : '请先在「翻译服务」中配置 DeepSeek 官方聊天接口并保存 API 密钥。';
+        if (deepSeek) {
+            apiMode.value = 'sliced';
+            apiOutput.value = 'transcript';
+        }
+        apiMode.querySelector('option[value="realtime"]').disabled = deepSeek;
+        apiOutput.querySelector('option[value="direct"]').disabled = deepSeek;
+        find('voiceApiModel').closest('label').hidden = deepSeek;
+        find('voiceLanguage').closest('label').hidden = deepSeek || sharedDeepSeek;
+        const customApi = apiProvider.value === 'custom';
+        find('voiceApiControls').hidden = !cloud;
+        find('voiceApiBailian').hidden = customApi;
+        find('voiceApiCustom').hidden = !customApi;
+        find('voiceLocalControls').hidden = cloud && !apiFallback.checked && !info?.dictationUsesLocalModel;
+        const translation = find('voiceTranslation');
+        const transcriptOnly = translation.querySelector('option[value="none"]');
+        transcriptOnly.disabled = cloud;
+        if (cloud && translation.value === 'none') translation.value = 'fast';
+        find('voiceTranslationRow').hidden = cloud && !sharedDeepSeek && apiOutput.value === 'direct' && !apiFallback.checked;
+        find('voiceApiProtocol').textContent = deepSeek
+            ? '已识别 DeepSeek 语音识别接口。它会自动识别语言，分片返回转写，由同频翻译。'
+            : apiMode.value === 'realtime' ? '适用于百炼实时 JSON 事件协议。填入完整 WSS 地址。'
+                : '填入完整 HTTPS 地址。支持兼容 /chat/completions 的音频接口，以及 DeepSeek 官方 /v1/tools/asr。';
+        find('voiceApiEndpoint').placeholder = apiMode.value === 'realtime'
+            ? 'wss://example.com/api-ws/v1/realtime' : 'https://example.com/v1/chat/completions';
         const custom = model.value === 'custom';
         const download = info?.download;
         const installed = info?.models.find(item => item.id === model.value)?.installed;
@@ -91,10 +171,13 @@
                 info?.draftMode === 'fallback' ? '当前由所选模型出字幕。Base 草稿将在下次进入对局时重新检查。' :
                 '进入对局后预热 Base 草稿模型。';
         }
-        enabledSwitch.disabled = saving || !loaded;
-        testSwitch.disabled = saving || !loaded;
+        find('voiceApiClear').disabled = saving || !info?.hasApiKey;
+        const blocked = info?.supported === false;
+        enabledSwitch.disabled = saving || !loaded || !!connectionError ||
+            (blocked && !compatibilityPending() && !teammateVoiceEnabled());
+        testSwitch.disabled = saving || !loaded || !!connectionError || (blocked && !info.settings.testMode);
         saveButton.disabled = saving || !loaded;
-        enabledSwitch.setAttribute('aria-checked', String(info?.settings.enabled === true));
+        enabledSwitch.setAttribute('aria-checked', String(teammateVoiceEnabled()));
         testSwitch.setAttribute('aria-checked', String(info?.settings.testMode === true));
         find('voiceDownload').disabled = busy || !!download?.active;
         find('voiceDownload').textContent = installed ? '重新下载' : '下载所选模型';
@@ -106,10 +189,20 @@
         }
         const device = deviceNames[info?.activeBackend];
         const fallback = device && info.settings.backend !== info.activeBackend ? 'CUDA 不可用 · ' : '';
-        const runtimeStatus = device && info.status === 'loading' ? `${fallback}正在用 ${device} 加载模型` :
+        const runtimeStatus = info?.activeBackend === 'api' && info.status === 'ready' ? '已就绪 · 队友开麦时调用语音 API' :
+            info?.activeBackend === 'api' && info.status === 'loading' ? '正在启动游戏音频采集' :
+            device && info.status === 'loading' ? `${fallback}正在用 ${device} 加载模型` :
             device && info.status === 'ready' ? `${fallback}已就绪 · 使用 ${device} 识别队友语音` : states[info?.status];
-        note.textContent = pendingMessage || errorMessage || download?.error || info?.problem ||
-            (info ? (!info.supported ? '需要支持进程音频采集的 Windows 和完整语音组件。' : runtimeStatus || '等待后台') : '正在读取语音设置…');
+        const waitingForIncoming = teammateVoiceEnabled() && info.incomingEnabled === false;
+        const waitingForSignal = info?.status === 'ready' && info.waitingForVoiceSignal;
+        let statusMessage = info ? runtimeStatus || '等待后台' : '正在读取语音设置…';
+        if (waitingForSignal) statusMessage = '采集组件已就绪 · 等待游戏提供队友发言状态';
+        if (info?.capture?.waitingForGameOutput) statusMessage = '兼容采集 · 正在查找 Deadlock 的音频输出设备';
+        if (waitingForIncoming) statusMessage = '请先开启接收翻译';
+        if (info?.problem) statusMessage = info.problem;
+        if (blocked) statusMessage = compatibilityPending() ? '已关闭' : '队友语音不可用';
+        note.textContent = pendingMessage || connectionError || errorMessage || download?.error || statusMessage;
+        refreshCapture();
         refreshCuda();
     }
     function render(data) {
@@ -127,8 +220,12 @@
             model.add(new Option('自选本地 .bin', 'custom'));
         }
         model.value = selected;
+        apiKey.placeholder = data.hasApiKey ? '已保存 · 留空保持' : '尚未配置';
         if (!edited) {
             draftSwitch.checked = data.settings.lightweightDraft === true;
+            const defaults = {apiMode: 'local', apiProvider: 'bailian', apiOutput: 'transcript', apiRegion: 'beijing'};
+            for (const name of apiFields) find(apiId(name)).value = data.settings[name] ?? defaults[name] ?? '';
+            apiFallback.checked = data.settings.apiLocalFallback === true;
             for (const [id, property] of [['voiceBackend', 'backend'], ['voiceLanguage', 'language'], ['voiceTranslation', 'translation']])
                 find(id).value = data.settings[property];
             if (document.activeElement !== find('voiceCustomPath')) find('voiceCustomPath').value = data.settings.customPath;
@@ -142,13 +239,13 @@
         busy = true;
         const revision = saveRevision;
         try {
-            const data = await request(backend.value === 'cuda' ? '?checkCuda=true' : '');
+            const data = await request(backend.value === 'cuda' && (!cloudSelected() || apiFallback.checked) ? '?checkCuda=true' : '');
             if (revision === saveRevision && !saving) {
-                if (!info) errorMessage = '';
+                connectionError = '';
                 render(data);
             }
         }
-        catch (error) { if (revision === saveRevision && !saving) errorMessage = error.message; }
+        catch (error) { if (revision === saveRevision && !saving) connectionError = error.message; }
         finally { busy = false; refreshControls(); }
     }
     function markDraft() {
@@ -169,14 +266,18 @@
         refreshControls();
         try {
             const updated = await request('', 'PATCH', data);
+            connectionError = '';
             if (!keepDraft && submittedEdit === editRevision) edited = false;
+            if (data.apiKey !== undefined && apiKey.value === data.apiKey) apiKey.value = '';
+            if (data.clearApiKey) apiKey.value = '';
             render(updated);
         } catch (error) { errorMessage = error.message; }
         finally { saving = false; pendingMessage = ''; refreshControls(); }
     }
     enabledSwitch.addEventListener('click', () => {
-        const enabled = info?.settings.enabled !== true;
-        void save({ enabled }, true, enabled ? '正在开启队友语音…' : '正在关闭队友语音…');
+        const enabled = !teammateVoiceEnabled();
+        const update = enabled && compatibilityPending() ? { enabled, compatibilityCapture: true } : { enabled };
+        void save(update, true, enabled ? '正在开启队友语音…' : '正在关闭队友语音…');
     });
     testSwitch.addEventListener('click', () => {
         const testMode = info?.settings.testMode !== true;
@@ -186,9 +287,13 @@
         void save({
             model: model.value, customPath: field('voiceCustomPath'),
             backend: field('voiceBackend'), language: field('voiceLanguage'), translation: field('voiceTranslation'),
-            lightweightDraft: draftSwitch.checked
+            lightweightDraft: draftSwitch.checked,
+            ...Object.fromEntries(apiFields.map(name => [name, field(apiId(name))])),
+            ...(apiMode.value === 'deepseek' ? {} : { apiKey: apiKey.value.trim() }),
+            apiLocalFallback: apiFallback.checked
         }, false, '正在保存语音设置…');
     }
+    find('voiceApiClear').addEventListener('click', () => void save({ clearApiKey: true }, true, '正在清除语音 API 密钥…'));
     saveButton.addEventListener('click', savePreferences);
     form.addEventListener('submit', event => { event.preventDefault(); savePreferences(); });
     async function downloadModel(id) {

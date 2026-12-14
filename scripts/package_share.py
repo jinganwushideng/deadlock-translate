@@ -53,7 +53,7 @@ def main():
     package.mkdir(parents=True)
     for name in ('DeadlockTranslate.exe', 'DeadlockTranslate.staticwebassets.endpoints.json',
                  'dlt_translate_dir.vpk', 'pairing.key', 'Install.cmd', 'Uninstall.cmd',
-                 'Launch.cmd', 'Launch-Admin.cmd', 'Settings.cmd', 'Manage-Mod.ps1',
+                 'Launch.cmd', 'Launch-Admin.cmd', 'Settings.cmd', '打开浏览器设置.cmd', '导出游戏日志.cmd', 'Manage-Mod.ps1',
                  'Trust-Local-Https.ps1', 'Trust-Local-Https.cmd',
                  'Renew-Local-Https.cmd', 'Steam-Launch-Options.txt', 'web.config',
                  'build-info.json', 'USER-GUIDE.md', '使用说明-先读我.txt', 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md'):
