@@ -1,5 +1,7 @@
 {
-  "version": "0.7.7",
-  "buildId": "0.7.7-bb2961da20e4",
-  "sourceSha256": "bb2961da20e4258a66bdac3a97918f49b3a48f825050dc6cda50e33248b11e9a"
+  "version": "0.1.4",
+  "buildId": "0.1.4-84bbac208a82",
+  "sourceSha256": "84bbac208a825e70cf0dcd69d4333238f7f673c238929df1d26ebe78ed22d223",
+  "edition": "lite",
+  "releaseTag": "lite-v0.1.4"
 }

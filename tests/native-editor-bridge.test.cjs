@@ -3,10 +3,10 @@ let passed=0;function check(name,fn){fn();passed++;console.log('PASS '+name);}
 const id='e'.repeat(48);
 function active(){const w=world();w.root.__dltActiveSettingsWindow=new w.Panel('Panel','DltSettingsWindowHost',w.root);w.nativeEditorExchange=c=>({id:c.id,request:c.request,state:c.action==='claim'?'editing':c.action==='apply'?'applied':'cancelled',...c.action==='claim'?{label:'测试文本',value:'原始中文',multiline:true,maxLength:600}:{}});return w;}
 check('native editing reuses the healthy main HTML without creating another surface',()=>{
- const w=active(),bridge=w.chat.FindChildTraverse('DltBridge'),loads=w.urls.filter(x=>!x.url.includes('#')&&!x.url.includes('?')).length;
+ const w=active(),bridge=w.chat.FindChildTraverse('DltBridge'),loads=w.urls.filter(x=>!x.url.includes('#')).length;
  w.root.__dltNativeEditorCommand={id,request:1,action:'claim'};w.step(8);
  assert.equal(w.root.__dltNativeEditorReply.state,'editing');assert.equal(w.root.__dltNativeEditorReply.value,'原始中文');assert.equal(w.root.__dltNativeEditorCommand,null);
- assert(w.urls.every(x=>x.panel===bridge));assert.equal(w.urls.filter(x=>!x.url.includes('#')&&!x.url.includes('?')).length,loads);
+ assert(w.urls.every(x=>x.panel===bridge));assert.equal(w.urls.filter(x=>!x.url.includes('#')).length,loads);
 });
 check('Chinese editor text stays outside incoming/outgoing translation and diagnostic payloads',()=>{
  const w=active(),value='只属于设置草稿的中文'.repeat(40);w.root.__dltNativeEditorCommand={id,request:2,action:'apply',value};w.step(8);
@@ -20,7 +20,7 @@ check('closed or closing settings never send an orphaned editor draft',()=>{
 check('late previous replies cannot replace the current editor command',()=>{
  const w=active();w.silent=true;w.root.__dltNativeEditorCommand={id,request:1,action:'claim'};w.step(1);const old=w.packets.at(-1);
  // Silent fixtures retain the request URL but do not parse it, so recover the last envelope.
- const envelope=old?.nativeEditor?old:JSON.parse(decodeURIComponent(w.urls.at(-1).url.split('#')[1]));
+ const envelope=old?.nativeEditor?old:require('./helpers/bridge-wire.cjs').read(w.urls.at(-1).url);
  w.root.__dltNativeEditorCommand={id,request:2,action:'claim'};w.root.__dltNativeEditorReply=null;
  w.chat.FindChildTraverse('DltBridge').title='DLT:'+JSON.stringify({seq:envelope.seq,session:envelope.session,serverId:'fixture-server',results:[],outgoing:[],logAck:0,nativeEditor:{id,request:1,state:'editing',value:'过时草稿'},config:{enabled:true,incomingScope:'all_players',transport:'fragment',scanIntervalMs:200,outgoingEnabled:true,fontSize:17},capabilities:['native-settings-editor','diagnostic-logs']});
  w.silent=false;w.step(1);assert.equal(w.root.__dltNativeEditorReply,null);assert.equal(w.root.__dltNativeEditorCommand.request,2);

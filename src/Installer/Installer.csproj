@@ -1,13 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
-    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>DeadlockTranslate-Setup</AssemblyName><Version>0.7.7</Version>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>DeadlockTranslate-Setup</AssemblyName><Version>0.7.8</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest><EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="InstallerTests" />
     <InternalsVisibleTo Include="FirstSetupBridgeTests" />
+    <Compile Include="../Bridge/GameLogSnapshot.cs" Link="GameLogSnapshot.cs" />
+    <Compile Include="../Bridge/DiagnosticLogKinds.cs" Link="DiagnosticLogKinds.cs" />
+    <Compile Include="../Bridge/SupplementalLogs.cs" Link="SupplementalLogs.cs" />
     <Compile Include="../Bridge/BuildInfo.Generated.cs" Link="BuildInfo.Generated.cs" />
     <Compile Include="../Bridge/HotkeyChord.cs" Link="HotkeyChord.cs" />
     <Compile Include="../Bridge/CommunityLinks.cs" Link="CommunityLinks.cs" />

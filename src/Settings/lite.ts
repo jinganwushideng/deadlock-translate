@@ -67,7 +67,7 @@ async function api(path: string, method = 'GET', value?: unknown) {
     if (method === 'PUT' && path === 'terms') headers['If-Match'] = termsTag;
     const settingsRequest = path === 'terms' || path === 'config';
     const exportRequest = path === 'diagnostics/export';
-    const bounded = settingsRequest || exportRequest || path.startsWith('native-editor') || path.startsWith('hotkey/recording');
+    const bounded = settingsRequest || exportRequest || path === 'terms/preview' || path.startsWith('native-editor') || path.startsWith('hotkey/recording');
     const controller = bounded && typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), exportRequest ? 30000 : settingsRequest ? 10000 : 5000) : undefined;
     try {
@@ -171,8 +171,8 @@ function saveLiteTerms(retry = false) {
 const fields = [
     'enabled', 'incomingTargetLanguage', 'incomingSkipChinese', 'incomingCustomLanguage', 'incomingCustomLanguageCode', 'mode',
     'incomingTone', 'incomingCustomTone', 'outgoingTone', 'outgoingCustomTone',
-    'outgoingEnabled', 'outgoingTargetLanguage', 'outgoingCustomLanguage', 'outgoingCustomLanguageCode',
-    'outgoingHotkey', 'outgoingMode', 'outgoingDisplayMode', 'llmBaseUrl', 'model'
+    'outgoingEnabled','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier', 'outgoingTargetLanguage', 'outgoingCustomLanguage', 'outgoingCustomLanguageCode',
+    'outgoingHotkey', 'outgoingMode', 'outgoingDisplayMode', 'llmBaseUrl', 'model', 'heroNameCorrection'
 ];
 
 const modifiers = ['Ctrl', 'Alt', 'Shift'];
@@ -295,6 +295,7 @@ function refreshVisibility() {
     modelHint.textContent = override ? `当前${activePage === 'incoming' ? '接收' : '发送'}使用独立模型 ${override}，可在完整版更改。` : '';
 }
 
+function markSourcePreferences(){markConfigDraft();}
 function settingsValues() {
     const draft: Record<string, unknown> = {};
     for (const key of fields) {
@@ -302,6 +303,7 @@ function settingsValues() {
         draft[key] = key === 'outgoingDisplayMode' ? (element.checked ? 'bilingual' : 'translation')
             : element.type === 'checkbox' ? element.checked : element.value.trim();
     }
+    draft.disabledTermSources=Array.from(disabledSources.values());
     return draft;
 }
 
@@ -425,11 +427,11 @@ async function finishLeavingSettings() {
     }
     try { while (settingsInitialized && !configSaveFailed && (dirty || saving || nativeEditorSession)) await saveConfig(); }
     catch {
-        if (activePage !== 'incoming' && activePage !== 'outgoing') showLitePage('incoming');
+        if (!showsConfigSave(activePage)) showLitePage('incoming');
         return;
     }
     if (configSaveFailed && dirty) {
-        if (activePage !== 'incoming' && activePage !== 'outgoing') showLitePage('incoming');
+        if (!showsConfigSave(activePage)) showLitePage('incoming');
         return;
     }
     if (!inGame) { window.close(); return; }
@@ -438,6 +440,7 @@ async function finishLeavingSettings() {
 }
 
 bind('saveLite', () => saveConfig().catch(() => {}));
+bindTermsPreview(() => ({bilingual: current.bilingualNames !== false, nameStyle: current.chineseNameStyle === 'legacy' ? 'legacy' : 'current'}));
 bind('closeLite', leaveSettings);
 bind('reloadLiteConfig', async () => {
     const draft = JSON.stringify(settingsValues());
@@ -593,9 +596,13 @@ exportDiagnosticsButton.addEventListener('click', async () => {
 });
 
 const pages = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-lite-page]'));
+function showsConfigSave(page: string) {
+    return page === 'incoming' || page === 'outgoing' || page === 'glossary';
+}
+
 function showLitePage(page: string) {
     activePage = page;
-    const configPage = page === 'incoming' || page === 'outgoing';
+    const configPage = showsConfigSave(page);
     $('configSaveBadge').hidden = $('configSavePanel').hidden = $('saveLite').hidden = !configPage;
     $('termsSaveBadge').hidden = page !== 'glossary';
     for (const entry of pages) {
@@ -618,7 +625,8 @@ for (const button of pages) button.addEventListener('click', async () => {
 });
 
 function loadConfigFields(settings: {settings: Record<string, unknown>; revision: string; hasLlmKey: boolean}) {
-    current = settings.settings;
+    loadSourcePreferences(settings.settings.disabledTermSources);
+    current = {outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection: true, ...settings.settings};
     settingsRevision = settings.revision;
     for (const key of fields) {
         const element = input(key);

@@ -1,3 +1,4 @@
+const {waitForAutoSave}=require('./settings-fixture.cjs');
 // Isolated real development backend + headless settings page + local fake provider.
 // No game process, real credentials, trust-store writes or external HTTP requests.
 const {chromium}=require('playwright'),http=require('node:http'),net=require('node:net'),fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
@@ -49,6 +50,8 @@ async function ready(id,extra={}){for(let i=0;i<80;i++){const reply=await exchan
  await api('config','PUT',settings);
  browser=await chromium.launch({channel:'msedge',headless:true});const page=await browser.newPage({viewport:{width:1120,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/in-game/'+key);await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));
+  // Headless Edge has no native editor host. Use the supported direct-input mode.
+  await page.locator('[data-page="diagnostics"]').click();await page.locator('#nativeInputEnabled').uncheck();
  await page.locator('[data-page="outgoing"]').click();await page.waitForFunction(()=>document.querySelector('#outgoingItems').textContent.includes('41/80 字符'));
  check(true,'settings shows the current part character count against actual game limit');
  check((await page.locator('.outgoing-task[data-task-id="clipped"]').innerText()).includes('137 个字符未发送'),'settings distinguishes intentional single-part clipping from a failed send');
@@ -61,7 +64,7 @@ async function ready(id,extra={}){for(let i=0;i<80;i++){const reply=await exchan
  for(let i=1;i<10;i++)await page.locator('#addQuickMessage').click();
  check(await page.locator('#addQuickMessage').isDisabled()&&await page.locator('#quickMessageRows textarea').count()===10,'settings limits phrase editor to ten rows');
  for(let i=9;i>=1;i--)await page.locator('#quickMessageRows .quick-message-row').nth(i).getByRole('button',{name:'删除'}).click();
- await page.locator('[data-page="providers"]').click();await page.locator('#modelTab-outgoing').click();await page.locator('#outgoingModel').fill('other-send-model');await page.locator('#outgoingThinking').selectOption('');await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#saveState').textContent.includes('已保存'));
+ await page.locator('[data-page="providers"]').click();await page.locator('#llmIndependentProfiles').check();await waitForAutoSave(page);await page.locator('#modelTab-outgoing').click();await page.locator('#outgoingModel').fill('other-send-model');await page.locator('#outgoingThinking').selectOption('');await waitForAutoSave(page);
  const saved=(await api('config')).data.settings;check(saved.outgoingModel==='other-send-model'&&saved.outgoingThinking===null&&saved.incomingThinking===false,'profile saving preserves null inheritance and the other direction');
  await page.locator('[data-page="providers"]').click();await page.locator('#modelTab-incoming').click();
  // Reuse existing connection test control; its request must use the selected profile draft.

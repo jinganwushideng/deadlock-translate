@@ -1,3 +1,4 @@
+const {settingsAsset,waitForAutoSave}=require('./settings-fixture.cjs');
 const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),version=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
 let passed=0,record=null,starts=0,cancels=0,configSaves=0,savedConfig,failBegin=false,lastMode;
@@ -17,7 +18,7 @@ const server=http.createServer(async(req,res)=>{
   else if(url==='/api/outgoing')res.end(JSON.stringify({items:[],hotkey:diagnostics.hotkey,hotkeyAvailable:true}));
   else if(url==='/api/terms')res.end('[]');else res.end('{}');return;
  }
- const name=url==='/style.css'?'style.css':url==='/app.js'?'app.js':'index.html';res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',name)));
+ const name=settingsAsset(url);res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',name)));
 });
 function check(value,name){assert(value,name);passed++;console.log('PASS '+name);}
 (async()=>{
@@ -29,10 +30,11 @@ function check(value,name){assert(value,name);passed++;console.log('PASS '+name)
   await page.locator('#recordHotkey').click();check(lastMode===true&&record.state==='arming','in-game recording requests native arming');record={...record,state:'recording'};await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('请按组合键'));
   await page.evaluate(()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'w',code:'F11',altKey:true,bubbles:true})));
   check(await page.locator('#outgoingHotkey').inputValue()==='Ctrl+Enter','wrong Panorama DOM code F11 cannot change the binding');
+  await page.waitForTimeout(650);check(configSaves===0,'focus changes and arming alone never write configuration');
   record={...record,state:'completed',binding:'LAlt+W',label:'左 Alt＋W'};await page.waitForFunction(()=>document.querySelector('#outgoingHotkey').value==='LAlt+W');
   check(await page.locator('#chordAlt').inputValue()==='LAlt'&&await page.locator('#chordKey').inputValue()==='W','native result writes W and exact Alt side');
-  check(configSaves===0,'recording changes a draft without saving settings');check(await page.locator('#recordHotkey').innerText()==='录制快捷键','recording restores its button');
-  await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('设置已保存'));check(savedConfig.outgoingHotkey==='LAlt+W','explicit save persists the correct native chord');
+  check(!savedConfig||savedConfig.outgoingHotkey==='LAlt+W','recording never persists an intermediate chord');check(await page.locator('#recordHotkey').innerText()==='录制快捷键','recording restores its button');
+  await waitForAutoSave(page);check(configSaves===1&&savedConfig.outgoingHotkey==='LAlt+W','auto-save persists the correct native chord');
   await open(base+'/');await page.locator('#recordHotkey').click();check(lastMode===false,'browser recording uses the same native route with browser scope');record={...record,state:'completed',binding:'LAlt+Space',label:'左 Alt＋空格'};
   await page.waitForFunction(()=>document.querySelector('#outgoingHotkey').value==='LAlt+Space');check(true,'browser Alt+Space does not rely on DOM keyboard delivery');
   await page.locator('#chordAlt').selectOption('Alt');await page.locator('#chordCtrl').selectOption('');await page.locator('#chordKey').selectOption('W');check(await page.locator('#outgoingHotkey').inputValue()==='Alt+W','manual Alt+W selection works without any key event');

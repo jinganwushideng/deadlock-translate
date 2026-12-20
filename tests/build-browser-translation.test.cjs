@@ -15,7 +15,7 @@ const button = panel('DltListTranslate', root), bridge = panel('DltListBridge', 
 const status = panel('DltListStatus', root), search = panel('SearchTextEntry', root);
 scene.__dltBuildTextConfig = { enabled: true, revision: 'r1' };
 list.FindChildrenWithClassTraverse = () => rows;
-bridge.SetURL = url => { if (url.includes('#')) sent.push(JSON.parse(decodeURIComponent(url.split('#')[1]))); };
+bridge.SetURL = url => { if (url.includes('#dlt=')) sent.push(require('./helpers/bridge-wire.cjs').read(url)); else if (url.startsWith('https://') && !url.includes('#')) bridge.title = 'DLTBUILD:ready'; };
 function row(id, title) { const p = panel(id, list); panel('DltListName', p, title); panel('DltListNameTranslation', p); return p; }
 rows = [row('row1', 'Plan A'), row('row2', 'Plan B')];
 const scope = { Date: { now: () => now }, $: { GetContextPanel: () => root, Schedule: (_, fn) => queue.push(fn) } };

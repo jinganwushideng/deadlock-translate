@@ -42,7 +42,7 @@ function fixture(autoEnabled, withText = true, initialTitle = 'Build title') {
     const status = panel('DltBuildProgressText', progress);
     bridge.SetURL = url => {
         navigations.push(url);
-        if (url.includes('#')) sent.push(JSON.parse(decodeURIComponent(url.split('#')[1])));
+        if (url.includes('#dlt=')) sent.push(require('./helpers/bridge-wire.cjs').read(url)); else if (url.startsWith('https://') && !url.includes('#')) bridge.title = 'DLTBUILD:ready';
     };
     const scope = { Date: { now: () => now }, $: {
         GetContextPanel: () => root,

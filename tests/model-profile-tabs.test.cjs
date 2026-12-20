@@ -1,3 +1,4 @@
+const {settingsAsset,waitForAutoSave}=require('./settings-fixture.cjs');
 const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');let passed=0,saves=0,calls=0,delay=0,saveDelay=0,failSave=false,lastDraft;
 const settings={mode:'quality',fastProvider:'bing',model:'common-model',llmBaseUrl:'https://fixture.invalid/v1',llmThinkingEnabled:true,llmThinkingApi:'deepseek',llmStreaming:false,llmMaxTokens:4096,llmIndependentProfiles:false,incomingModel:'receive-model',incomingThinking:false,outgoingModel:'send-model',outgoingThinking:true,outgoingHotkey:'LAlt+Space',outgoingEnabled:true,incomingTargetLanguage:'zh-Hans',outgoingTargetLanguage:'en',incomingScope:'all_players',fontSize:17,scanIntervalMs:200};
@@ -9,14 +10,14 @@ const server=http.createServer(async(req,res)=>{
  else if(url==='/api/terms')res.end('[]');
  else if(url==='/api/outgoing')res.end('{"items":[]}');
  else if(url==='/api/status')res.end('{"engine":{"messages":0,"pending":0,"connected":true},"terms":0}');
- else if(url==='/app.js'||url==='/style.css'){res.setHeader('Content-Type',url.endsWith('.js')?'text/javascript':'text/css');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',url.slice(1))));}
+ else if(settingsAsset(url)!=='index.html'){res.setHeader('Content-Type',url.endsWith('.js')?'text/javascript':'text/css');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',url.slice(1))));}
  else{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot/index.html')));}
 });
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({channel:'msedge',headless:true});try{
  const page=await browser.newPage({viewport:{width:1280,height:1080}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/in-game/fixture');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));
  check(await page.locator('#overview > article').count()===3&&await page.locator('#overview input,#overview select,#overview textarea').count()===0,'overview contains status, community and navigation without hidden configuration forms');
- check(await page.locator('nav [data-page]').count()===9,'settings expose nine clear categories');
+ check(await page.locator('nav [data-page]').count()===10,'settings expose ten clear categories');
  const expected={mode:'incoming',incomingTone:'incoming',incomingTargetLanguage:'incoming',outgoingTone:'outgoing',outgoingTargetLanguage:'outgoing',outgoingSeparateBilingual:'outgoing',outgoingHotkey:'shortcuts',quickMessageRows:'shortcuts',llmBaseUrl:'providers',incomingModel:'providers',outgoingModel:'providers',testText:'providers',chineseNameStyle:'glossary',termSearch:'glossary',incomingFeedPosition:'appearance',fontSize:'appearance',scanIntervalMs:'performance',llmConcurrency:'performance',outgoingConcurrency:'performance',performanceStatus:'performance',transport:'diagnostics',exportDiagnostics:'diagnostics',adminRestart:'diagnostics',stop:'diagnostics',llmRequests:'diagnostics',buildStatus:'diagnostics'};
  check(await page.evaluate(mapping=>Object.entries(mapping).every(([id,page])=>document.getElementById(id)?.closest('section.page')?.id===page),expected),'settings live in their intended category');
  check(await page.evaluate(()=>{const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return ids.length===new Set(ids).size;}),'moving controls introduces no duplicate IDs');
@@ -44,30 +45,33 @@ const server=http.createServer(async(req,res)=>{
  await page.locator('#llmIndependentProfiles').uncheck();
  check(await page.locator('#modelTab-common').getAttribute('aria-selected')==='true'&&await page.locator('#modelTab-incoming').isDisabled(),'turning off switches back to common');
  check(await page.locator('#incomingModel').inputValue()==='new-receive-model','turning off retains independent drafts');
- await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#saveState').textContent.includes('已保存'));
+ await waitForAutoSave(page);
  check(settings.llmIndependentProfiles===false&&settings.incomingModel==='new-receive-model','saving disabled switch retains independent values');
  check(settings.outgoingHotkey==='LAlt+Space'&&settings.incomingTargetLanguage==='zh-Hans'&&settings.outgoingTargetLanguage==='en','saving one category preserves values in other categories');
  await page.reload();await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));await page.locator('[data-page="providers"]').click();
  check(!await page.locator('#llmIndependentProfiles').isChecked()&&await page.locator('#incomingModel').inputValue()==='new-receive-model','disabled choice and retained draft survive reload');
- await page.locator('#llmIndependentProfiles').check();await page.locator('#modelTab-common').focus();await page.keyboard.press('ArrowRight');
+ const beforeEnable=saves;await page.locator('#llmIndependentProfiles').check();await page.locator('#modelTab-common').focus();await page.keyboard.press('ArrowRight');
  check(await page.locator('#modelTab-incoming').getAttribute('aria-selected')==='true','arrow navigation changes active profile');
  await page.keyboard.press('End');check(await page.locator('#modelTab-outgoing').getAttribute('aria-selected')==='true','End key reaches last enabled tab');
- await page.locator('#modelTab-incoming').click();await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#saveState').textContent.includes('已保存'));
- check(settings.llmIndependentProfiles===true&&saves===2,'enable switch persists without changing other profiles');
+ await page.locator('#modelTab-incoming').click();await waitForAutoSave(page);
+ check(settings.llmIndependentProfiles===true&&saves===beforeEnable+1,'enable switch persists without changing other profiles');
  const shot=async name=>{await page.locator('.model-profile-toolbar').scrollIntoViewIfNeeded();const top=await page.locator('.model-profile-toolbar').boundingBox(),bottom=await page.locator('#llmApiReport').boundingBox(),buttons=await page.locator('#testLlmConfig').boundingBox();await page.screenshot({path:path.join(root,'artifacts',name),clip:{x:Math.max(0,top.x-10),y:top.y-8,width:Math.min(top.width+20,1280-top.x),height:(bottom?.y+bottom?.height||buttons.y+buttons.height)-top.y+18}});};
  await shot('model-profile-tabs-wide.png');
  await page.setViewportSize({width:510,height:1100});await page.locator('.model-profile-toolbar').scrollIntoViewIfNeeded();check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'tabs and adjacent switch fit narrow settings');await page.locator('#llmServiceCard').screenshot({path:path.join(root,'artifacts/model-profile-tabs-narrow.png')});
  await page.setViewportSize({width:1040,height:700});await page.locator('nav [data-page="diagnostics"]').click();check(await page.locator('#diagnostics').isVisible()&&await page.locator('nav [data-page="diagnostics"]').evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}),'last sidebar category remains reachable on short desktop windows');
  await page.locator('nav [data-page="overview"]').click();await page.setViewportSize({width:510,height:900});await page.screenshot({path:path.join(root,'artifacts/settings-overview-organized-narrow.png'),fullPage:true});
  await page.setViewportSize({width:1040,height:700});await page.locator('[data-page="incoming"]').click();await page.locator('#incomingTone').selectOption('concise');
- check((await page.locator('#sidebarSaveState').innerText()).includes('未保存'),'editing any category marks sidebar save state dirty');
- saveDelay=300;const count=saves;await page.locator('#saveSidebar').click();await page.waitForFunction(()=>document.querySelector('#saveSidebar').disabled&&document.querySelector('#save').disabled);
- await page.evaluate(()=>document.querySelector('#save').click());await page.waitForFunction(()=>document.querySelector('#sidebarSaveState').textContent.includes('已保存'));
- check(saves===count+1&&settings.incomingTone==='concise','sidebar and footer share one save operation across categories');
- check(!await page.locator('#saveSidebar').isDisabled()&&!await page.locator('#save').isDisabled(),'both save controls recover after success');saveDelay=0;
- failSave=true;await page.locator('#incomingTone').selectOption('literal');await page.locator('#saveSidebar').click();await page.waitForFunction(()=>document.querySelector('#sidebarSaveState').textContent.includes('保存失败'));
+ check((await page.locator('#autoSaveStatus').innerText()).includes('等待自动保存'),'editing marks the draft dirty');
+ saveDelay=300;const count=saves;
+ await page.waitForFunction(()=>document.querySelector('#autoSaveStatus').textContent.includes('正在自动保存'));
+ await waitForAutoSave(page);
+ check(saves===count+1&&settings.incomingTone==='concise','a single edit triggers one save');
+ check(await page.locator('#retrySave').isHidden(),'retry hidden after success');saveDelay=0;
+ failSave=true;await page.locator('#incomingTone').selectOption('literal');
+ await page.waitForFunction(()=>document.querySelector('#autoSaveStatus').textContent.includes('保存失败'));
  check(await page.locator('#incomingTone').inputValue()==='literal'&&settings.incomingTone==='concise','failed save preserves draft and keeps saved data unchanged');
- check(!await page.locator('#saveSidebar').isDisabled()&&!await page.locator('#save').isDisabled(),'both save controls recover after failure');failSave=false;
+ failSave=false;await page.locator('#retrySave').click();await waitForAutoSave(page);
+ check(settings.incomingTone==='literal'&&await page.locator('#retrySave').isHidden(),'retry commits the retained draft');
  check(errors.length===0,'no page errors from profile tab controls');
  fs.writeFileSync(path.join(root,'artifacts/model-profile-tabs-tests.json'),JSON.stringify({passed,realBackend:false,cloudCalls:false,uiSaves:saves,fixtureChecks:calls},null,2));
  }finally{await browser.close();server.close();}})().catch(e=>{console.error(e);server.close();process.exitCode=1;});

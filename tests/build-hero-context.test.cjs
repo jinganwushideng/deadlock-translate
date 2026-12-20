@@ -33,7 +33,7 @@ function details(parent,id,name,buildId) {
     f.panel('DltBuildTitleTranslation',root).visible=false;f.panel('DltBuildNoteTranslation',root).visible=false;
     const actions=f.panel('actions',root);f.panel('DltBuildTranslate',actions);
     const bridge=f.panel('DltBuildBridge',root),sent=[];
-    bridge.SetURL=url=>{if(url.includes('#'))sent.push(JSON.parse(decodeURIComponent(url.split('#')[1])));};
+    bridge.SetURL=url=>{if (url.includes('#dlt=')) sent.push(require('./helpers/bridge-wire.cjs').read(url)); else if (url.startsWith('https://') && !url.includes('#')) bridge.title = 'DLTBUILD:ready';};
     const progress=f.panel('DltBuildProgress',root);f.panel('DltBuildProgressFill',progress);f.panel('DltBuildProgressText',progress);
     root.FindChildrenWithClassTraverse=type=>type==='BuildID'?[{text:'Build ID: '+buildId}]:type==='Version'?[{text:'Version: 1'}]:[];
     f.initializePanel(root);

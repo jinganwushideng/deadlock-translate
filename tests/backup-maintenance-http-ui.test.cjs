@@ -1,10 +1,10 @@
 // Isolated local backend, disposable backup files, no game or translation API calls.
-const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process'),{chromium}=require('playwright');
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process'),{chromium}=require('playwright');
 const root=path.resolve(__dirname,'..'),runtime=process.env.DLT_TEST_RUNTIME||path.join(root,'artifacts/backup-maintenance-build'),state=path.join(root,'artifacts','backup-maintenance-http-'+Date.now());fs.mkdirSync(state,{recursive:true});
 const key=crypto.randomBytes(24).toString('hex'),pairing=path.join(state,'pairing.key');fs.writeFileSync(pairing,key);
 fs.writeFileSync(path.join(state,'settings.json'),'{}');
 let passed=0,child,browser,base,headers;const sleep=ms=>new Promise(r=>setTimeout(r,ms));const check=(v,n)=>{assert(v,n);passed++;console.log('PASS '+n);};
-const port=()=>new Promise(resolve=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
+const {localPortPair,waitForBackend}=require('./helpers/backend-startup.cjs');
 const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
 function backup(n,legacy=false){
  const folder=path.join(state,'backups',`update-20261021-${String(n).padStart(9,'0')}-${n.toString(16).padStart(32,'0')}`),vpk=Buffer.from('old fixture vpk '+n);
@@ -17,14 +17,30 @@ async function api(name,method='GET',data){const r=await fetch(base+'/api/'+name
 (async()=>{try{
  const folders=[1,2,3,4].map(n=>backup(n)),legacy=backup(5,true);
  const other=path.join(state,'backups','steam-launch');fs.mkdirSync(other);fs.writeFileSync(path.join(other,'config.vdf'),'unrelated fixture');
- const p=await port(),tls=await port();base='http://localhost:'+p;
+ const [p,tls]=await localPortPair();base='http://localhost:'+p;
  child=spawn(path.join(runtime,'DeadlockTranslate.exe'),['--no-shell','--no-hotkey','--data-dir',state,'--pairing-file',pairing,'--port',String(p),'--https-port',String(tls)],{cwd:runtime,windowsHide:true,stdio:['ignore','pipe','pipe']});const output=fs.createWriteStream(path.join(state,'backend.log'));child.stdout.pipe(output);child.stderr.pipe(output);
- for(let i=0;i<150;i++){try{if((await fetch(base+'/health')).ok)break;}catch{}await sleep(100);}
+ try {
+  await waitForBackend(child,p,tls);
+ } catch (error) {
+  // Include the sanitized startup event even when a WinExe writes nothing to stderr.
+  const log=path.join(state,'logs','runtime-current.jsonl');
+  if(fs.existsSync(log)){
+   for(const line of fs.readFileSync(log,'utf8').split(/\r?\n/)){
+    let entry;
+    try{entry=JSON.parse(line);}catch{continue;}
+    if(entry.event==='StartupFailed'){
+     const {stage,reason,failureType,win32Error}=entry.data||{};
+     console.error('StartupFailed', {stage,reason,failureType,win32Error});
+    }
+   }
+  }
+  throw error;
+ }
  const login=await fetch(base+'/in-game/'+key),cookie=login.headers.getSetCookie().map(v=>v.split(';')[0]).join(';');headers={Cookie:cookie,Origin:base,'Content-Type':'application/json','X-DLT-Request':'1'};
  check((await fetch(base+'/api/backups')).status===401,'inventory requires authenticated settings session');
  check((await fetch(base+'/api/backups/cleanup',{method:'POST',headers:{...headers,Origin:'https://untrusted.example'},body:'{}'})).status===403,'cleanup rejects foreign origin');
  check((await api('backups/cleanup','POST',{planToken:'invalid',includeLegacy:false})).status===400,'cleanup rejects absent or invalid preview token');
- const results=await Promise.all([api('backups'),api('backups')]);check(results.some(r=>r.status===409)&&results.some(r=>r.status===200),'concurrent expensive inventories are bounded');
+ const results=await Promise.all([api('backups'),api('backups')]);check(results.some(r=>r.status===409&&r.data.error.includes('正在进行'))&&results.some(r=>r.status===200),'concurrent expensive inventories are bounded');
  const before=(await api('backups')).data;check(before.cleanupCount===2&&before.protectedCount===2,'API previews keep-two policy with historical and other backups protected');
  browser=await chromium.launch({headless:true,channel:'msedge'});const context=await browser.newContext({viewport:{width:1300,height:900}});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));let reads=0;page.on('request',r=>{if(r.url().includes('/api/backups'))reads++;});
  await page.goto(base+'/in-game/'+key);await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));await page.locator('[data-page="diagnostics"]').click();await page.locator('#backupMaintenanceCard').scrollIntoViewIfNeeded();await sleep(600);
@@ -48,5 +64,8 @@ async function api(name,method='GET',data){const r=await fetch(base+'/api/'+name
  await page.setViewportSize({width:640,height:760});await page.locator('#backupMaintenanceCard').scrollIntoViewIfNeeded();check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'maintenance controls fit narrow settings window');
  await page.screenshot({path:path.join(state,'backup-maintenance-narrow.png'),fullPage:true});check(errors.length===0,'settings have no browser runtime errors');
  fs.writeFileSync(path.join(state,'result.json'),JSON.stringify({passed,gameTested:false,realBackupsTouched:false},null,2));console.log(JSON.stringify({passed,artifacts:state}));
- }finally{if(browser)await browser.close();if(child){try{await api('stop','POST',{});}catch{}await sleep(500);if(child.exitCode===null)child.kill();}}
+ }finally{if(browser)await browser.close();if(child && child.exitCode===null && !child.signalCode){
+  if(headers){try{await api('stop','POST',{});}catch{}await sleep(500);}
+  if(child.exitCode===null && !child.signalCode)child.kill();
+ }}
 })().catch(e=>{console.error(e);process.exitCode=1;});

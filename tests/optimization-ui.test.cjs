@@ -1,3 +1,4 @@
+const {settingsAsset}=require('./settings-fixture.cjs');
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 (async()=>{
  const root=path.resolve(__dirname,'..'),settings={enabled:true,incomingScope:'all_players',mode:'hybrid',fastProvider:'bing',azureRegion:'',llmBaseUrl:'https://fixture.invalid/v1',model:'fixture',fontSize:17,bilingualNames:true,scanIntervalMs:200,llmConcurrency:4,fastConcurrency:4,outgoingConcurrency:3,outgoingQueueLimit:12,fastTimeoutSeconds:5,llmTimeoutSeconds:30,transport:'fragment',outgoingEnabled:true,outgoingMode:'auto',outgoingDisplayMode:'bilingual',outgoingTimeoutSeconds:30,outgoingFallbackFast:false};
@@ -16,8 +17,8 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
     if(p==='/api/outgoing'){active++;maxActive=Math.max(maxActive,active);try{if(slow)await new Promise(r=>setTimeout(r,2200));return await route.fulfill({json:{hotkeyAvailable:true,items}});}finally{active--;}}
     return route.fulfill({json:{}});
    }
-   const file=p==='/app.js'?'app.js':p==='/style.css'?'style.css':'index.html';
-   return route.fulfill({body:fs.readFileSync(path.join(root,'src/Bridge/wwwroot',file)),contentType:file==='app.js'?'text/javascript':file==='style.css'?'text/css':'text/html'});
+   const file=settingsAsset(p);
+   return route.fulfill({body:fs.readFileSync(path.join(root,'src/Bridge/wwwroot',file)),contentType:file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html'});
   });
   await page.goto('http://dlt.test/');await page.waitForFunction(()=>document.querySelector('#diagnosticsSummary').textContent.includes('通信正常'));
   await page.locator('[data-page="outgoing"]').click();await page.locator('[data-task-id="one"]').waitFor();
@@ -31,7 +32,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
   assert.equal(await page.locator('.outgoing-task').first().getAttribute('data-task-id'),'two');
   items=items.filter(i=>i.id!=='two');await page.waitForFunction(()=>!document.querySelector('[data-task-id="two"]'));assert(await page.evaluate(()=>window.savedRow===document.querySelector('[data-task-id="one"]')));
   slow=true;await page.waitForTimeout(3800);assert.equal(maxActive,1,'slow polling must not overlap');slow=false;await page.waitForTimeout(2300);
-  await page.locator('[data-page="diagnostics"]').click();phase='certificate-untrusted';await page.locator('#checkConnection').click();assert((await page.locator('#diagnosticsSummary').textContent()).includes('信任本机证书'));
+  await page.locator('[data-page="diagnostics"]').click();phase='certificate-untrusted';await page.locator('#checkConnection').click();await page.waitForFunction(()=>document.querySelector('#diagnosticsSummary').textContent.includes('信任本机证书'));
   assert.deepEqual(errors,[]);
   fs.writeFileSync(path.join(root,'artifacts/optimization-ui-tests.json'),JSON.stringify({passed:7,scope:'mock HTTP + real Edge DOM; stable row/button identity, focus preservation, keyed updates/removal, non-overlapping polling and diagnostics'},null,2));console.log('PASS 7 incremental settings UI checks');
  }finally{await browser.close();}

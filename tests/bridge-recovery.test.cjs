@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 let passed=0,failed=0;
 function check(name,fn){try{fn();passed++;console.log('PASS '+name);}catch(e){failed++;console.error('FAIL '+name+': '+e.message);}}
 const bridge=w=>w.chat.FindChildTraverse('DltBridge');
-const loads=w=>w.urls.filter(x=>!x.url.includes('#')&&!x.url.includes('?')).length;
+const loads=w=>w.urls.filter(x=>!x.url.includes('#')).length;
 function line(w,text){const P=w.Panel,r=new P('Panel','',w.chat.FindChildTraverse('ChatMessages'),'ChatMessage'),body=new P('Panel','',r,'MessageBody'),source=new P('Panel','MessageSource',body);new P('Label','',source,'ChannelName').text='[ALLIES]';new P('Label','',source,'SenderName').text='peer';new P('Label','',new P('Panel','MessageContents',body)).text=text;return r;}
 check('missing owned HTML bridge is rebuilt without reconstructing native chat',()=>{const w=world(),chat=w.chat,b=bridge(w),before=w.packets.length;w.destroy(b);chat.children=chat.children.filter(p=>p!==b);w.step(6);assert(bridge(w)&&bridge(w)!==b);assert.equal(w.chat,chat);assert(w.packets.length>before);assert(w.packets.some(p=>p.logs.some(e=>e.code==='bridge-rebuilt')));});
 check('a valid detached old bridge does not block binding its replacement',()=>{const w=world(),old=bridge(w);w.chat.children=w.chat.children.filter(p=>p!==old);old.parent=null;const fresh=new w.Panel('HTML','DltBridge',w.chat);w.step(6);assert(w.urls.some(x=>x.panel===fresh));assert(old.IsValid());});

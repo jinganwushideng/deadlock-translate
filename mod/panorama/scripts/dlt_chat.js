@@ -3,7 +3,7 @@
 // Separately maintained DeadlockTranslate implementation.
 // Independent Panorama adapter. No OCR, process memory access or console-based chat sending.
 // Pairing value is generated locally by the build; it is not a provider API key.
-var BUILD_ID = '0.7.7-bb2961da20e4';
+var BUILD_ID = '0.1.4-84bbac208a82';
 var LITE = false;
 var CLIENT_VERSION = BUILD_ID.split('-')[0];
 var DLTOpenSettings = function () {};
@@ -26,10 +26,12 @@ var DLTChatInputChanged = function () {};
     var base = 'https://localhost:17866/bridge/__PAIRING__';
     var loopbackHost = 'localhost', initialLoads = 0;
     var heroLabels = {}; // __DLT_HERO_LABELS__
+    var draftIcons = {}; // __DLT_DRAFT_ICONS__
+    var draftHint = null, draftHost = null, draftSlots = [], draftRows = [], nextHintAt = 0, draftHintsSupported = false, draftHintsVisible = false;
     var state = { session: String(Date.now()) + '-' + String(Math.random()).slice(2), seq: 0, serial: 0,
         chat: null, chats: [], lobby: null, bridge: null, pending: null, records: [], recordsById: Object.create(null), outbox: [], render: [], hud: [],
         online: false, initialized: false, openSettings: false, nextConnect: 0, nextDiscovery: 0, nextMenuProbe: 0, menuProbeMisses: 0, discoveryWalk: null, discoveryIndex: {}, performanceBuckets: [], nextSceneCheck: 0, resumeAt: 0, nextBridgeCreate: 0, titleSamples: [], lastReplyAt: 0,
-        nextHeartbeat: 0, preview: null, previewRoot: null, nextPoll: 0, nextNavigation: 0, nextMetrics: 0, nextScan: 0, hotkeySeen: 0, outgoingQueue: [], outgoingSent: [], outgoingPartAcks: [], nextSendAt: 0, outgoingKnown: {},
+        configStamp: 0, nextHeartbeat: 0, preview: null, previewRoot: null, nextPoll: 0, nextNavigation: 0, nextMetrics: 0, nextScan: 0, hotkeySeen: 0, outgoingQueue: [], outgoingSent: [], outgoingPartAcks: [], nextSendAt: 0, outgoingKnown: {},
         outgoingRefused: [], recentOwn: [], feed: null, feedSlots: [], feedChecks: [], feedMode: 'native', showOwnDisplay: true, nextFeedCreate: 0, hudRetries: [], nativeChecks: [], nativeLocalSerial: 0, extraHudRoots: [], hudSearch: null, pollCursor: 0, hudPollCursor: 0,
         config: { enabled: true, translateOwn: false, fontSize: 17, scanIntervalMs: 200, transport: 'fragment',
             incomingDisplayMode: 'native', incomingShowOwnTranslations: true, incomingFeedSeconds: 8, incomingFeedLines: 3, incomingShowHeroName: true, incomingShowAccountName: true, incomingHeroNamePosition: 'before', incomingOpacity: 90, incomingFeedWidth: 340, incomingFeedPosition: 'center-left', incomingFeedOffsetX: 28, incomingFeedOffsetY: 0,
@@ -37,7 +39,8 @@ var DLTChatInputChanged = function () {};
         chatTarget: { readable: false, panel: null, source: '', evidencePanel: null, conflict: false, epoch: 0, lastNative: '', lastLabel: '', changes: 0 },
         channelLog: [], echoes: [], outgoingStatus: [], statusSerial: 0, statusSupported: false, turn: 0, channelFault: '', backendDisplayMode: true, partyAvailable: false, multiLanguageAvailable: false,
         pendingHotkey: null, drafts: [], liveDraft: null, sendLanguageRevision: null, closeWatch: null, nativeSettleUntil: 0, nativeClosedAt: 0, outgoingOrdinal: 0, forcePoll: false, logs: [], logSeq: 0, diagSupported: false,
-        heroRoster: [], heroTeams: [], nextHeroRoster: 0, heroRosterCount: -1, voiceCards: [],
+        heroRoster: [], heroRosterSupported: false, heroCorrection: null,
+        heroTeams: [], nextHeroRoster: 0, heroRosterCount: -1, voiceCards: [],
         metrics: { scans: 0, rows: 0, submitted: 0, rendered: 0, bridges: 0, errors: 0, maxScanMs: 0,
             regularRows: 0, hudRows: 0, hudContainers: 0, hudRebinds: 0, hudRendered: 0, hudRecovered: 0, hudHostRepairs: 0, hudHiddenRepairs: 0, hudBindings: 0, hudExpiredResults: 0, hudDeferredScans: 0, hudWaits: 0, hudRetryRecovered: 0, hudNativeExpired: 0, hudPanelGone: 0, hudRetryDropped: 0, feedRendered: 0, feedExpired: 0, feedDropped: 0, gameLogDrops: 0, lobbyRows: 0, skippedSelf: 0, skippedUnknown: 0, sendAttempts: 0, sendErrors: 0,
             channelWaits: 0, channelRetargets: 0, channelFaults: 0, hotkeyDrops: 0, classChannelReads: 0, localEchoReused: 0 } };
@@ -147,6 +150,9 @@ var DLTChatInputChanged = function () {};
     function dispose() {
         if (stopped) return;
         stopped = true;
+        resetDraftHints();
+        try { if (valid(draftHost)) draftHost.DeleteAsync(0); } catch (_) {}
+        draftRows = []; draftSlots = []; draftHost = null;
         loopGeneration++;
         if (scheduled !== null && $.CancelScheduled) { try { $.CancelScheduled(scheduled); } catch (_) {} }
         if (closeGuard !== null && $.CancelScheduled) { try { $.CancelScheduled(closeGuard); } catch (_) {} }
@@ -257,8 +263,40 @@ var DLTChatInputChanged = function () {};
     // Native submit retains its controller target when input closes, even if its
     // presentation classes temporarily disappear. Scope this evidence to the exact
     // controller/input and invalidate it synchronously on every native focus event.
+    var nextDraftRead = 0, lastEditAt = 0, draftFocused = false;
+    // The native control can stay expanded while another panel owns the keyboard.
+    // Older controls without a focus API still use the existing expanded signal.
+    function canReadHints() {
+        try { return !state.input.BHasKeyFocus || !!state.input.BHasKeyFocus(); }
+        catch (_) { return true; }
+    }
+    function wakeDraft(now) {
+        lastEditAt = now;
+        nextDraftRead = 0;
+        state.nextPoll = Math.min(state.nextPoll, now + 80);
+    }
+    function sampleDraft(open, now) {
+        var focused = open && canReadHints();
+        if (draftFocused !== focused || open !== state.lastOpenReported) {
+            draftFocused = focused;
+            wakeDraft(now);
+            state.forcePoll = true;
+        }
+        if (!open) {
+            if (state.liveDraft && state.liveDraft.value) rememberDraft('closed');
+            return;
+        }
+        // Events take the immediate path. Retain a bounded fallback for silent
+        // native edits, channel changes and rebuilt panels without observers.
+        if (now < nextDraftRead && state.liveDraft && state.liveDraft.input === state.input &&
+            !state.pendingHotkey && !state.closeWatch) return;
+        rememberDraft();
+        nextDraftRead = now + (!focused ? 600 : now - lastEditAt < 750 ? 50 : 250);
+    }
     DLTChatInputFocused = function () {
         if (stopped) return;
+        resetDraftHints();
+        wakeDraft(Date.now());
         state.chatTarget.epoch++; state.nativeClosedAt = 0; state.nativeSettleUntil = Date.now() + 250;
         rememberDraft();
     };
@@ -269,12 +307,216 @@ var DLTChatInputChanged = function () {};
         var value = mode === 'closed' ? '' : text(input).trim();
         var channel = value ? nativeChannel() || labelChannel() : '';
         if (!previous || previous.epoch !== epoch || previous.value !== value || previous.channel !== channel || previous.input !== input) {
-            previous = {at:now, epoch:epoch, value:value, channel:channel, input:input, used:false, proof:channel?capturedChannelProof(channel):null};
+            var same = previous && !previous.used && previous.value && value && previous.epoch === epoch &&
+                previous.channel === channel && previous.input === input;
+            var choices = same ? previous.choices : {all:false, names:[], views:[]};
+            previous = {at:now, epoch:epoch, value:value, channel:channel, input:input, used:false, choices:choices, proof:channel?capturedChannelProof(channel):null,
+                heroCorrectionToken: captureCorrectionToken()};
             state.drafts.push(previous); state.liveDraft = previous;
+            if (mode !== 'closed') wakeDraft(now);
         }
-        while (state.drafts.length && (state.drafts.length > 128 || now - state.drafts[0].at >= 5500)) state.drafts.shift();
+        while (state.drafts.length > 1 && (state.drafts.length > 128 || now - state.drafts[0].at >= 5500)) state.drafts.shift();
     }
-    DLTChatInputChanged = function () { if (!stopped && inputOpen()) rememberDraft(); };
+    DLTChatInputChanged = function () {
+        if (stopped) return;
+        var open = inputOpen();
+        if (open) rememberDraft();
+        updateDraftHints(open, Date.now());
+    };
+
+    var mountedControls = null, paintedHints = [];
+    function hideDraftHints() {
+        paintedHints = [];
+        if (!draftHintsVisible) return;
+        draftHintsVisible = false;
+        try {
+            if (valid(draftHost)) draftHost.visible = false;
+            context.SetHasClass('DltHintsOne', false);
+            context.SetHasClass('DltHintsTwo', false);
+        } catch (_) {}
+    }
+    function resetDraftHints() {
+        draftHint = null;
+        hideDraftHints();
+    }
+    function hintElement(type, parent, className, id) {
+        var panel = $.CreatePanel(type, parent, id || '');
+        panel.hittest = false; panel.hittestchildren = false;
+        if (panel.SetAcceptsFocus) panel.SetAcceptsFocus(false);
+        if (panel.SetAcceptsInput) panel.SetAcceptsInput(false);
+        if (type === 'Label') panel.html = false;
+        panel.AddClass(className);
+        return panel;
+    }
+    function ensureDraftHost() {
+        var controls = find(context, 'ChatControls');
+        var parent = valid(controls) ? controls.GetParent() : null;
+        if (!valid(parent) || !parent.MoveChildBefore) return false;
+        if (valid(draftHost) && draftHost.GetParent() !== parent) {
+            draftHost.visible = false;
+            draftHost.DeleteAsync(0);
+            draftHost = null;
+        }
+        if (!valid(draftHost)) {
+            draftRows = []; draftSlots = [];
+            mountedControls = null;
+            draftHost = hintElement('Panel', parent, 'DltTermHints', 'DltTermHints');
+            draftHost.visible = false;
+        }
+        if (mountedControls !== controls) {
+            parent.MoveChildBefore(draftHost, controls);
+            mountedControls = controls;
+        }
+        return true;
+    }
+    function hintSlot(index) {
+        if (draftSlots[index]) return draftSlots[index];
+        var n = Math.floor(index / 3);
+        var row = draftRows[n] || (draftRows[n] = hintElement('Panel', draftHost, 'DltHintRow'));
+        var card = hintElement('Panel', row, 'DltHintCard');
+        var icon = hintElement('Image', card, 'DltHintIcon');
+        var fallback = hintElement('Label', card, 'DltHintFallback');
+        fallback.text = '词';
+        var copy = hintElement('Panel', card, 'DltHintCopy');
+        return draftSlots[index] = { card: card, icon: icon, fallback: fallback,
+            zh: hintElement('Label', copy, 'DltHintZh'), en: hintElement('Label', copy, 'DltHintEn'),
+            digit: hintElement('Label', card, 'DltHintDigit'), strike: hintElement('Panel', card, 'DltHintStrike') };
+    }
+    function showHintChoice(slot, index, english) {
+        var choices = state.liveDraft.choices;
+        var off = choices.all !== (choices.names.indexOf(english.trim()) >= 0);
+        var mask = state.config.hintKeyMask;
+        var digit = state.config.outgoingTermHintModifier !== 'off' && (mask === undefined || !!(mask & (1 << index)));
+        if (slot.off === off && slot.showDigit === digit) return;
+        slot.off = off; slot.showDigit = digit;
+        slot.digit.visible = digit;
+        slot.digit.text = String(index);
+        slot.strike.visible = off;
+        feedStyle(slot.digit, {ignoreParentFlow:'true', verticalAlign:'bottom', horizontalAlign:'left',
+            width:'13px', height:'15px', fontSize:'12px', fontWeight:'bold', textAlign:'center',
+            color:'#fff4db', backgroundColor:'#111a18f5', borderRadius:'3px'});
+        feedStyle(slot.strike, {ignoreParentFlow:'true', verticalAlign:'center', width:'100%',
+            height:'2px', backgroundColor:'#dddddd'});
+        feedStyle(slot.card, {opacity:off ? '0.54' : '1', saturation:off ? '0' : '1'});
+    }
+    function toggleHint(event) {
+        var current = state.liveDraft, index = event.hintSlot;
+        if (!current || !current.value || current.used || !inputOpen() || settingsVisible() ||
+            !draftHintsEnabled() || state.config.outgoingTermHintModifier === 'off') return;
+        var choices = current.choices, view = null;
+        for (var i = choices.views.length - 1; i >= 0; i--) {
+            if (choices.views[i].seq === event.hintTicket) { view = choices.views[i]; break; }
+        }
+        if (!view || !view.items.length || index < 0 || index > view.items.length || index !== Math.floor(index)) return;
+        if (index === 0) {
+            choices.all = !choices.all; choices.names = [];
+        } else {
+            var name = view.items[index-1].en.trim().toLowerCase(), pos = choices.names.indexOf(name);
+            if (pos >= 0) choices.names.splice(pos, 1);
+            else if (choices.names.length < 32) choices.names.push(name);
+        }
+        if (draftHintsVisible) renderDraftHints(paintedHints);
+    }
+    function draftDisplay() {
+        var mode = state.config.outgoingTermHintDisplay;
+        return mode === 'zh' || mode === 'en' ? mode : 'bilingual';
+    }
+    function renderDraftHints(items) {
+        if (!Array.isArray(items) || !items.length || !ensureDraftHost()) { hideDraftHints(); return; }
+        var mode = draftDisplay(), count = Math.min(items.length, 6);
+        for (var i = 0; i < count; i++) {
+            var item = items[i], slot = hintSlot(i);
+            var english = item.en.toLowerCase(), chinese = item.zh.toLowerCase();
+            var matched = typeof item.matched === 'string' ? item.matched.trim() : '';
+            var alias = matched && matched.toLowerCase() !== english && matched.toLowerCase() !== chinese;
+            var path = item.icon;
+            if (path === undefined && Object.prototype.hasOwnProperty.call(draftIcons, english))
+                path = 'file://{images}/' + draftIcons[english];
+            path = typeof path === 'string' && /^(file:\/\/\{images\}\/|s2r:\/\/panorama\/images\/)\S+$/i.test(path) ? path : '';
+            var signature = JSON.stringify([mode, item.kind, path, matched, item.zh, item.en]);
+            if (slot.signature === signature) {
+                if (!slot.card.visible) slot.card.visible = true;
+                showHintChoice(slot, i+1, english);
+                continue;
+            }
+            if (path && slot.path !== path) slot.icon.SetImage(path);
+            slot.path = path;
+            slot.icon.visible = !!path;
+            slot.fallback.visible = !path;
+            slot.card.SetHasClass('DltHintHero', item.kind === 'hero');
+            slot.card.SetHasClass('DltHintItem', item.kind === 'item');
+            slot.card.SetHasClass('DltHintAbility', item.kind === 'ability');
+            slot.card.SetHasClass('DltHintSingleLanguage', mode !== 'bilingual');
+            slot.zh.text = alias ? matched + ' → ' + item.zh : item.zh;
+            slot.en.text = mode === 'en' && alias ? matched + ' → ' + item.en : item.en;
+            slot.zh.visible = mode !== 'en';
+            slot.en.visible = mode !== 'zh';
+            slot.card.visible = true;
+            slot.signature = signature;
+            showHintChoice(slot, i+1, english);
+        }
+        for (var s = count; s < draftSlots.length; s++) if (draftSlots[s].card.visible) draftSlots[s].card.visible = false;
+        var sameRows = draftHintsVisible && (paintedHints.length > 3) === (count > 3);
+        paintedHints = items;
+        if (sameRows && draftHost.visible) return;
+        for (var r = 0; r < draftRows.length; r++) draftRows[r].visible = r * 3 < count;
+        draftHintsVisible = true;
+        context.SetHasClass('DltHintsOne', count <= 3);
+        context.SetHasClass('DltHintsTwo', count > 3);
+        if (!draftHost.visible) draftHost.visible = true;
+    }
+    function draftHintsEnabled() {
+        return draftHintsSupported && state.config.enabled === true && state.config.outgoingEnabled === true &&
+            state.config.outgoingTermHints === true;
+    }
+    function updateDraftHints(open, now) {
+        if (!open || !state.online || !draftHintsEnabled() || !canReadHints() ||
+            state.closeWatch || state.pendingHotkey || settingsVisible()) { resetDraftHints(); return; }
+        var draft = state.liveDraft;
+        if (!draft || draft.input !== state.input || draft.used || !draft.value || draft.value.length > 1024) {
+            resetDraftHints(); return;
+        }
+        var version = state.config.hintRevision, correct = state.config.heroNameCorrectionEnabled, display = draftDisplay() + ":" + state.config.outgoingTermHintModifier + ":" + state.config.hintKeyMask;
+        if (!draftHint || draftHint.draft !== draft || version !== draftHint.version || correct !== draftHint.correct) {
+            // IME edits can replace the tail, even when every matched word is unchanged.
+            // Preserve the ordered, still-present prefix so old shortcut slots never move.
+            if (!draftHint || draft.epoch !== draftHint.draft.epoch || draft.input !== draftHint.draft.input ||
+                draft.channel !== draftHint.draft.channel || draftHint.version !== version || draftHint.correct !== correct) hideDraftHints();
+            else if (draftHintsVisible && draft.value.indexOf(draftHint.draft.value) !== 0) {
+                var lower = draft.value.toLowerCase(), pos = 0, keep = 0;
+                for (; keep < paintedHints.length; keep++) {
+                    var token = (paintedHints[keep].matched || '').toLowerCase();
+                    var at = token ? lower.indexOf(token, pos) : -1;
+                    if (at < 0) break;
+                    pos = at + token.length;
+                }
+                if (keep !== paintedHints.length) renderDraftHints(paintedHints.slice(0, keep));
+            }
+            draftHint = { draft: draft, version: version, correct: correct, display: display, due: now + 100, items: null };
+        } else if (draftHint.display !== display) {
+            draftHint.display = display;
+            try { renderDraftHints(draftHint.items || paintedHints); } catch (_) { hideDraftHints(); }
+        }
+    }
+    function acceptDraftHints(ticket, sentSeq, age, reply) {
+        if (!ticket || draftHint !== ticket || ticket.items || ticket.draft !== state.liveDraft) return;
+        if (age < 0 || age > 4500 || !reply || reply.seq !== sentSeq || !Array.isArray(reply.items)) return;
+        if (!draftHintsEnabled() || !inputOpen() || !canReadHints() || settingsVisible() ||
+            state.closeWatch || state.pendingHotkey || ticket.version !== state.config.hintRevision ||
+            ticket.correct !== state.config.heroNameCorrectionEnabled || ticket.draft.epoch !== state.chatTarget.epoch) { resetDraftHints(); return; }
+        if (text(state.input).trim() !== ticket.draft.value) {
+            rememberDraft();
+            updateDraftHints(true, Date.now());
+            return;
+        }
+        ticket.items = reply.items.slice(0, 6);
+        // Resolve delayed number keys against the cards visible at key-down.
+        var views = ticket.draft.choices.views;
+        views.push({seq:sentSeq, items:ticket.items});
+        if (views.length > 8) views.shift();
+        state.forcePoll = true;
+        try { renderDraftHints(ticket.items); } catch (_) { hideDraftHints(); }
+    }
 
     function captureVersionedHotkeys(events) {
         if (!events.length) return;
@@ -282,12 +524,17 @@ var DLTChatInputChanged = function () {};
         for (var i = 0; i < events.length; i++) {
             var event = events[i];
             if (!event || event.seq <= state.hotkeySeen) continue;
+            if (event.hintSlot !== undefined && event.hintSlot !== null) {
+                state.hotkeySeen = event.seq;
+                try { toggleHint(event); } catch (_) { hideDraftHints(); }
+                continue;
+            }
             state.pendingHotkey = {seq:event.seq, at:event.at, language:event.language};
             var selected = null;
             for (var n = state.drafts.length - 1; n >= 0; n--) {
                 if (state.drafts[n].at <= event.at) { selected = state.drafts[n]; break; }
             }
-            if (!selected || selected.used || !selected.value || !selected.channel || event.at-selected.at>=5500) {
+            if (!selected || selected.used || !selected.value || !selected.channel || selected !== state.liveDraft && event.at-selected.at>=5500) {
                 state.metrics.hotkeyDrops++; hotkeyOutcome('input-not-open');
                 showLocalToast('未捕获到这次发送的原文，请重新按翻译快捷键。', false); continue;
             }
@@ -557,7 +804,11 @@ var DLTChatInputChanged = function () {};
         var captured = { id: id, text: value, channel: channel, displayMode: mode, separateBilingual: !!state.config.outgoingSeparateBilingual, splitLong: !!state.config.outgoingSplitLong,
             targetLanguage: language ? language.language : state.config.outgoingTargetLanguage || 'en', customLanguage: language ? language.name : state.config.outgoingCustomLanguage || '',
             customLanguageCode: language ? language.code : state.config.outgoingCustomLanguageCode || '' };
+        var choices = (draft || state.liveDraft || {}).choices;
+        if (choices && (choices.all || choices.names.length))
+            captured.termSelection = {all:choices.all, names:choices.names.slice()};
         state.outgoingKnown[id] = { id: id, channel: channel, capture: captured, timeoutSeconds: state.config.outgoingTimeoutSeconds, ordinal: ++state.outgoingOrdinal, channelProof: draft ? draft.proof : capturedChannelProof(channel), created: Date.now(), attempted: false, done: false, waiting: false, retargets: 0,
+            heroCorrectionToken: channel === 'party' ? null : draft ? draft.heroCorrectionToken : captureCorrectionToken(),
             retryAt: 0, before: '', restored: false, original: value, displayMode: mode };
         // New backends register the retained source immediately, but may not start
         // translation until the close gate releases it. Legacy backends keep the
@@ -851,6 +1102,7 @@ var DLTChatInputChanged = function () {};
     function realChannel(value) { return value === 'team' || value === 'all' ? value : ''; }
     function observe(row, kind, team) {
         if (!valid(row) || (kind === 'hud' && has(row, 'Expired'))) return;
+        var correctionToken = correctionRowToken(row, kind);
         state.metrics.rows++; state.metrics[kind + 'Rows']++;
         var source = kind === 'hud' ? hudSource(row) : null;
         var contents = source ? source.host : find(row, 'MessageContents');
@@ -947,7 +1199,8 @@ var DLTChatInputChanged = function () {};
             // handled before its task can enter the outbox; the next bounded scan retries it.
             if (state.outbox.length >= 64) { row.__dltFingerprint = null; if (kind === 'hud') state.metrics.hudDeferredScans++; return; }
             record = { id: String(++state.serial), original: value, sender: sender, role: role, channel: channel,
-                created: Date.now(), nativeId: nativeId, targetKey: targetKey, wantsTranslation: translateWanted, revision: 0, done: !translateWanted, translation: '', stage: '', views: [] };
+                created: Date.now(), nativeId: nativeId, targetKey: targetKey, wantsTranslation: translateWanted, revision: 0, done: !translateWanted, translation: '', stage: '', views: [],
+                heroCorrectionToken: correctionToken };
             state.records.push(record); state.recordsById[record.id] = record;
             state.outbox.push({ id: record.id, text: value, sender: sender, channel: channel, contextOnly: !translateWanted });
         }
@@ -1272,9 +1525,9 @@ var DLTChatInputChanged = function () {};
         if (typeof raw !== 'string' && typeof raw !== 'number') return null;
         var value = String(raw === undefined || raw === null ? '' : raw).toLowerCase().trim().replace(/^#/, '').replace(/:n$/, '');
         if (!value || value.length > 240) return null;
-        var entry = heroLabels[value]; if (entry) return entry;
+        var entry = Object.prototype.hasOwnProperty.call(heroLabels, value) ? heroLabels[value] : null; if (entry) return entry;
         var basename = value.replace(/\\/g, '/').split('/').pop().replace(/\.(vtex_c|vtex|png|psd|svg)$/, '').replace(/_(png|psd|svg)$/, '');
-        return heroLabels[basename] || null;
+        return Object.prototype.hasOwnProperty.call(heroLabels, basename) ? heroLabels[basename] : null;
     }
     function nativeMessageId(row) {
         // The current native history and top-bar builders both set this UInt32 attribute.
@@ -1286,6 +1539,25 @@ var DLTChatInputChanged = function () {};
         }
         if (typeof value !== 'number' || value < 0 || value >= 4294967295 || value !== Math.floor(value)) return '';
         return String(value);
+    }
+    function currentMatchIdentity() {
+        try {
+            if (typeof Game === 'undefined' || typeof Game.GetMatchID !== 'function') return '';
+            var raw = Game.GetMatchID();
+            if (typeof raw !== 'string' && (typeof raw !== 'number' || raw < 0 || raw > 9007199254740991 || raw !== Math.floor(raw))) return '';
+            var id = String(raw);
+            return /^(0|[1-9][0-9]{0,19})$/.test(id) &&
+                (id.length < 20 || id <= '18446744073709551615') ? id : '';
+        } catch (_) { return ''; }
+    }
+    function nativeRosterHero(player) {
+        // QOL layouts may keep the hero label hidden. No account data is needed here.
+        var hero = heroLabel(text(classes(player, 'HeroName')[0])) || heroLabel(text(classes(player, 'HeroNameHidden')[0]));
+        if (hero) return hero;
+        try {
+            var badge = find(player, 'HeroBadge');
+            return valid(badge) ? heroLabel(badge.heroid) : null;
+        } catch (_) { return null; }
     }
     function refreshHeroRoster() {
         var now = Date.now();
@@ -1324,13 +1596,7 @@ var DLTChatInputChanged = function () {};
             var players = find(panel, 'PlayersContainer');
             for (var i = 0, n = Math.min(12, count(players)); i < n; i++) {
                 var player = child(players, i);
-                // These are native labels, also retained by QOL. Unlike CitadelHeroImage,
-                // Label.text is readable in Panorama. Read hidden labels without showing them.
-                var hero = heroLabel(text(classes(player, 'HeroName')[0])) || heroLabel(text(classes(player, 'HeroNameHidden')[0]));
-                if (!hero) {
-                    var badge = find(player, 'HeroBadge');
-                    try { if (valid(badge)) hero = heroLabel(badge.heroid); } catch (_) {}
-                }
+                var hero = nativeRosterHero(player);
                 var account = normalized(text(classes(player, 'PlayerName')[0]) || text(classes(player, 'AlwaysPlayerName')[0])).slice(0, 100);
                 if (!hero && !account) continue;
                 next.push({ name: hero ? hero.name : '', legacy: hero ? hero.legacy || hero.name : '', account: account,
@@ -1342,6 +1608,185 @@ var DLTChatInputChanged = function () {};
         var resolved = next.filter(function (entry) { return !!entry.name; }).length;
         if (state.heroRosterCount !== resolved) { state.heroRosterCount = resolved; audit('hero-roster', null, null, null, resolved); }
         return next;
+    }
+    function uniqueRosterChild(parent, id, type) {
+        var result = null, total = count(parent);
+        if (total > 48) return null;
+        for (var i = 0; i < total; i++) {
+            var panel = child(parent, i);
+            if (!valid(panel) || panel.id !== id) continue;
+            if (result || (type && panel.paneltype !== type)) return null;
+            result = panel;
+        }
+        return result;
+    }
+    function correctionHeroName(value) {
+        var key = String(value).trim().toLowerCase().replace(/^#/, '').replace(/:n$/, '');
+        var hero = Object.prototype.hasOwnProperty.call(heroLabels, key) ? heroLabels[key] : null;
+        return hero && hero.english || '';
+    }
+    function sampleRosterBar(bar, scene) {
+        var parts = [], names = [], messages = [], current = true;
+        function claim(panel) {
+            if (!valid(panel)) { current = false; return; }
+            var parent = panel.GetParent();
+            if (!panel.__dltRosterOrigin) panel.__dltRosterOrigin = { token: scene.token, parent: parent };
+            var origin = panel.__dltRosterOrigin;
+            if (origin.token !== scene.token || origin.parent !== parent) current = false;
+            parts.push(panel);
+        }
+        claim(bar);
+        var teams = uniqueRosterChild(bar, 'TeamsContainer');
+        claim(teams);
+        if (count(teams) !== 2) current = false;
+        var teamIds = ['TeamFriendly', 'TeamEnemy'];
+        for (var t = 0; t < 2; t++) {
+            var team = uniqueRosterChild(teams, teamIds[t], 'CitadelHudTopBarTeam');
+            var contents = uniqueRosterChild(team, 'PlayerContents', 'Panel');
+            var players = uniqueRosterChild(contents, 'PlayersContainer', 'Panel');
+            claim(team); claim(contents); claim(players);
+            var slots = count(players);
+            if (slots !== 6) current = false;
+            for (var j = 0; j < Math.min(slots, 12); j++) {
+                var player = child(players, j);
+                claim(player);
+                if (!valid(player) || player.paneltype !== 'CitadelHudTopBarPlayer') { current = false; continue; }
+                var name = '', namePanels = classes(player, 'HeroName'), hidden = classes(player, 'HeroNameHidden');
+                if (namePanels.length > 1 || hidden.length > 1) current = false;
+                var badge = find(player, 'HeroBadge'), readings = namePanels.concat(hidden);
+                if (valid(badge)) {
+                    claim(badge);
+                    var badgeId = badge.heroid;
+                    if (badge.paneltype !== 'CitadelHeroBadge') current = false;
+                    if (badgeId !== undefined && badgeId !== null && badgeId !== '') {
+                        if (/^[1-9][0-9]{0,9}$/.test(String(badgeId))) name = correctionHeroName(badgeId);
+                        if (!name) current = false;
+                    }
+                }
+                for (var k = 0; k < Math.min(readings.length, 2); k++) {
+                    var label = readings[k];
+                    claim(label);
+                    var labelName = correctionHeroName(text(label));
+                    if (!inside(label, player) || label.paneltype !== 'Label' || !labelName || (name && name !== labelName)) current = false;
+                    name = labelName;
+                }
+                if (!name || names.indexOf(name) >= 0) current = false;
+                names.push(name);
+            }
+        }
+        // The exported native layout binds the two HUD chat panels to the same bar.
+        var teamChats = [find(bar, 'Team1Chat'), find(bar, 'Team2Chat')];
+        var chatParent = valid(teamChats[0]) ? teamChats[0].GetParent() : null;
+        claim(chatParent);
+        if (!valid(chatParent) || chatParent.GetParent() !== bar ||
+            teamChats[0] !== uniqueRosterChild(chatParent, 'Team1Chat', 'CitadelHudTopBarChat') ||
+            teamChats[1] !== uniqueRosterChild(chatParent, 'Team2Chat', 'CitadelHudTopBarChat')) current = false;
+        for (var c = 0; c < teamChats.length; c++) {
+            var hud = teamChats[c], rows = uniqueRosterChild(hud, 'Messages');
+            claim(hud); claim(rows); messages.push(rows);
+        }
+        return current && names.length === 12 ? { bar: bar, parts: parts, names: names, messages: messages } : null;
+    }
+    function sampleCorrectionHud(track) {
+        var id = currentMatchIdentity(), scene = track.scene;
+        if (!scene || id !== scene.id) {
+            var newMatch = id && id !== '0', fresh = newMatch && !track.seen[id] && track.matches < 128;
+            scene = track.scene = { id: id, token: {}, eligible: fresh && track.sawLobby };
+            if (newMatch && fresh) { track.seen[id] = true; track.matches++; }
+        }
+        if (!id) track.sawLobby = false;
+        if (rootOf(context) !== ROOT) return null;
+        // The ordinary display lookup intentionally tolerates retained and alternate
+        // roots. This bounded walk instead requires an unambiguous whole HUD branch.
+        var stack = [ROOT], bars = [], visited = 0, deadline = Date.now() + 2;
+        while (stack.length) {
+            if (++visited > 256 || Date.now() >= deadline) { track.sawLobby = false; scene.eligible = false; return null; }
+            var panel = stack.pop();
+            if (!valid(panel)) continue;
+            if (panel.paneltype === 'CitadelHudTopBar') { bars.push(panel); continue; }
+            if (panel === context || ['ChatMessages', 'ChatLinesPanel', 'Messages', 'DltIncomingFeed', 'DltDisplayPreview'].indexOf(panel.id) >= 0) continue;
+            var children = count(panel);
+            if (children > 256 - visited - stack.length) { track.sawLobby = false; scene.eligible = false; return null; }
+            for (var n = 0; n < children; n++) stack.push(child(panel, n));
+        }
+        if (id === '0') track.sawLobby = true;
+        var evidence = null;
+        // Claim even partial, hidden, and competing panels while they are mounted.
+        for (var b = 0; b < bars.length; b++) {
+            var candidate = sampleRosterBar(bars[b], scene);
+            if (bars.length === 1) evidence = candidate;
+        }
+        if (!evidence || !scene.eligible || id !== state.matchIdentity) return null;
+        for (var ancestor = evidence.bar; valid(ancestor); ancestor = ancestor.GetParent()) {
+            if (ancestor.visible !== true || has(ancestor, 'gStreetBrawl') || has(ancestor, 'gPVE')) return null;
+            if (ancestor === ROOT) break;
+        }
+        if (ancestor !== ROOT) return null;
+        try { evidence.team = Players.GetTeam(Players.GetLocalPlayer()); } catch (_) { return null; }
+        if (evidence.team !== 2 && evidence.team !== 3) return null;
+        evidence.history = uniqueRosterChild(context, 'ChatMessages');
+        if (!valid(evidence.history) || !inside(evidence.history, ROOT)) return null;
+        evidence.session = state.session;
+        evidence.scene = scene.token;
+        return evidence;
+    }
+    function sameCorrectionHud(left, right) {
+        return left && right && left.scene === right.scene && left.history === right.history && left.session === right.session && left.team === right.team &&
+            left.parts.length === right.parts.length && left.parts.every(function (panel, i) { return panel === right.parts[i]; }) &&
+            left.names.every(function (name, i) { return name === right.names[i]; });
+    }
+    function updateCorrectionHud(checkOnly) {
+        var track = state.heroCorrection;
+        if (!track || !state.heroRosterSupported) return null;
+        var evidence = null;
+        try { evidence = sampleCorrectionHud(track); } catch (_) { track.sawLobby = false; track.scene = null; }
+        if (!sameCorrectionHud(evidence, track.last)) track.proof = null;
+        if (!checkOnly && evidence && sameCorrectionHud(evidence, track.last) && !track.proof) {
+            // Existing rows may belong to a previous HUD or a paused scan. Only
+            // rows appearing after this stable snapshot can claim this lineup.
+            var containers = [evidence.history].concat(evidence.messages);
+            if (containers.some(function (panel) { return count(panel) > 128; })) return null;
+            for (var i = 0; i < containers.length; i++) {
+                for (var r = 0, total = count(containers[i]); r < total; r++) {
+                    var row = child(containers[i], r);
+                    if (valid(row) && !row.__dltRosterBirth) row.__dltRosterBirth = {};
+                }
+            }
+            evidence.token = {};
+            track.proof = evidence;
+        }
+        track.last = evidence;
+        return track.proof;
+    }
+    function clearCorrectionProof() {
+        state.heroRosterSupported = false;
+        if (state.heroCorrection) state.heroCorrection.proof = state.heroCorrection.last = null;
+    }
+    function captureCorrectionToken() {
+        var proof = state.heroCorrection && state.heroCorrection.proof;
+        return state.heroRosterSupported && proof ? proof.token : null;
+    }
+    function correctionRowToken(row, kind) {
+        var token = captureCorrectionToken();
+        if (!token || kind === 'lobby') return null;
+        try {
+            var proof = state.heroCorrection.proof, parent = row.GetParent();
+            if (kind === 'regular' ? parent !== proof.history : proof.messages.indexOf(parent) < 0) return null;
+            if (!row.__dltRosterBirth) row.__dltRosterBirth = token;
+            return row.__dltRosterBirth === token ? token : null;
+        } catch (_) { return null; }
+    }
+    function correctionPacketRoster(payload) {
+        var proof = updateCorrectionHud(true), now = Date.now();
+        if (!proof) return null;
+        function current(job) { return job && job.heroCorrectionToken === proof.token && now >= job.created && now - job.created <= 4500; }
+        var textTasks = payload.messages.filter(function (message) { return !message.contextOnly; });
+        if (!textTasks.every(function (m) {
+            return (m.channel === 'team' || m.channel === 'all' || m.channel === 'hud') && current(state.recordsById[m.id]);
+        }) ||
+            !payload.outgoing.every(function (m) { return current(state.outgoingKnown[m.id]); })) return null;
+        if (!textTasks.length && !payload.outgoing.length) return null;
+        return proof.names.slice().sort();
     }
     function teammateSpeaking() {
         refreshHeroRoster(); // Reuse the existing bounded lookup for the top-bar panels.
@@ -2308,8 +2753,36 @@ var DLTChatInputChanged = function () {};
         if (payload.session && payload.session !== state.session) return false;
         if (payload.error) { audit('bridge-error'); state.metrics.errors++; try { $.Msg('[DLT] bridge response error (no message content logged)'); } catch (_) {} return false; }
         if (!state.pending || payload.seq !== state.pending.seq) return false;
+        // A compact reply is valid only for the exact snapshot and process
+        // acknowledged by this request. Otherwise ask for a full refresh.
+        var stamp = payload.configStamp;
+        var current = payload.session === state.session && payload.serverId &&
+            payload.version === CLIENT_VERSION && payload.buildId === BUILD_ID &&
+            typeof stamp === 'number' && stamp > 0 && stamp <= 2147483647 && Math.floor(stamp) === stamp;
+        if (!payload.config && stamp) {
+            if (current && state.pending.serverId === payload.serverId &&
+                stamp === state.configStamp && stamp === state.pending.configStamp) payload.config = state.config;
+            else state.forcePoll = true;
+        }
+        state.configStamp = 0;
+        state.hotkeyAvailable = payload.hotkeyAvailable;
+        var sentHint = state.pending.sentHint;
         var editorSent = state.pending.nativeEditor;
         var editorServerChanged = payload.serverId && state.serverId && payload.serverId !== state.serverId;
+        var correctionAge = Date.now() - state.pending.at;
+        var compatibleRosterReply = payload.session === state.session && typeof payload.serverId === 'string' && !!payload.serverId &&
+            correctionAge >= 0 && correctionAge <= 4500 && payload.version === CLIENT_VERSION && payload.buildId === BUILD_ID &&
+            payload.config && payload.config.heroNameCorrectionEnabled === true;
+        if (compatibleRosterReply && payload.serverId === state.pending.serverId && Array.isArray(payload.capabilities) &&
+            payload.capabilities.indexOf('hero-correction-roster-v1') >= 0) {
+            state.heroRosterSupported = true;
+            if (!state.heroCorrection) state.heroCorrection = { scene: null, sawLobby: false, seen: Object.create(null), matches: 0, last: null, proof: null };
+        } else {
+            if (state.heroRosterSupported) clearCorrectionProof();
+            // The first reply can identify a new backend. Its capability can be
+            // trusted only on a subsequent request addressed to that incarnation.
+            if (compatibleRosterReply && payload.serverId !== state.pending.serverId) state.forcePoll = true;
+        }
         state.lastReplyAt = Date.now();
         var accepted = state.pending.messages || [];
         for (var a = 0; a < accepted.length; a++) { for (var q = 0; q < state.outbox.length; q++) if (state.outbox[q].id === accepted[a].id) { state.outbox.splice(q, 1); break; } }
@@ -2327,7 +2800,6 @@ var DLTChatInputChanged = function () {};
         state.outgoingStatus = state.outgoingStatus.filter(function (item) { return !statusAcknowledged.some(function (ack) { return ack.seq === item.seq; }); });
         if (state.pending.refused) state.outgoingRefused = state.outgoingRefused.filter(function (e) { return !state.pending.refused.some(function (r) { return r.id === e.id && r.reason === e.reason; }); });
         state.pending = null; state.online = true;
-        if (state.config.transport === 'fragment' && !state.autoFallback) state.fragmentWorked = true;
         // A newly created chat adapter cannot inherit a keypress from the previous scene.
         if (payload.serverId && !state.serverId) state.hotkeySeen = payload.hotkey || 0;
         if (payload.serverId && state.serverId && payload.serverId !== state.serverId) {
@@ -2360,6 +2832,13 @@ var DLTChatInputChanged = function () {};
             ROOT.__dltSettingsBackgroundMode = state.config.settingsBackgroundMode || 'static';
             if (typeof state.config.fontSize !== 'number' || !isFinite(state.config.fontSize) || state.config.fontSize < 12 || state.config.fontSize > 24) state.config.fontSize = 17;
             syncOwnDisplay(); maintainFeed();
+            if (current) state.configStamp = stamp;
+        }
+        draftHintsSupported = Array.isArray(payload.capabilities) && payload.capabilities.indexOf('live-term-hints') >= 0;
+        if (editorServerChanged) resetDraftHints();
+        else {
+            updateDraftHints(inputOpen(), Date.now());
+            if (sentHint && payload.session === state.session) acceptDraftHints(sentHint, payload.seq, correctionAge, payload.draftHints);
         }
         if (!LITE) {
         if (payload.displayPreview) acceptDisplayPreview(payload.displayPreview);
@@ -2389,7 +2868,6 @@ var DLTChatInputChanged = function () {};
         state.backendDisplayMode = typeof state.config.outgoingDisplayMode === 'string' &&
             (!capabilities || capabilities.indexOf('outgoing-display-mode') >= 0);
         if (!state.config.outgoingDisplayMode) state.config.outgoingDisplayMode = 'translation';
-        if (state.autoFallback) state.config.transport = 'navigation';
         showExpense(payload.deepSeekNotice);
         maintainLocalToast();
         if (payload.sendLanguage) {
@@ -2428,7 +2906,8 @@ var DLTChatInputChanged = function () {};
         return true;
     }
     function resetTransport() {
-        state.pending = null; state.initialized = false; state.online = false;
+        state.pagePoll = null; state.pending = null; state.initialized = false; state.online = false; state.configStamp = 0;
+        clearCorrectionProof(); resetDraftHints();
         state.eventTitle = ''; state.lastTitle = ''; state.titleSamples = []; state.nextConnect = 0; state.nextNavigation = 0;
         // Outbox, message IDs, results and native-send acknowledgements are retained.
     }
@@ -2456,13 +2935,35 @@ var DLTChatInputChanged = function () {};
         }
         return valid(state.bridge);
     }
+    // Only a matching reply can start local polling. A new command, scene or
+    // failed lease drops the old sequence before any more replies are accepted.
+    function acceptBridgeReply(reply, now) {
+        var poll = state.pagePoll, pending = state.pending;
+        if (!pending) {
+            if (!poll || reply.seq !== poll.seq || reply.session !== state.session ||
+                !(reply.pageStep > poll.step) || !Number.isInteger(reply.pageStep)) return false;
+            pending = state.pending = { seq: poll.seq, at: poll.at, configStamp: poll.stamp, serverId: poll.server };
+        }
+        if (!receive(reply)) return false;
+        if (pending.pollKey && reply.pageStep === 0 && reply.session === state.session && reply.serverId === pending.serverId) {
+            state.pagePoll = { key: pending.pollKey, seq: pending.seq, server: pending.serverId,
+                stamp: pending.configStamp, step: 0, at: now, expires: now + 120000 };
+        } else if (poll) {
+            poll.at = now; poll.step = reply.pageStep;
+        }
+        return true;
+    }
     function bridgeTick() {
         var now = Date.now();
         if (!ensureBridge()) return;
         var event = state.eventTitle || ''; state.eventTitle = '';
-        for (var t = 0; t < 4; t++) {
+        // A live page supplies fresh titles even without a new navigation.
+        if (state.pagePoll && (now - state.pagePoll.at > 5000 || now >= state.pagePoll.expires)) {
+            state.pagePoll = null; state.forcePoll = true;
+        }
+        for (var t = 0; t < 4 && (event || !state.initialized || state.pending || state.pagePoll); t++) {
             // Consult fallbacks only while a handshake/reply is actually outstanding.
-            if (t >= 2 && state.initialized && !state.pending) break;
+            if (t >= 2 && state.initialized && !state.pending && !state.pagePoll) break;
             var title = '';
             try {
                 if (t === 0) title = event;
@@ -2472,15 +2973,19 @@ var DLTChatInputChanged = function () {};
             } catch (_) {}
             if (state.titleSamples[t] === title) continue; state.titleSamples[t] = title;
             if (title.indexOf('DLT:') !== 0 || title === state.lastTitle) continue;
-            if (title === 'DLT:ready') {
+            if (title === 'DLT:probe') {
+                if (!state.initialized && !state.probing) {
+                    state.probing = true;
+                    state.bridge.SetURL(base + '#dlt-check');
+                }
+            } else if (title === 'DLT:ready') {
                 if (!state.initialized) { state.initialized = true; state.nextConnect = 0; initialLoads = 0; ROOT.__dltLoopbackHost = loopbackHost; }
-            } else if (state.pending) {
-                try { if (receive(JSON.parse(title.slice(4)))) { state.lastTitle = title; state.initialized = true; } } catch (_) { state.metrics.errors++; }
+            } else if (state.pending || state.pagePoll) {
+                try { if (acceptBridgeReply(JSON.parse(title.slice(4)), now)) { state.lastTitle = title; state.initialized = true; } } catch (_) { state.metrics.errors++; }
             }
         }
         if (state.pending && now - state.pending.at > 4500) {
-            if (state.config.transport === 'fragment' && !state.fragmentWorked) { state.config.transport = 'navigation'; state.autoFallback = true; }
-            audit('bridge-timeout'); state.metrics.errors++; state.pending = null; state.initialized = false; state.online = false;
+            audit('bridge-timeout'); state.metrics.errors++; state.pagePoll = null; state.pending = null; state.initialized = false; state.online = false; state.configStamp = 0; clearCorrectionProof(); resetDraftHints();
             state.nextConnect = now + 5000; status('后台未连接 · 请运行启动器');
         }
         if (state.pending || now < state.nextConnect) return;
@@ -2495,32 +3000,17 @@ var DLTChatInputChanged = function () {};
             state.lastTitle = ''; state.titleSamples = [];
             state.eventTitle = '';
             if (!state.loggedBridge) { state.loggedBridge = true; try { $.Msg('[DLT] loading localhost bridge; GetTitle=' + String(typeof state.bridge.GetTitle)); } catch (_) {} }
-            state.bridge.SetURL(base); state.metrics.bridges++; state.nextConnect = now + 5000;
+            state.probing = false; state.bridge.SetURL(base); state.metrics.bridges++; state.nextConnect = now + 5000;
             // initial load has a timeout as well; do not busy-loop when localhost is offline
             return;
         }
-        // Full-document navigation is a compatibility fallback, not an 80 ms polling channel.
+        // Older profiles use "navigation" to request the lower polling rate only.
         // This cap also applies to queued diagnostics and outgoing bursts.
         if (state.config.transport === 'navigation' && now < state.nextNavigation) return;
-        var ids = [], pendingRecords = [], liveBubbles = [];
-        for (var i = 0; i < state.records.length; i++) if (!state.records[i].done) {
-            if (now - state.records[i].created > 90000) state.records[i].done = true;
-            else { pendingRecords.push(state.records[i]); if (hasLiveBubble(state.records[i])) liveBubbles.push(state.records[i]); }
-        }
-        // Reserve half the response budget for live bubbles. Rotate both groups so a
-        // slow first batch can never starve newer messages or the remaining history.
-        for (var b = 0; b < Math.min(24, liveBubbles.length); b++) ids.push(liveBubbles[(state.hudPollCursor + b) % liveBubbles.length].id);
-        for (var p = 0; p < pendingRecords.length && ids.length < 48; p++) {
-            var id = pendingRecords[(state.pollCursor + p) % pendingRecords.length].id;
-            if (ids.indexOf(id) < 0) ids.push(id);
-        }
         var speaking = state.voiceEnabled ? teammateSpeaking() : undefined;
         var voiceChanged = speaking !== state.lastReportedSpeaking;
-        var wantMetrics = now >= state.nextMetrics, wantHeartbeat = now >= state.nextHeartbeat || voiceChanged;
+        var wantMetrics = !state.pagePoll && now >= state.nextMetrics, wantHeartbeat = now >= state.nextHeartbeat || voiceChanged;
         var chatOpen = inputOpen();
-        var outgoingPending = Object.keys(state.outgoingKnown).some(function (id) { return !state.outgoingKnown[id].done; });
-        var waiting = [];
-        for (var k in state.outgoingKnown) if (state.outgoingKnown[k].waiting && !state.outgoingKnown[k].done) waiting.push(k);
         var pendingLogs = state.diagSupported && state.logs.length > 0;
         var settingsWindow = ROOT.__dltActiveSettingsWindow;
         var settingsOpen = valid(settingsWindow) && !settingsWindow.__dltClosing;
@@ -2543,8 +3033,39 @@ var DLTChatInputChanged = function () {};
             state.settingsBackgroundRevision = backgroundEvidence.revision;
             audit('settings-background', null, null, null, backgroundEvidence.flags);
         }
+        var hintDue = draftHint && !draftHint.items && now >= draftHint.due && now >= nextHintAt &&
+            chatOpen && !editorCommand && !settingsOpen && !state.outgoingQueue.length && draftHintsEnabled();
         if (state.settingsWasOpen !== settingsOpen) { state.settingsWasOpen = settingsOpen; state.forcePoll = true; }
-        if (!editorCommand && !pendingLogs && !state.outbox.length && !state.outgoingQueue.length && !state.outgoingSent.length && !state.outgoingPartAcks.length && !(state.statusSupported && state.outgoingStatus.length) && !state.outgoingRefused.length && !state.openSettings && !wantMetrics && !wantHeartbeat && !state.forcePoll && (!(ids.length || chatOpen || outgoingPending || settingsOpen || state.pendingHotkey) || now < state.nextPoll)) return;
+        // Do not walk history, sort jobs or build a poll payload between deadlines.
+        // New messages, commands, voice edges and hint deadlines bypass the idle delay.
+        var urgent = editorCommand || pendingLogs || state.outbox.length || state.outgoingQueue.length ||
+            state.outgoingSent.length || state.outgoingPartAcks.length || state.statusSupported && state.outgoingStatus.length ||
+            state.outgoingRefused.length || state.openSettings || wantMetrics || wantHeartbeat || state.forcePoll || hintDue;
+        if (!urgent && now < state.nextPoll) return;
+        var outgoingPending = false, waiting = [];
+        for (var k in state.outgoingKnown) if (!state.outgoingKnown[k].done) {
+            outgoingPending = true;
+            if (state.outgoingKnown[k].waiting) waiting.push(k);
+        }
+        var ids = [], pendingRecords = [], liveBubbles = [];
+        for (var i = 0; i < state.records.length; i++) if (!state.records[i].done) {
+            if (now - state.records[i].created > 90000) state.records[i].done = true;
+            else { pendingRecords.push(state.records[i]); if (hasLiveBubble(state.records[i])) liveBubbles.push(state.records[i]); }
+        }
+        // Reserve half the response budget for live bubbles. Rotate both groups so a
+        // slow first batch can never starve newer messages or the remaining history.
+        for (var b = 0; b < Math.min(24, liveBubbles.length); b++) ids.push(liveBubbles[(state.hudPollCursor + b) % liveBubbles.length].id);
+        for (var p = 0; p < pendingRecords.length && ids.length < 48; p++) {
+            var id = pendingRecords[(state.pollCursor + p) % pendingRecords.length].id;
+            if (ids.indexOf(id) < 0) ids.push(id);
+        }
+        var busy = ids.length || outgoingPending || settingsOpen || state.pendingHotkey || state.closeWatch;
+        if (!urgent && !busy && !chatOpen) {
+            // No work left. New work is queued explicitly and bypasses nextPoll.
+            state.nextPoll = state.nextHeartbeat;
+            return;
+        }
+        var forceUpdate = state.forcePoll;
         state.forcePoll = false;
         var messages = state.outbox.slice(0, 8);
         var payload = { clientVersion: CLIENT_VERSION, clientBuildId: BUILD_ID, multipartSupported: true, displayPreviewSupported: true, settingsBackgroundSupported: true, session: state.session, seq: ++state.seq, messages: messages, poll: ids,
@@ -2552,6 +3073,10 @@ var DLTChatInputChanged = function () {};
             chatOpen: chatOpen, chatChannel: nativeChannel(), settingsOpen: settingsOpen, hotkeySeen: state.hotkeySeen, deepSeekNoticeSeen: state.deepSeekSeen || 0, outgoing: state.outgoingQueue.slice(0, 3),
             outgoingSent: state.outgoingSent.slice(0, 12), outgoingPartAcks: state.outgoingPartAcks.slice(0, 12), outgoingWaiting: waiting.slice(0, 12),
             outgoingStatus: state.statusSupported ? state.outgoingStatus.slice(0, 24) : undefined, outgoingRefused: state.outgoingRefused.slice(0, 12), serverId: state.serverId || '', logs: state.diagSupported || !state.serverId ? state.logs.slice(0, 8) : [] };
+        if (chatOpen && draftHintsVisible && state.liveDraft && !settingsOpen && draftHintsEnabled()) {
+            var views = state.liveDraft.choices.views, view = views[views.length - 1];
+            if (view) { payload.hintTicket = view.seq; payload.hintCount = paintedHints.length; }
+        }
         if (!LITE) {
         if (state.voiceEnabled) payload.teammateSpeaking = speaking;
         if (state.measureVoiceHud && state.voiceShown && state.voiceShown.length) payload.voiceShown = state.voiceShown;
@@ -2574,12 +3099,20 @@ var DLTChatInputChanged = function () {};
             // isolated from incoming/outgoing chat and is never a translation job.
             payload.nativeEditor = editorCommand; payload.messages = []; payload.poll = []; payload.outgoing = []; payload.logs = []; payload.metrics = null;
         }
+        // Only acknowledge an installed snapshot. Keep the extra field out of
+        // draft/roster packets so no message or hint loses its packet budget.
+        if (state.configStamp && !hintDue && !editorCommand && !wantMetrics && !payload.messages.length && !payload.outgoing.length)
+            payload.configStamp = state.configStamp;
         var encoded = encodeURIComponent(JSON.stringify(payload));
+        if (encoded.length > 6000 && payload.configStamp) {
+            delete payload.configStamp;
+            encoded = encodeURIComponent(JSON.stringify(payload));
+        }
         while (encoded.length > 6000 && payload.logs.length) { payload.logs.pop(); encoded = encodeURIComponent(JSON.stringify(payload)); }
         while (encoded.length > 6000 && payload.messages.length > 1) { payload.messages.pop(); encoded = encodeURIComponent(JSON.stringify(payload)); }
         while (encoded.length > 6000 && payload.outgoing.length > 1) { payload.outgoing.pop(); encoded = encodeURIComponent(JSON.stringify(payload)); }
         if (encoded.length > 6000 && payload.outgoing.length && payload.messages.length) { payload.messages = []; encoded = encodeURIComponent(JSON.stringify(payload)); }
-        if (payload.outgoingStatus) {
+        if (payload.outgoingStatus && payload.outgoingStatus.length) {
             // Never acknowledge a release whose registration was removed by packet
             // budgeting or a settings-editor command. Keep it queued for the retry.
             payload.outgoingStatus = payload.outgoingStatus.filter(function (item) {
@@ -2589,20 +3122,129 @@ var DLTChatInputChanged = function () {};
             encoded = encodeURIComponent(JSON.stringify(payload));
             while (encoded.length > 6000 && payload.outgoingStatus.length > 1) { payload.outgoingStatus.pop(); encoded = encodeURIComponent(JSON.stringify(payload)); }
         }
+        if (!editorCommand && encoded.length < 6000 && state.heroRosterSupported && state.config.heroNameCorrectionEnabled === true &&
+            (payload.messages.some(function (message) { return !message.contextOnly; }) || payload.outgoing.length)) {
+            var roster = correctionPacketRoster(payload);
+            if (roster) {
+                payload.heroCorrectionRoster = roster;
+                var withRoster = encodeURIComponent(JSON.stringify(payload));
+                if (withRoster.length <= 6000) encoded = withRoster;
+                else delete payload.heroCorrectionRoster;
+            }
+        }
+        // Keep optional drafts within the same bounded message as the sequence.
+        var sentHint = null;
+        if (hintDue) {
+            nextHintAt = now + 120;
+            // A missing/invalid reply or an oversized packet must not cause a
+            // permanent retry loop at typing speed. A new draft gets a fresh ticket.
+            draftHint.retry = Math.min(2000, (draftHint.retry || 125) * 2);
+            draftHint.due = now + draftHint.retry;
+            try {
+                payload.draftSeq = payload.seq;
+                payload.draftText = draftHint.draft.value;
+                var expanded = encodeURIComponent(JSON.stringify(payload));
+                if (expanded.length <= 6000) {
+                    encoded = expanded;
+                    sentHint = draftHint;
+                }
+            } catch (_) {}
+            delete payload.draftSeq;
+            delete payload.draftText;
+        }
         if (editorCommand && encoded.length > 24000) {
             ROOT.__dltNativeEditorReply = { id: editorCommand.id, request: editorCommand.request, state: 'error', message: '文本超出当前游戏通信长度，请缩短内容或在浏览器设置中编辑。' };
             ROOT.__dltNativeEditorCommand = null; return;
         }
         if (liveBubbles.length) state.hudPollCursor = (state.hudPollCursor + 24) % liveBubbles.length;
         if (pendingRecords.length) state.pollCursor = (state.pollCursor + 24) % pendingRecords.length;
-        state.pending = { seq: payload.seq, at: now, messages: payload.messages, outgoing: payload.outgoing, outgoingSent: payload.outgoingSent, outgoingPartAcks: payload.outgoingPartAcks, outgoingStatus: payload.outgoingStatus, refused: payload.outgoingRefused, nativeEditor: editorCommand ? { id: editorCommand.id, request: editorCommand.request } : null };
-        state.openSettings = false; state.nextPoll = now + (chatOpen ? 80 : state.config.transport === 'navigation' ? 800 : 250);
-        state.nextHeartbeat = now + (state.dictationEnabled ? 150 : state.voiceEnabled ? 220 : state.config.quickMessagesEnabled ? 500 : 2000);
+        var pollDelay = chatOpen ? 80 : state.config.transport === 'navigation' ? 800 : 250;
+        if (chatOpen && !busy && !messages.length && !payload.outgoing.length) {
+            var idleMs = now - lastEditAt;
+            if (!draftFocused) pollDelay = 1000;
+            else if (idleMs >= 750) {
+                // Keep the shortcut path responsive whenever a send could be requested.
+                var canSend = state.config.outgoingEnabled !== false && state.hotkeyAvailable !== false;
+                pollDelay = idleMs >= 2500 && (!canSend || !(state.liveDraft && state.liveDraft.value)) ? 750 : 200;
+            }
+        }
+        state.nextPoll = now + pollDelay;
+        var resting = !chatOpen && !busy && !messages.length && !payload.outgoing.length && now - lastEditAt >= 10000;
+        state.nextHeartbeat = now + (state.dictationEnabled ? 150 : state.voiceEnabled ? 220 :
+            state.config.quickMessagesEnabled ? 500 : resting ? 3000 : 2000);
         if (wantMetrics) state.nextMetrics = now + 10000;
-        state.bridge.SetURL(base + (state.config.transport === 'navigation' ? '?d=' : '#') + encoded);
+        // Never repeat commands or acknowledgements. Stable polling, including
+        // waiting for results and voice/hotkeys, lives in the page for up to 2 min.
+        var pollKey = '';
+        if (payload.serverId && !sentHint && !editorCommand && !payload.metrics && !payload.openSettings &&
+            !payload.messages.length && !payload.outgoing.length && !payload.outgoingSent.length &&
+            !payload.outgoingPartAcks.length && !payload.outgoingRefused.length && !payload.logs.length &&
+            !(payload.outgoingStatus && payload.outgoingStatus.length) && encoded.length < 5940) {
+            var interval = state.nextHeartbeat - now;
+            if (busy || chatOpen) interval = Math.min(interval, pollDelay);
+            payload.pageInterval = state.config.transport === 'navigation' ? Math.max(800, interval) : interval;
+            payload.seq = 0;
+            var originalIds = payload.poll;
+            payload.poll = originalIds.slice().sort();
+            pollKey = JSON.stringify(payload);
+            payload.poll = originalIds;
+            payload.seq = state.seq;
+            if (!forceUpdate && state.pagePoll && state.pagePoll.key === pollKey) {
+                state.seq--;
+                return;
+            }
+            encoded = encodeURIComponent(JSON.stringify(payload));
+        }
+        state.pagePoll = null;
+        state.pending = { seq: payload.seq, pollKey: pollKey, configStamp: payload.configStamp, at: now, sentHint: sentHint, serverId: payload.serverId, messages: payload.messages, outgoing: payload.outgoing, outgoingSent: payload.outgoingSent, outgoingPartAcks: payload.outgoingPartAcks, outgoingStatus: payload.outgoingStatus, refused: payload.outgoingRefused, nativeEditor: editorCommand ? { id: editorCommand.id, request: editorCommand.request } : null };
+        state.openSettings = false;
+        state.bridge.SetURL(base + '#dlt=' + encoded);
         state.lastReportedSpeaking = speaking;
         if (state.config.transport === 'navigation') state.nextNavigation = now + 800;
         state.metrics.bridges++;
+    }
+    // Six five-second buckets. Only the newest one changes during a tick.
+    // Recombine the closed buckets when the slot changes, keeping the packet
+    // snapshot at the last completed tick even if a stage crosses a boundary.
+    var closedPerformance = null;
+    function emptyPerformance() {
+        return { discoveryMaxMs: 0, readMaxMs: 0, renderMaxMs: 0, bridgeMaxMs: 0,
+            windowMaxMs: 0, windowSamples: 0, slowCallbacks: 0, deferredWork: 0 };
+    }
+    function combinePerformance(out, a, b) {
+        out.discoveryMaxMs = Math.max(a.discoveryMaxMs, b.discoveryMaxMs);
+        out.readMaxMs = Math.max(a.readMaxMs, b.readMaxMs);
+        out.renderMaxMs = Math.max(a.renderMaxMs, b.renderMaxMs);
+        out.bridgeMaxMs = Math.max(a.bridgeMaxMs, b.bridgeMaxMs);
+        out.windowMaxMs = Math.max(a.windowMaxMs, b.windowMaxMs);
+        out.windowSamples = a.windowSamples + b.windowSamples;
+        out.slowCallbacks = a.slowCallbacks + b.slowCallbacks;
+        out.deferredWork = a.deferredWork + b.deferredWork;
+    }
+    function performanceBucket() {
+        var slot = Math.floor(Date.now() / 5000), buckets = state.performanceBuckets;
+        var last = buckets[buckets.length - 1];
+        if (last && last.slot === slot) return last;
+        // A wall-clock correction must not keep samples from a future slot.
+        if (last && last.slot > slot) buckets.length = 0;
+        while (buckets.length && buckets[0].slot < slot - 5) buckets.shift();
+        closedPerformance = emptyPerformance();
+        for (var i = 0; i < buckets.length; i++)
+            combinePerformance(closedPerformance, closedPerformance, buckets[i]);
+        var bucket = emptyPerformance();
+        bucket.slot = slot;
+        buckets.push(bucket);
+        return bucket;
+    }
+    function measureStage(name, fn) {
+        var at = Date.now();
+        try { return fn(); } finally { var bucket = performanceBucket(); bucket[name] = Math.max(bucket[name], Date.now() - at); }
+    }
+    function finishPerformance(elapsed) {
+        var bucket = performanceBucket(); bucket.windowMaxMs = Math.max(bucket.windowMaxMs, elapsed); bucket.windowSamples++;
+        if (elapsed >= 8) bucket.slowCallbacks++;
+        if (!state.metrics.performance) state.metrics.performance = emptyPerformance();
+        combinePerformance(state.metrics.performance, closedPerformance, bucket);
     }
     DLTOpenSettings = function () { state.openSettings = true; state.nextConnect = 0; if (!state.initialized) status('正在连接后台 · 未启动时请运行 Settings.cmd'); };
     function checkSession() {
@@ -2622,8 +3264,9 @@ var DLTChatInputChanged = function () {};
                 if (retired.kind === 'hud' && valid(retired.row)) retired.row.__dltRetiredFeedFingerprint = retired.fingerprint;
             }
             state.session = String(Date.now()) + '-' + String(Math.random()).slice(2);
+            state.configStamp = 0;
             state.logs = []; state.logSeq = 0; audit('session-reset');
-            state.voiceShown = []; clearVoiceCaptions(); closeDisplayPreview(); clearFeed(false); clearNativeHudBindings(); state.hudRetries = []; state.records = []; state.recordsById = Object.create(null); state.outbox = []; state.render = []; state.pending = null; state.recentOwn = [];
+            state.voiceShown = []; clearVoiceCaptions(); closeDisplayPreview(); clearFeed(false); clearNativeHudBindings(); state.hudRetries = []; state.records = []; state.recordsById = Object.create(null); state.outbox = []; state.render = []; state.pending = null; state.pagePoll = null; state.recentOwn = [];
             updateVoiceDebug(null);
             showDictation(null); state.nextHeartbeat = 0;
             state.outgoingQueue = []; state.outgoingSent = []; state.outgoingPartAcks = []; state.outgoingKnown = {}; state.nextSendAt = 0;
@@ -2633,7 +3276,9 @@ var DLTChatInputChanged = function () {};
             state.chat = newChat; state.chats = []; state.hud = []; state.hudRoots = []; state.extraHudRoots = []; state.hudSearch = null; state.pollCursor = state.hudPollCursor = 0;
             state.rootChat = state.rootMessages = state.lobby = state.input = state.targetLabel = null;
             state.chatTarget.panel = null; state.chatTarget.readable = false;
+            resetDraftHints();
             state.heroRoster = []; state.heroTeams = []; state.nextHeroRoster = 0; state.heroRosterCount = -1;
+            clearCorrectionProof();
             state.nextDiscovery = 0; state.nextMenuProbe = 0; state.menuProbeMisses = 0; state.discoveryWalk = null; state.discoveryIndex = {}; state.nextScan = 0; state.nextPoll = 0; state.resumeAt = Date.now() + 500;
             // Keep an already working HTML document; a scene transition is not a browser reload.
         }
@@ -2647,7 +3292,12 @@ var DLTChatInputChanged = function () {};
         if (ROOT.__dltOwner !== context) { dispose(); return; }
         var started = Date.now(); lastTickAt = started;
         try {
-            if (started >= state.nextSceneCheck) { if (checkSession() === false) return; state.nextSceneCheck = started + 200; }
+            var checkScene = started >= state.nextSceneCheck;
+            if (checkScene) {
+                if (checkSession() === false) return;
+                state.nextSceneCheck = started + 200;
+                updateCorrectionHud(false);
+            }
             if (started < state.resumeAt) { armTick(0.1); return; }
             if (started >= state.nextDiscovery || !inside(state.menuMount, ROOT) && started >= state.nextMenuProbe) measureStage('discoveryMaxMs', discover);
             if (started >= state.nextScan) {
@@ -2663,12 +3313,12 @@ var DLTChatInputChanged = function () {};
             maintainLocalToast();
             if (state.voiceDebugDeadline && started > state.voiceDebugDeadline) updateVoiceDebug(null);
             if (valid(state.dictationLabel) && started - state.dictationReplyAt > 1000) state.dictationLabel.visible = false;
-            if (inputOpen()) rememberDraft();
-            else if (state.liveDraft && state.liveDraft.value) rememberDraft('closed');
+            sampleDraft(inputOpen(), started);
             if (state.pendingHotkey) captureOutgoing();
             state.turn++; watchClose();
             expireEchoes(); processOutgoing();
             var open = inputOpen();
+            updateDraftHints(open, started);
             if (open !== state.lastOpenReported) { state.lastOpenReported = open; state.forcePoll = true; audit(open ? 'chat-open' : 'chat-closed'); }
             // At most two records update in one scheduled callback. No streaming or animations.
             measureStage('renderMaxMs', function () {
@@ -2684,25 +3334,6 @@ var DLTChatInputChanged = function () {};
         finishPerformance(Date.now() - started);
         state.metrics.scans++; state.metrics.maxScanMs = Math.max(state.metrics.maxScanMs, Date.now() - started);
         if (!stopped) armTick(inputOpen() ? 0.05 : state.dictationEnabled || state.voiceEnabled || state.closeWatch || hasPendingOutgoing() ? 0.1 : Math.max(0.1, Math.min(1, state.config.scanIntervalMs / 1000)));
-    }
-    function performanceBucket() {
-        var now = Date.now(), slot = Math.floor(now / 5000), buckets = state.performanceBuckets;
-        while (buckets.length && buckets[0].slot < slot - 5) buckets.shift();
-        if (!buckets.length || buckets[buckets.length - 1].slot !== slot) buckets.push({ slot: slot, discoveryMaxMs: 0, readMaxMs: 0, renderMaxMs: 0, bridgeMaxMs: 0, windowMaxMs: 0, windowSamples: 0, slowCallbacks: 0, deferredWork: 0 });
-        return buckets[buckets.length - 1];
-    }
-    function measureStage(name, fn) {
-        var at = Date.now();
-        try { return fn(); } finally { var bucket = performanceBucket(); bucket[name] = Math.max(bucket[name], Date.now() - at); }
-    }
-    function finishPerformance(elapsed) {
-        var bucket = performanceBucket(); bucket.windowMaxMs = Math.max(bucket.windowMaxMs, elapsed); bucket.windowSamples++;
-        if (elapsed >= 8) bucket.slowCallbacks++;
-        var result = { discoveryMaxMs: 0, readMaxMs: 0, renderMaxMs: 0, bridgeMaxMs: 0, windowMaxMs: 0, windowSamples: 0, slowCallbacks: 0, deferredWork: 0 };
-        for (var i = 0; i < state.performanceBuckets.length; i++) for (var key in result) {
-            var value = state.performanceBuckets[i][key]; result[key] = /Ms$/.test(key) ? Math.max(result[key], value) : result[key] + value;
-        }
-        state.metrics.performance = result;
     }
     function armTick(delay) {
         var generation = loopGeneration;

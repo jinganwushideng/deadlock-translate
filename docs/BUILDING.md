@@ -173,3 +173,61 @@ API 配置诊断测试：`dotnet run --project tests/ApiConfigurationTests -c Re
 
 
 0.6.23 起，手动开发编译前运行 `python scripts/build_identity.py`，验证时用 `python scripts/build_identity.py --check`。完整 `build.ps1` 会自动生成统一编号；源码变更后须后台和 VPK 一起构建，不能通过 `-ModOnly` 混入旧后台。正式打包会检查编号与构建文件哈希。
+
+## 核心模块开发
+
+### 聊天脚本
+
+从 `src/Panorama/Chat/main.js` 进入。文件顶部管理场景所有者、共享状态和初始化，末尾按顺序列出 25 个模块。所有模块都在同一个适配器闭包中运行，每个场景仅注册一套处理器。请在模块里编辑逻辑，生成文件 `mod/panorama/scripts/dlt_chat.js` 会在构建时重写。
+
+| 场景 | 模块（文件名省略 .js） |
+| --- | --- |
+| 面板与生命周期 | panels、lifecycle、scheduler、performance |
+| 聊天监听与扫描 | chat-observer、chat-discovery |
+| 频道与发送 | native-channel、channel-restore、outgoing-capture、outgoing-send |
+| 草稿采样与提示 | draft-input、term-hints |
+| 语音、快捷消息和提示条 | voice-captions、voice-input、outgoing-capture、bridge-receive、toasts |
+| 英雄和发言人 | hero-roster、hero-correction、sender-identity |
+| 展示 | render-queue、feed、display-preview、native-labels、history |
+| 本机传输 | bridge-send、bridge-receive |
+
+新增模块时使用小写英文字母、数字和短横线命名，在入口加入缩进四个空格的 `// @chat 文件名.js`。文件应以换行结束。模块中的函数声明共享作用域，顶层赋值按入口顺序执行。修改后在项目根目录运行以下命令。
+
+```powershell
+python -B scripts/build_identity.py
+python -B scripts/build_identity.py --check
+python -B tests/build-identity.test.py
+node --test tests/draft-term-hints.test.cjs tests/idle-polling.test.cjs tests/scene-lifecycle.test.cjs
+```
+
+完整构建和精简版构建都通过同一个组装器。精简版生成及校验编号时给前两条命令加 `--lite`，第三条测试默认检查完整版。构建编号来自模块源码及其顺序。只改生成结果不会改变编号，检查模式会报错。构建准备阶段仍负责绑定本地配对值、资源和版本差异。
+
+### 后台
+
+`src/Bridge/Program.cs` 负责进程启动、服务生命周期、权限跟随和路由注册。每一组 HTTP 处理器在 `src/Bridge/Endpoints/` 内按职责维护。扩展接口时保持 `UseBridgeAccess` 在路由注册之前，沿用对应的会话、来源和功能开关检查。跨请求共享的连接状态在 `BridgeClientState` 内。读取诊断信息无需持有游戏交换锁。出装描述任务在 `BuildTextProcessor.cs` 中执行，聊天交换不能等待翻译网络请求。
+
+### 词库
+
+`Terms.cs` 管理编辑版本、读写和校验。其余实现位于 `src/Bridge/Glossary/Terms.*.cs`。Snapshot 构造索引，Matching 筛选候选，Context 判断语境，DraftHints 生成草稿提示，HeroChat 处理英雄纠正，Protection 保护并还原词条，QualityNames 校验译文专名，Display 负责预览和旧名显示。草稿和发送使用一致的语境规则，草稿允许未完成的输入。不要在一次匹配中混用不同的快照。
+
+```powershell
+dotnet run --project tests/HeroNameCorrectionTests -c Release
+dotnet run --project tests/HeroChatPipelineTests -c Release -- src/Bridge/data/terms.json
+dotnet run --project tests/SendTermTests -c Release
+```
+
+### 轮询与回归
+
+游戏进程每次发送配置编号前，先确认当前场景已收到匹配版本和后台进程的完整配置。后台仅缓存一份游戏显示配置。设置、词库、快捷键掩码或提示开关变化时，下次轮询重新发送完整配置。丢包时客户端继续使用上次成功收到的编号。场景切换、重连、旧版客户端和性能报告包都能重新取得全量配置。请勿将配对值、服务密钥、草稿或词库内容加入配置快照。
+
+收信历史由 `ReceiveHistory` 在收信引擎锁内维护。完成后保留至创建时间超过两分钟，超过 500 条时优先按原有顺序移除已完成记录，保留仍在处理的任务。已提交的发信不再参与常规轮询的排序，但仍可接收延迟送达的回显。
+
+`performance.js` 用六个五秒时间段统计耗时和计数。仅新时间段开始时重算前几段，当前帧结束后再更新汇总。系统时钟回拨到较早时间段会清空时间窗口。
+
+```powershell
+node --test tests/chat-configuration.test.cjs tests/chat-performance.test.cjs tests/idle-polling.test.cjs
+dotnet run --project tests/NativeSendTests -c Release
+dotnet run --project tests/ReceiveBurstTests -c Release
+```
+
+本地 Windows 开发环境的 `scripts/release_gate.py` 为两版分别启动隔离后台并执行 `tests/packed-chat.cjs`。脚本从构建产物读取聊天脚本，用模拟面板输入中文，通过回环地址请求真实词条提示。检查覆盖连续输入、屏蔽单个别名、显示语言、开关、场景切换和配置同步。测试专用目录与端口由发版脚本创建，不能对正在使用的后台运行此测试。通过结果不代表已完成游戏实机验证。

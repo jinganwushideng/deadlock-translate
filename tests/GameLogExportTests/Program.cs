@@ -202,9 +202,9 @@ try
     Check((await GameLogExport.Capture(state, junction, DateTime.UtcNow)).Excerpts.Count == 0, "linked game directory accepted");
     Directory.Delete(junction);
 
-    var large = string.Join("\n", Enumerable.Repeat("[Engine] Failed to load internal resource", 55)) + "\n";
+    var large = string.Join("\n", Enumerable.Repeat("[Engine] Failed to load internal resource", 165)) + "\n";
     File.WriteAllText(console, new string('p', 1024 * 1024) + "\n" + large);
-    Check((await GameLogExport.Capture(state, root, DateTime.UtcNow)).Excerpts.Single().Count == 40, "excerpt line limit failed");
+    Check((await GameLogExport.Capture(state, root, DateTime.UtcNow)).Excerpts.Single().Count == 150, "excerpt line limit failed");
 
     // Run the real listener with an expired preview without writing any package.
     using (var stop = new CancellationTokenSource())

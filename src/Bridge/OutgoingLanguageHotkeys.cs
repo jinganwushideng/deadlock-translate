@@ -2,7 +2,7 @@ namespace DeadlockTranslate;
 
 public sealed record OutgoingLanguageBinding(string Id,string Language,string Hotkey,string Name="",string Code="",bool Enabled=true);
 public sealed record OutgoingLanguageSelection(string Language,string Name,string Code,string Label,long Revision);
-public sealed record SendHotkeyEvent(long Seq,long At,OutgoingLanguageSelection Language);
+public sealed record SendHotkeyEvent(long Seq,long At,OutgoingLanguageSelection Language,int? HintSlot=null,int HintTicket=0);
 
 public sealed class OutgoingLanguageHotkeys {
     private sealed record Binding(OutgoingLanguageBinding Value,HotkeyChord Chord);
@@ -74,11 +74,11 @@ public sealed class OutgoingLanguageHotkeys {
     public void RecoverRelease(Func<int,bool> down){lock(gate){if(swallowed!=0&&!down(swallowed))swallowed=0;}}
     public bool HasSuppressedKey {get {lock(gate)return swallowed!=0;}}
     public void Session(string value){lock(gate){if(value!=session){session=value;sends.Clear();}}}
-    public void Capture(long seq,long at){
+    public void Capture(long seq,long at,int? hintSlot=null,int hintTicket=0){
         lock(gate){
             if(session.Length==0)return;
             while(sends.TryPeek(out var old)&&at-old.At>=5000)sends.Dequeue();
-            if(sends.Count<32)sends.Enqueue(new(seq,at,CurrentLocked()));
+            if(sends.Count<32)sends.Enqueue(new(seq,at,CurrentLocked(),hintSlot,hintTicket));
         }
     }
     public SendHotkeyEvent[] Pending(string owner,long seen,long now){

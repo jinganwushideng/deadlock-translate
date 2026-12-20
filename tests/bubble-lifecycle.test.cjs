@@ -9,7 +9,7 @@ class Panel{
  BHasClass(c){return this.cls.has(c);} AddClass(c){this.cls.add(c);}
  FindChildTraverse(id){visits++;if(this.id===id)return this;for(const c of this.children){const p=c.FindChildTraverse(id);if(p)return p;}return null;}
  FindChildrenWithClassTraverse(c){visits++;return this.children.flatMap(p=>[...(p.BHasClass(c)?[p]:[]),...p.FindChildrenWithClassTraverse(c)]);}
- SetURL(url){if(!url.includes('#')&&!url.includes('?')){this.title='DLT:ready';return;}const q=JSON.parse(decodeURIComponent(url.split('#')[1]||url.split('?d=')[1]));sequence=q.seq;requests.push(...q.messages);polls.push(q);
+ SetURL(url){if(url.startsWith('https://') && !url.includes('#')){this.title='DLT:ready';return;}const q=require('./helpers/bridge-wire.cjs').read(url);sequence=q.seq;requests.push(...q.messages);polls.push(q);
   this.title='DLT:'+JSON.stringify({seq:q.seq,results:hold?[]:[...q.messages,...q.poll.map(id=>({id}))].map(m=>({id:m.id,text:responseText,revision,stage:revision===1?'fast':'quality',done:revision>1})),config:{enabled:true,incomingScope:'all_players',scanIntervalMs:200,transport:'fragment'},configuredLlm:true});}
 }
 nativeBubble.install(Panel);

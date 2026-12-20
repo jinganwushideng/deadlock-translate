@@ -36,13 +36,19 @@ async function exercise(captured, staleProperty = false) {
             return { ok: true, json: async () => ({ id: input.id, revision: 'r1', ...result }) };
         }
     };
+    scope.window = scope;
+    location.href='https://localhost:17866'+location.pathname;
+    const navigate=require('./helpers/bridge-wire.cjs').simulate(scope,location);
+    location.origin = 'https://localhost:17866';
     vm.runInNewContext(script, scope);
     f.bridge.GetTitle = () => nativeTitle;
     f.bridge.SetURL = url => {
         urls.push(url.length);
         if (url === 'about:blank') { events.pagehide(); return; }
         assert.ok(url.length < limit, 'no native URL can be truncated');
-        location.hash = url.slice(url.indexOf('#')); events.hashchange();
+        assert(!url.includes('?'));
+        if (!url.includes('#')) { document.title = 'DLTBUILD:probe'; return; }
+        navigate(url.slice(url.indexOf('#')));
     };
     f.click();
     for (let i = 0; i < 6000; i++) {
