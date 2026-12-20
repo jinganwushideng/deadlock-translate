@@ -104,6 +104,12 @@ try {
     using var unsafeRelease=JsonDocument.Parse(Fixture.Release("https://untrusted.example/"));
     Check(ReleaseUpdates.ReadRelease(unsafeRelease.RootElement)==null,"rejects off-repository asset links");
     const string official="https://github.com/jinganwushideng/deadlock-translate/releases/download/v0.7.3.1/";
+    using var patchFull=JsonDocument.Parse(Fixture.Release(official).Replace("0.7.3.1","0.7.8.1"));
+    using var patchLite=JsonDocument.Parse(LiteReleases.Release("0.1.4.1"));
+    Check(ReleaseUpdates.ReadRelease(patchFull.RootElement)?.Version=="0.7.8.1" &&
+        ReleaseUpdates.NewerVersion("0.7.8","0.7.8.1")=="0.7.8.1", "Full accepts the fourth component as an upgrade");
+    Check(ReleaseUpdates.ReadRelease(patchLite.RootElement,true)?.Version=="0.1.4.1" &&
+        ReleaseUpdates.NewerVersion("0.1.4.1","0.1.4")=="0.1.4.1", "Lite accepts the fourth component as an upgrade");
     using var fullOnly=JsonDocument.Parse(Fixture.Release(official));
     var wrongTag=Fixture.Release(official).Replace("DeadlockTranslate-Setup-", "DeadlockTranslate-Lite-Setup-");
     using var liteOnly=JsonDocument.Parse(LiteReleases.Release("0.1.0"));

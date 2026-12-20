@@ -51,7 +51,7 @@ static partial class HistoryFixture
         }
         var before=Hash(h);
         long Clean(string path, Func<bool>? busy=null, CancellationToken ct=default) =>
-            LegacyHistory.Clean(path,backup,busy??(()=>false),_=>{},ct);
+            LegacyHistory.Clean(path,backup,busy??(()=>false),_=>{},ct).Removed;
         void Blocked(Action action,string label)
         {
             bool stopped=false;
@@ -63,9 +63,54 @@ static partial class HistoryFixture
         File.WriteAllText(h+"-wal","fixture");
         Blocked(()=>Clean(h),"WAL blocks replacement");
         File.Delete(h+"-wal");
+        File.WriteAllBytes(h+"-shm",[]);
+        Blocked(()=>Clean(h),"even empty SHM blocks replacement");
+        File.Delete(h+"-shm");
+        var journal=h+"-journal";
+        // Match a retained Chromium rollback file without copying any browser data.
+        var idle=new byte[8720];
+        Convert.FromHexString("123456780000000C0000020000001000").CopyTo(idle,12);
+        idle[^1]=0x42;
+        var active=(byte[])idle.Clone();
+        Convert.FromHexString("D9D505F920A163D700000001").CopyTo(active,0);
+        void Reject(byte[] bytes,string label)
+        {
+            File.WriteAllBytes(journal,bytes);
+            Blocked(()=>Clean(h),label);
+            check(File.ReadAllBytes(journal).SequenceEqual(bytes),label+" preserves journal bytes");
+        }
+        Reject(active,"valid rollback magic prevents replacing a recoverable database");
+        Reject(new byte[27],"short rollback header is ambiguous");
+        Reject([0x44,..new byte[511]],"unknown rollback header rejected");
+        var bad=(byte[])idle.Clone();
+        bad[11]=1;
+        Reject(bad,"zero magic alone is insufficient");
+        bad=(byte[])idle.Clone();
+        bad[27]=3;
+        Reject(bad,"invalid page geometry rejected");
+        File.WriteAllBytes(journal,idle);
+        using(var writer=new FileStream(journal,FileMode.Open,FileAccess.Write,FileShare.ReadWrite))
+            Blocked(()=>Clean(h),"an in-use zero-magic journal blocks cleanup");
+        File.Delete(journal);
+        int rounds=0;
+        Blocked(()=>Clean(h,()=>{if(++rounds==2)File.WriteAllBytes(journal,[]);return false;}),"journal appearing during staging blocks replacement");
+        File.Delete(journal);
+        rounds=0;
+        Blocked(()=>Clean(h,()=>{if(++rounds==3)File.WriteAllBytes(h+"-wal",[]);return false;}),"late WAL aborts before backup");
+        File.Delete(h+"-wal");
         int calls=0;
         Blocked(()=>Clean(h,()=>++calls==3),"Steam reopens after staging, original retained");
-        check(Clean(h)==2 && Hash(Path.Combine(backup,"History"))==before,"only unshared legacy visits removed and exact backup retained");
+        File.WriteAllBytes(journal,idle);
+        bool locked=false;
+        var initial=new FileInfo(h).Length;
+        var cleaned=LegacyHistory.Clean(h,backup,()=>false,_=>{
+            try { using var attempt=new FileStream(journal,FileMode.Open,FileAccess.Write,FileShare.ReadWrite); }
+            catch(IOException) { locked=true; }
+        },default);
+        check(cleaned.Removed==2 && Hash(Path.Combine(backup,"History"))==before,"only unshared legacy visits removed and exact backup retained");
+        check(cleaned.Reduction==initial-new FileInfo(h).Length,"reported size difference excludes the backup");
+        check(locked && File.ReadAllBytes(journal).SequenceEqual(idle),"8720-byte idle journal is guarded and retained unchanged");
+        File.Delete(journal);
         using(var db=new HistorySqlite(h,default))
         {
             check(db.Single("SELECT group_concat(id) FROM (SELECT id FROM urls ORDER BY id)")=="2,4,5,6" &&
@@ -77,8 +122,14 @@ static partial class HistoryFixture
         }
         before=Hash(h);
         check(Clean(h)==0 && before==Hash(h),"second run performs no replacement");
+        File.WriteAllBytes(journal,new byte[512]);
+        check(Clean(h)==0 && Hash(h)==before && File.ReadAllBytes(journal).SequenceEqual(new byte[512]),"cleared header allows idempotent scan");
+        File.Delete(journal);
         var ukmBefore=Hash(u);
+        File.WriteAllBytes(u+"-journal",[]);
         check(Clean(u)==1 && Hash(Path.Combine(backup,"ukm_db"))==ukmBefore,"UKM exact backup");
+        check(File.Exists(u+"-journal") && new FileInfo(u+"-journal").Length==0,"empty UKM journal retained");
+        File.Delete(u+"-journal");
         using(var db=new HistorySqlite(u,default))
             check(db.Single("SELECT url_id FROM urls")=="2" && db.Single("SELECT metric_value FROM metrics")=="7" &&
                 db.Single("SELECT metric_value FROM uma_metrics")=="4","only directly associated UKM metrics removed");

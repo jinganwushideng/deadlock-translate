@@ -1,6 +1,6 @@
 {
-  "version": "0.7.8",
-  "liteVersion": "0.1.4",
+  "version": "0.7.8.1",
+  "liteVersion": "0.1.4.1",
   "chatPipelineFix": "native-parent-size-nudge",
-  "featureRevision": "steam-history-and-live-term-hints"
+  "featureRevision": "inactive-rollback-journal-cleanup"
 }
