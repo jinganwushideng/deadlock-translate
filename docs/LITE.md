@@ -17,6 +17,6 @@
 
 ## 下载与发布
 
-当前正式版为 0.1.4，下载安装器 `DeadlockTranslate-Lite-Setup-0.1.4.exe`。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.4) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.4)
+当前正式版为 0.1.4.1，下载安装器 `DeadlockTranslate-Lite-Setup-0.1.4.1.exe`。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.4.1) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.4.1)
 
 精简版发布标签采用 `lite-v` 前缀，安装器使用 `DeadlockTranslate-Lite-Setup-版本号.exe` 并附校验文件。完整版和精简版沿用各自的更新通道。
