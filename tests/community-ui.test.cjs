@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),ht
 const root=path.resolve(__dirname,'..'),runtime=process.env.DLT_TEST_RUNTIME||path.join(root,'artifacts/community-settings-build'),evidence=path.join(root,'artifacts','community-ui-'+Date.now());fs.mkdirSync(evidence,{recursive:true});
 let passed=0,browser,child,base,headers,profileCalls=0,projectCalls=0,saves=0;const sleep=ms=>new Promise(r=>setTimeout(r,ms)),check=(v,n)=>{assert(v,n);passed++;console.log('PASS '+n);},sha=b=>crypto.createHash('sha256').update(b).digest('hex');
 const projectUrl='https://github.com/jinganwushideng/deadlock-translate';
-const fixtureAssets={'/app.js':'text/javascript','/style.css':'text/css','/community-qq.png':'image/png','/settings-navigation.js':'text/javascript','/settings-background.css':'text/css','/settings-background.js':'text/javascript','/settings-background-v3-flat.png':'image/png'};
+const fixtureAssets={'/first-setup.js':'text/javascript','/voice-settings.js':'text/javascript','/app.js':'text/javascript','/style.css':'text/css','/community-qq.png':'image/png','/settings-navigation.js':'text/javascript','/settings-background.css':'text/css','/settings-background.js':'text/javascript','/settings-background-v3-flat.png':'image/png'};
 const settings={mode:'quality',model:'fixture-model',llmBaseUrl:'https://fixture.invalid/v1',fontSize:17,scanIntervalMs:200,outgoingHotkey:'LAlt+Space',outgoingEnabled:true,incomingTargetLanguage:'zh-Hans',outgoingTargetLanguage:'en',incomingScope:'all_players'};
 const server=http.createServer(async(req,res)=>{
  let body='';for await(const c of req)body+=c;const url=req.url.split('?')[0];res.setHeader('Content-Type','application/json');

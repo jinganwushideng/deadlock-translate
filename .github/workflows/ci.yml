@@ -138,6 +138,19 @@ jobs:
         run: dotnet run --project tests/InstallerTests -c Release
       - name: Game log export
         run: dotnet run --project tests/GameLogExportTests -c Release
+      - name: Local hero correction and synthetic roster checks
+        run: |
+          dotnet run --project tests/HeroNameCorrectionTests -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/hero-correction-roster.test.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/draft-term-hints.test.cjs
+      - name: Hero correction with generated terms and mock providers
+        if: ${{ hashFiles('src/Bridge/data/terms.json') != '' }}
+        run: |
+          dotnet run --project tests/HeroNameCorrectionTests -c Release -- src/Bridge/data/terms.json $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/HeroChatPipelineTests -c Release -- src/Bridge/data/terms.json
       - name: Retired chat sessions and delayed provider completion
         run: dotnet run --project tests/ChatPipelineTests -c Release
       - name: Two-message receive concurrency threshold

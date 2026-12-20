@@ -5,10 +5,11 @@ let savedSettings:Record<string,any>={},lastPublicConfig:any=null,conflictPublic
 let savedTerms:Term[]=[],termsDirty=false,termsSaving=false,clipboardInProgress=false,settingsComposing=false;
 const clone=<T>(value:T):T=>JSON.parse(JSON.stringify(value));
 function saveSuffix(){return nativeBackgroundAvailable?':save:'+(saveFailed?'error':saveInFlight?'saving':nativeEditorSession||settingsEpoch>savedSettingsEpoch?'dirty':'clean'):'';}
-function rememberLoadedConfig(data:any){settingsRevision=typeof data.revision==='string'?data.revision:null;savedSettings=clone(current);lastPublicConfig=data;}
+function markSourcePreferences(){markSettingsDraft();}
+function rememberLoadedConfig(data:any){loadSourcePreferences(current.disabledTermSources);settingsRevision=typeof data.revision==='string'?data.revision:null;savedSettings=clone(current);lastPublicConfig=data;}
 function setSaveStatus(text:string,error=false){putText($('autoSaveStatus'),text);$('autoSaveStatus').classList.toggle('error',error);$('retrySave').hidden=!error||!!conflictPublic;$('discardSettingsDraft').hidden=!error;if(settingsInitialized)publishSettingsState('ready');}
 function readSettingsDraft(){
- const value:Record<string,any>={...current};
+ const value:Record<string,any>={...current,disabledTermSources:Array.from(disabledSources.values())};
  for(const key of fields){const input=$<HTMLInputElement>(key);if(!input.checkValidity()){input.setAttribute('aria-invalid','true');throw new Error((input.labels?.[0]?.textContent||'设置项').trim().slice(0,60)+'填写不完整或超出范围');}
   value[key]=key==='incomingThinking'||key==='outgoingThinking'||key==='buildTextThinking'?(input.value===''?null:input.value==='true'):input.type==='checkbox'?input.checked:typeof current[key]==='number'?Number(input.value):input.value;
  }
@@ -18,17 +19,19 @@ function readSettingsDraft(){
 function nonSecrets(value:Record<string,any>){const copy={...value};delete copy.azureKey;delete copy.llmKey;return copy;}
 function changedDraft(value:Record<string,any>){return 'azureKey'in value||'llmKey'in value||JSON.stringify(nonSecrets(value))!==JSON.stringify(nonSecrets(savedSettings));}
 function editingSettingsText(){const field=document.activeElement;return !!nativeEditorSession||field instanceof HTMLElement&&field.getClientRects().length>0&&(field instanceof HTMLTextAreaElement||field instanceof HTMLInputElement&&['text','search','password','url','email','tel'].includes(field.type))&&(fields.includes(field.id)||['llmKey','azureKey'].includes(field.id)||!!field.closest('#quickMessageRows,#languageBindingRows'));}
-function scheduleAutoSave(){if(autoSaveTimer!==null)clearTimeout(autoSaveTimer);if(!settingsInitialized||settingsClosing||saveFailed||conflictPublic)return;autoSaveTimer=setTimeout(()=>{autoSaveTimer=null;if(!editingSettingsText())void flushSettings(false).catch(()=>{});},500);}
+function scheduleAutoSave(){if(autoSaveTimer!==null)clearTimeout(autoSaveTimer);if(!settingsInitialized||settingsClosing||saveFailed||conflictPublic||settingsEpoch===savedSettingsEpoch)return;autoSaveTimer=setTimeout(()=>{autoSaveTimer=null;if(!editingSettingsText())void flushSettings(false).catch(()=>{});},500);}
 function markSettingsDraft(){if(!settingsInitialized)return;settingsEpoch++;if(!conflictPublic)saveFailed=false;setSaveStatus(conflictPublic?'配置冲突 · 修改已保留':'有修改，等待自动保存',!!conflictPublic);scheduleAutoSave();}
 function showConflict(data:any){conflictPublic=data.current;$('saveConflict').hidden=false;const box=$('configConflictFields');clearChildren(box);let local:Record<string,any>;try{local=readSettingsDraft();}catch{return;}
  for(const key of Object.keys(local)){const secret=key==='azureKey'||key==='llmKey';if(!secret&&(JSON.stringify(local[key])===JSON.stringify(savedSettings[key])||JSON.stringify(conflictPublic.settings[key])===JSON.stringify(savedSettings[key])))continue;
-  const label=document.createElement('label'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=true;checkbox.dataset.configField=key;label.append(checkbox,document.createTextNode((document.getElementById(key)as HTMLInputElement|null)?.labels?.[0]?.childNodes[0]?.textContent?.trim().slice(0,60)||(key==='quickMessages'?'快捷短语':key==='outgoingLanguageBindings'?'发送语言快捷键':'设置项')));box.append(label);
+  const label=document.createElement('label'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=true;checkbox.dataset.configField=key;label.append(checkbox,document.createTextNode((document.getElementById(key)as HTMLInputElement|null)?.labels?.[0]?.childNodes[0]?.textContent?.trim().slice(0,60)||(key==='disabledTermSources'?'屏蔽的匹配词':key==='quickMessages'?'快捷短语':key==='outgoingLanguageBindings'?'发送语言快捷键':'设置项')));box.append(label);
  }
 }
 async function flushSettings(force:boolean):Promise<void>{
  if(!settingsInitialized)return;if(autoSaveTimer!==null){clearTimeout(autoSaveTimer);autoSaveTimer=null;}
  if(force){if(settingsComposing)throw new Error('请先完成输入法选词，当前输入仍保留。');await commitNativeEditor();saveFailed=false;}else if(settingsComposing||editingSettingsText()||saveFailed||conflictPublic)return;
  if(conflictPublic)throw new Error('请先处理设置冲突，当前修改已保留。');
+ // Page changes and focusout alone must never persist defaults from a partial legacy config.
+ if(!saveInFlight&&settingsEpoch===savedSettingsEpoch&&!saveFailed)return;
  if(saveInFlight){await saveInFlight;if(force&&settingsEpoch>savedSettingsEpoch)return flushSettings(true);return;}
  let value:Record<string,any>;try{value=readSettingsDraft();}catch(e){saveFailed=true;setSaveStatus('填写有误 · 修改已保留',true);notice((e as Error).message,true);throw e;}
  if(!changedDraft(value)){savedSettingsEpoch=settingsEpoch;setSaveStatus('所有更改已保存');return;}

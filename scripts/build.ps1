@@ -23,15 +23,6 @@ $taskEditionArgs = @(if($Lite){'--lite'})
 $taskProduct = if($Lite){'DeadlockTranslate-Lite'}else{'DeadlockTranslate'}
 Push-Location $taskRoot
 try {
-    python scripts\build_identity.py @taskEditionArgs
-    if ($LASTEXITCODE) { throw 'Build identity failed.' }
-    python scripts\release_history.py @taskEditionArgs
-    if ($LASTEXITCODE) { throw 'Installer update history is incomplete.' }
-    if ($ModOnly) {
-        $taskIdentity=Get-Content -LiteralPath (Join-Path $taskRoot 'build-info.json') -Raw|ConvertFrom-Json
-        $taskPrevious=Join-Path $taskRoot ('dist/'+$taskProduct+'-'+$taskVersion+'/build-info.json')
-        if (-not (Test-Path -LiteralPath $taskPrevious) -or (Get-Content -LiteralPath $taskPrevious -Raw|ConvertFrom-Json).buildId -ne $taskIdentity.buildId) { throw 'Source changed: perform a full backend + VPK build; ModOnly would mix build identities.' }
-    }
     $env:DEADLOCK_TRANSLATE_GAME=$GamePath
     $taskViewer=if($env:DLT_RESOURCE_VIEWER){$env:DLT_RESOURCE_VIEWER}else{Join-Path $taskRoot 'tools/vrf/Source2Viewer-CLI.exe'}
     if (-not (Test-Path -LiteralPath $Compiler)) { throw 'Source 2 resource compiler not found.' }
@@ -42,6 +33,18 @@ try {
     if ($LASTEXITCODE) { throw 'Terminology generation failed.' }
     python scripts\build_hero_labels.py
     if ($LASTEXITCODE) { throw 'Hero identity generation failed.' }
+    # build_hero_labels also runs build_term_icons against the same verified game resources.
+    if (-not (Test-Path -LiteralPath 'src\Bridge\data\term-icons.json')) { throw 'Missing term icon map.' }
+    # The local correction catalog contributes to the shared build identity.
+    python scripts\build_identity.py @taskEditionArgs
+    if ($LASTEXITCODE) { throw 'Build identity failed.' }
+    python scripts\release_history.py @taskEditionArgs
+    if ($LASTEXITCODE) { throw 'Installer update history is incomplete.' }
+    if ($ModOnly) {
+        $taskIdentity=Get-Content -LiteralPath (Join-Path $taskRoot 'build-info.json') -Raw|ConvertFrom-Json
+        $taskPrevious=Join-Path $taskRoot ('dist/'+$taskProduct+'-'+$taskVersion+'/build-info.json')
+        if (-not (Test-Path -LiteralPath $taskPrevious) -or (Get-Content -LiteralPath $taskPrevious -Raw|ConvertFrom-Json).buildId -ne $taskIdentity.buildId) { throw 'Source changed: perform a full backend + VPK build; ModOnly would mix build identities.' }
+    }
     python scripts\prepare_mod.py @taskEditionArgs
     if ($LASTEXITCODE) { throw 'Mod preparation failed.' }
     $taskAddon=if($Lite){'artifacts\addon-lite'}else{'artifacts\addon'}

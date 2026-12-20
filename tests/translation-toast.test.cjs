@@ -55,12 +55,12 @@ assert.equal(field('DltToastBalance').text,'余额待查询');
 w.step(60);
 w.notification = {items:[charge(4,'outgoing',{minimum:0,maximum:0})],
     balance:[{currency:'USD',total:1.01},{currency:'CNY',total:.00001}],checkedAt:null};
-w.step(25);
+for(let i=0;i<80&&!w.packets.some(p=>p.deepSeekNoticeSeen===4);i++)w.step(1);
 assert.equal(field('DltToastCostValue').text,'约 ¥0.00');
 assert.equal(field('DltToastBalance').text,'余额 $1.01 / ¥0.00001');
 w.step(60);
 w.notification = {items:[charge(5,'outgoing',{minimum:.0000002,maximum:.000002})],balance:[]};
-w.step(25);
+for(let i=0;i<80&&!w.packets.some(p=>p.deepSeekNoticeSeen===5);i++)w.step(1);
 assert.equal(field('DltToastCostValue').text,'约 ¥<0.000001–0.000002');
 console.log('PASS compact toast preserves separate cost, balance and counts, groups receipts, suppresses replay, and shows missing/zero/multi-currency values.');
 
@@ -101,7 +101,8 @@ blocked.step(20);
 assert.equal(held.visible,false);
 shop.visible=false;progress.visible=true;
 blocked.notification = {items:[charge(2,'outgoing')],balance:[]};
-blocked.step(25);
+for(let i=0;i<80&&!blocked.packets.some(p=>p.deepSeekNoticeSeen===2);i++)blocked.step(1);
+assert.equal(held.visible,true);
 assert.equal(viewport.visible,true,'hidden shop progress must not block a chat expense receipt');
 
 const preview = new blocked.root.constructor('Panel','preview',blocked.root);

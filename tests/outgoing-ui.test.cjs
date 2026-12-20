@@ -134,8 +134,8 @@ function world(opts = {}) {
     };
 
     w.onSetURL = (panel, url) => {
-        if (!url.includes('#') && !url.includes('?')) { panel.title = 'DLT:ready'; return; }
-        const data = JSON.parse(decodeURIComponent(url.split('#')[1] || url.split('?d=')[1]));
+        if (url.startsWith('https://') && !url.includes('#')) { panel.title = 'DLT:ready'; return; }
+        const data = require('./helpers/bridge-wire.cjs').read(url);
         w.packets.push(data);
         const batch = data.outgoing || [];
         if (batch.length) w.queueMirror = batch.slice();

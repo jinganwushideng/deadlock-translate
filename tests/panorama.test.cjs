@@ -21,9 +21,8 @@ class Panel {
     FindChildrenWithClassTraverse(c) { visits++; return this.children.flatMap(p => [...(p.BHasClass(c) ? [p] : []), ...p.FindChildrenWithClassTraverse(c)]); }
     SetURL(url) {
         urls.push(url);
-        if (!url.includes('#') && !url.includes('?')) { this.title = 'DLT:ready'; return; }
-        const raw = url.split('#')[1] || url.split('?d=')[1];
-        const data = JSON.parse(decodeURIComponent(raw));
+        if (url.startsWith('https://') && !url.includes('#')) { this.title = 'DLT:ready'; return; }
+        const data = require('./helpers/bridge-wire.cjs').read(url);
         events.push(data);
         this.title = 'DLT:' + JSON.stringify({ seq: data.seq, results: [...data.messages.map(m => ({ id: m.id, text: m.contextOnly?'':'译文 ' + m.text, revision: 1, stage: m.contextOnly?'skipped':'fast', done: true }))], config: { enabled: true, fontSize: 17, scanIntervalMs: 200, transport: 'fragment', incomingScope: scope, incomingTargetLanguage:receiveLanguage,outgoingUseContext:useContext,outgoingDisplayMode: 'translation' }, configuredLlm: true });
     }

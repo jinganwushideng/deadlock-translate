@@ -240,6 +240,7 @@ def prepare(lite=False):
     key_path = root/'artifacts/pairing.key'
     if not key_path.exists(): key_path.write_text(secrets.token_hex(24),encoding='ascii')
     hero_labels=json.loads((root/'artifacts/hero-labels.json').read_text(encoding='utf-8'))
+    draft_icons=json.loads((root/'artifacts/draft-icons.json').read_text(encoding='utf-8'))
     addon = root/'artifacts'/('addon-lite' if lite else 'addon')
     stage = addon/'content/citadel'
     for f in (root/'mod').rglob('*'):
@@ -249,6 +250,7 @@ def prepare(lite=False):
         if lite:
             value=value.replace('var LITE = false;', 'var LITE = true;')
         value=value.replace('var heroLabels = {}; // __DLT_HERO_LABELS__','var heroLabels = '+json.dumps(hero_labels,ensure_ascii=False,separators=(',',':'))+';')
+        value=value.replace('var draftIcons = {}; // __DLT_DRAFT_ICONS__','var draftIcons = '+json.dumps(draft_icons,separators=(',',':'))+';')
         dest.write_text(value,encoding='utf-8')
     if not lite:
         stage_build_text_layouts(viewer, stage)

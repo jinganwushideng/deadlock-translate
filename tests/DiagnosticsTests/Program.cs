@@ -52,8 +52,17 @@ await using(var log=new DiagnosticLog(Path.Combine(temp,"logs-normal"),2048,3,40
  Check(sendStages.All(sendEvents.Contains)&&!sendEvents.Contains("PRIVATE_DRAFT_BODY"),"native close and separate draft stages retain timing without editable text");
  for(var i=0;i<400;i++)log.Record("backend",LogKind.ConfigSaved,new(Count:i,Binding:"Ctrl+Enter"));await log.FlushAsync(cancelled.Token);
  var files=Directory.GetFiles(log.DirectoryPath,"*.jsonl");Check(files.Length<=3&&files.All(f=>new FileInfo(f).Length<=2048),"rolling files enforce count and byte budgets");
- var settings=config.Current with{LlmKey="KEY_NOT_FOR_EXPORT",AzureKey="KEY_NOT_FOR_EXPORT",Model="PRIVATE_MODEL",LlmBaseUrl="https://PRIVATE_HOST/v1",IncomingCustomLanguage="PRIVATE_CUSTOM_LANGUAGE"};
+ var settings=config.Current with{DisabledTermSources=["PRIVATE_ALIAS_123"],OutgoingTermHints=false,OutgoingTermHintModifier="RAlt",OutgoingTermHintDisplay="zh",LlmKey="KEY_NOT_FOR_EXPORT",AzureKey="KEY_NOT_FOR_EXPORT",Model="PRIVATE_MODEL",LlmBaseUrl="https://PRIVATE_HOST/v1",IncomingCustomLanguage="PRIVATE_CUSTOM_LANGUAGE"};
  var zip=await DiagnosticExport.Create(Path.Combine(temp,"logs-normal"),log,new{phase="test"},settings);
+ using(var archive=ZipFile.OpenRead(zip)){
+    using var reader=new StreamReader(archive.GetEntry("settings-summary.json")!.Open());
+    var rawSummary=reader.ReadToEnd();
+    using var summary=System.Text.Json.JsonDocument.Parse(rawSummary);
+    var diagnosticData=summary.RootElement;
+    Check(diagnosticData.GetProperty("disabledTermSourceCount").GetInt32()==1 && !rawSummary.Contains("PRIVATE_ALIAS_123") &&
+        !diagnosticData.GetProperty("outgoingTermHints").GetBoolean() && diagnosticData.GetProperty("outgoingTermHintModifier").GetString()=="RAlt" &&
+        diagnosticData.GetProperty("outgoingTermHintDisplay").GetString()=="zh","diagnostic preferences expose count only");
+ }
  using var package=ZipFile.OpenRead(zip);var content=string.Join('\n',package.Entries.Select(e=>{using var r=new StreamReader(e.Open());return r.ReadToEnd();}));
  Check(!content.Contains("KEY_NOT_FOR_EXPORT")&&!content.Contains("PRIVATE_MODEL")&&!content.Contains("PRIVATE_HOST")&&!content.Contains("PRIVATE_CUSTOM_LANGUAGE"),"export config whitelist strips keys, model, URL and free-form language");
  Check(package.Entries.Any(e=>e.FullName=="status.json")&&package.Entries.Any(e=>e.FullName.StartsWith("logs/")),"one package contains logs and current diagnostic status");

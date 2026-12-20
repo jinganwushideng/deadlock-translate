@@ -10,6 +10,24 @@ var folder=Path.Combine(root,"artifacts/optimization-tests",Guid.NewGuid().ToStr
 int passed=0;
 void Check(bool value,string name){if(!value)throw new Exception("FAIL: "+name);Console.WriteLine("PASS: "+name);passed++;}
 async Task Cancelled(Task task){try{await task;throw new Exception("expected cancellation");}catch(OperationCanceledException){}}
+if (OperatingSystem.IsWindows())
+{
+    var target = Path.Combine(folder, "atomic-settings.json");
+    File.WriteAllText(target, "old");
+    using (var persistentLock = File.Open(target, FileMode.Open, FileAccess.Read, FileShare.Read))
+    {
+        bool refused = false;
+        try { ConfigStore.WriteAtomic(target, "blocked"u8.ToArray()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { refused = true; }
+        Check(refused && File.ReadAllText(target) == "old" && !Directory.EnumerateFiles(folder, "*.tmp").Any(),
+            "persistent lock preserves the old file, reports failure and removes the temporary file");
+    }
+    using var reader = File.Open(target, FileMode.Open, FileAccess.Read, FileShare.Read);
+    var release = Task.Run(async () => { await Task.Delay(40); reader.Dispose(); });
+    ConfigStore.WriteAtomic(target, "new"u8.ToArray());
+    await release;
+    Check(File.ReadAllText(target) == "new", "atomic replacement recovers from a brief sharing violation");
+}
 var gate=new PriorityConcurrency(2,true);using(var receive=await gate.Enter(CancellationToken.None)){
  var waiting=gate.Enter(CancellationToken.None);Check(!waiting.IsCompleted,"receive backlog leaves a send slot free");
  using(var send=await gate.Enter(CancellationToken.None,true))Check(!waiting.IsCompleted,"send starts without waiting for a slow receive");

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Drawing;
-using System.IO.Compression;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
@@ -19,6 +18,9 @@ public sealed partial class Wizard : Form {
     readonly TextBox runtime=new(),steam=new(),launch=new(){ReadOnly=true},details=new(){Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
     readonly CheckBox configure=new(){Text="自动配置所选 Steam 账号的启动项",Checked=true,AutoSize=true},stopSteam=new(){Text="允许正常退出并重新打开 Steam（不会强制结束）",Checked=true,AutoSize=true},related=new(){Text="保留相关聊天/HUD Mod，并确认共存需要游戏验证",AutoSize=true},restoreConflicts=new(){Text="卸载时恢复本安装器曾停用、且未被改动的冲突包",Checked=true,AutoSize=true},removeCertificate=new(){Text="卸载时移除本程序证书信任（Windows 可能要求确认）",AutoSize=true},renew=new(){Text="续期或重新生成损坏证书（会备份旧证书）",AutoSize=true};
     readonly CheckedListBox conflicts=new(){CheckOnClick=true,Height=150,IntegralHeight=false};
+    readonly CheckBox cleanHistory=new(){AutoSize=true,Text="升级成功后，备份并清理旧版同频的 Steam 通信记录"};
+    string historyResult="";
+    bool OfferCleanup => !preview && Mode=="install" && Flag(plan,"installed") && LegacyHistory.Available;
     readonly CheckBox repairMissing=new(){AutoSize=true,Text="同意修复缺失/损坏的程序文件；自定义词库保留原样"};
     readonly CheckBox removeRuntime=new(){AutoSize=true,Checked=true,Text="同时卸载同频后台与程序文件"};
     readonly List<string> log=new();readonly string state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate");
@@ -91,6 +93,8 @@ public sealed partial class Wizard : Form {
             if((Mode=="install"||Flag(plan,"fullRepair"))&&Flag(plan,"needsGameRepair")&&!repairGameVpk.Checked){MessageBox.Show("请确认检查页的游戏 VPK 恢复选项。原位置已被占用时只使用新的空槽位。",Text);return;}
             if(Mode=="uninstall"&&!configure.Checked&&MessageBox.Show("需要自行删除所有相关 Steam 账号中的翻译启动前缀，否则残留前缀可能阻止游戏启动。确认采用手动清理？",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
             if(selected.Length>0&&MessageBox.Show("所选资源包会整体停用，可能同时影响其皮肤或 UI。是否按当前选择继续？",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            bool cleanAfterUpgrade=OfferCleanup && cleanHistory.Checked;
+            historyResult="";
             reviewed=Request("apply");BindReviewedRuntime(reviewed);reviewed["reviewedRecordHash"]=Str(plan,"recordHash");reviewed["reviewFingerprint"]=Str(plan,"reviewFingerprint");reviewed["repairMissing"]=Flag(plan,"needsRepair")&&repairMissing.Checked;reviewed["repairGameVpk"]=Flag(plan,"needsGameRepair")&&repairGameVpk.Checked;reviewed["recoveryTarget"]=Str(Field(plan,"gameVpk"),"target");reviewed["disable"]=selected.Select(c=>new{file=c.File,hash=c.Hash}).ToArray();
             reviewed["offerFirstSetup"]=Flag(plan,"firstSetup");
             step=3;Draw();
@@ -105,6 +109,12 @@ public sealed partial class Wizard : Form {
                 if(Mode!="uninstall"){
                     try{await Task.Run(SaveInstallerSource);}
                     catch(Exception e){audit.Record("installer-source-unavailable",new{type=e.GetType().Name});}
+                }
+                if(cleanAfterUpgrade && Flag(outcome,"coreDone")){
+                    try{historyResult=await Task.Run(()=>LegacyHistory.Run(Log,operationCancellation!.Token));}
+                    catch(Exception){historyResult="已跳过旧通信记录清理，核心升级已完成。";}
+                    Log(historyResult);
+                    cleanHistory.Checked=false;
                 }
                 firstSetupIncluded=ShouldOfferFirstSetup(outcome);
                 firstSetupTourUnavailable=false;
@@ -152,14 +162,6 @@ public sealed partial class Wizard : Form {
     async Task Deep(){using var dialog=new FolderBrowserDialog{Description="选择深层扫描的磁盘或目录（最多 60 秒）",UseDescriptionForTitle=true};if(dialog.ShowDialog(this)!=DialogResult.OK)return;cancellation=new();cancelScan.Visible=true;await Work(async()=>{var q=Request("deep");q["scanRoot"]=dialog.SelectedPath;var result=await runner!.Run(q,cancellation.Token);game.Items.Clear();foreach(var p in Items(Field(result,"Paths")))game.Items.Add(p.GetString()!);if(game.Items.Count==1)game.SelectedIndex=0;Log("扫描完成，找到 "+game.Items.Count+" 个候选。"+(Flag(result,"Limited")?"已达到范围/时间限额，可缩小范围或手动输入。":""));});cancellation.Dispose();cancellation=null;}
     void CopyLaunch(){if(launch.Text.Length>0){try{Clipboard.SetText(launch.Text);Log("启动项已复制。" );}catch{MessageBox.Show("剪贴板暂不可用，请选择文本手动复制。",Text);}}}
     void OpenFolder(string path){try{if(Directory.Exists(path))Process.Start(new ProcessStartInfo("explorer.exe"){UseShellExecute=true,ArgumentList={path}});else MessageBox.Show("目录尚不存在。",Text);}catch(Exception e){MessageBox.Show(e.Message,Text);}}
-    void ExportLog(){using var dialog=new SaveFileDialog{Filter="安装日志 ZIP|*.zip",FileName="DeadlockTranslate-install-log-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip"};if(dialog.ShowDialog(this)!=DialogResult.OK)return;try{
-        using var output=new FileStream(dialog.FileName,FileMode.Create,FileAccess.Write);using var z=new ZipArchive(output,ZipArchiveMode.Create);
-        void Add(string name,string text){using var writer=new StreamWriter(z.CreateEntry(name).Open(),new UTF8Encoding(false));writer.Write(InstallerAudit.Redact(text));}
-        Add("installer.log",string.Join(Environment.NewLine,log));Add("installer-events.json",audit.Export());
-        Add("environment.json",JsonSerializer.Serialize(new{version=audit.Version,buildId=BuildInfo.Id,runId=audit.RunId,step,mode=Mode,game=Clean(game.Text),runtime=Clean(runtime.Text),steam=Clean(steam.Text),certificateReady=Flag(Field(snapshot,"certificate"),"ready"),migration=Field(plan,"migration").ValueKind==JsonValueKind.Object?Field(plan,"migration"):JsonSerializer.SerializeToElement(new{}),gameCorrection=Field(plan,"gameCorrection").ValueKind==JsonValueKind.Object?Field(plan,"gameCorrection"):JsonSerializer.SerializeToElement(new{}),reinstall=Field(plan,"reinstall").ValueKind==JsonValueKind.Object?Field(plan,"reinstall"):JsonSerializer.SerializeToElement(new{}),gameVpk=Field(plan,"gameVpk").ValueKind==JsonValueKind.Object?Field(plan,"gameVpk"):JsonSerializer.SerializeToElement(new{}),runtimeIntegrity=Field(plan,"runtimeIntegrity").ValueKind==JsonValueKind.Object?Field(plan,"runtimeIntegrity"):JsonSerializer.SerializeToElement(new{}),preflight=Field(plan,"preflight").ValueKind==JsonValueKind.Array?Field(plan,"preflight"):JsonSerializer.SerializeToElement(Array.Empty<object>())},new JsonSerializerOptions{WriteIndented=true}));
-        Add("README.txt","记录版本、阶段、路径、文件属性、错误代码、耗时和回退信息。仅导出本次会话；不包含聊天正文、API 密钥、Steam 启动参数、配置原文或证书私钥。可能含 Windows 用户目录，请检查后分享。空白错误路径表示该步骤未提供文件诊断。\r\n");
-        Log("安装诊断已导出。" );
-    }catch(Exception e){MessageBox.Show(e.Message,Text);}}
     void ShowNotices(){using var window=new Form{Text="同频 · 许可与说明",Size=new Size(820,600),StartPosition=FormStartPosition.CenterParent,BackColor=bg};var text=new TextBox{Dock=DockStyle.Fill,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,BackColor=card,ForeColor=ink,Font=Font};using var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("installer-notices.txt");text.Text=stream==null?"同频安装器遵循项目 GPL-3.0-only 许可。完整源码位于内置运行包的 source 目录；运行库使用其各自许可。":new StreamReader(stream).ReadToEnd();window.Controls.Add(text);window.ShowDialog(this);}
     void ShowReleaseNotes() => ShowReleaseNotes(this);
     void ShowReleaseNotes(IWin32Window owner){

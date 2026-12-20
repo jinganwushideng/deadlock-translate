@@ -1,6 +1,6 @@
 # GUI 安装、更新与维护
 
-使用本地测试安装器 `DeadlockTranslate-Setup-0.7.7.exe` 或 `DeadlockTranslate-Lite-Setup-0.1.3.exe`。安装器内置 Windows x64 程序和游戏 Mod，可离线安装。翻译服务需要联网。
+使用安装器 `DeadlockTranslate-Setup-0.7.8.exe` 或 `DeadlockTranslate-Lite-Setup-0.1.4.exe`。安装器内置 Windows x64 程序和游戏 Mod，可离线安装。翻译服务需要联网。
 
 ## 体检和恢复
 
@@ -136,3 +136,11 @@
 按本项目的兼容策略，识别为 QOL LOCK 的资源包直接跳过冲突判定：不进入冲突列表，不要求勾选共存，不要求停用，也不会修改 QOL 文件。GUI 预检和执行、脚本安装、覆盖更新及缺失 VPK 恢复使用同一规则。即使该包带原生聊天布局、气泡样式或内置聊天翻译资源，也不据此阻止安装。
 
 通过 QOL 自身的 qollock_global/qollock_defines 样式或 qollock_translations 脚本资源识别，支持 Mod 管理器改为 pak01_dir.vpk 等数字文件名；不是直接把 pak01 槽位全部放行，也不靠文件名里随便出现 qol 就跳过其他包。其他资源包的冲突、不可读检查及目标槽位保护仍生效；QOL 占用某个槽位时保留它，翻译包选择可用槽位。安装操作日志保留 conflict-scan / qol-ignored 元数据，方便确认规则已生效。
+
+### 清理旧版同频通信记录
+
+退出 Deadlock 和 Steam 后打开 EXE，选择「安装 / 覆盖更新」，在检查页勾选「升级成功后，备份并清理旧版同频的 Steam 通信记录」。默认不勾选，无人值守更新不执行清理。Steam 仍在运行、数据库结构不兼容、磁盘空间不足或校验失败时跳过，完成页会显示结果。
+
+清理仅针对当前 Windows 用户下可确认属于旧版同频的聊天和出装请求，保留普通浏览记录和不确定的条目。每份库单独处理。开始前需要所在磁盘至少留出该库 3 倍大小加 256 MiB 的可用空间。备份位于 %LOCALAPPDATA%\DeadlockTranslate-HistoryBackup，包含私人浏览数据，请不要分享。保留备份时总磁盘占用可能增加。
+
+如果需要回退，完整退出 Steam，先另存当前库。确认没有同名 -wal、-shm、-journal 文件后，可将对应备份的 History 放回 %LOCALAPPDATA%\Steam\htmlcache\Default，将 ukm_db 放回 %LOCALAPPDATA%\Steam\htmlcache\segmentation_platform。回退整库会覆盖备份后新增的相应记录。

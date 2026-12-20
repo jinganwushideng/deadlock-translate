@@ -2,8 +2,14 @@ using DeadlockTranslate.Setup;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+if (args is ["--unified-log-fixture", var unifiedFixtureRoot])
+{
+    UnifiedLogFixture.Run(Path.GetFullPath(unifiedFixtureRoot));
+    return;
+}
 var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../"));var temp=Path.Combine(root,"artifacts","gui-package-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temp);int passed=0;
 void Check(bool v,string n){if(!v)throw new Exception(n);passed++;Console.WriteLine("PASS "+n);}
+HistoryFixture.Run(temp,Check);
 var history=ReleaseHistory.Load();
 var lite = DeadlockTranslate.BuildInfo.IsLite;
 Check(history.Current.Version==InstallerVersion.Current,"embedded release notes select current installer version");

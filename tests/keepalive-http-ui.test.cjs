@@ -1,3 +1,4 @@
+const {waitForAutoSave}=require('./settings-fixture.cjs');
 // Real local backend and settings page; only a local fixture model, never a paid API.
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),net=require('node:net'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process'),{chromium}=require('playwright');
 const root=path.resolve(__dirname,'..'),runtime=process.env.DLT_TEST_RUNTIME||path.join(root,'src/Bridge/bin/Debug/net10.0-windows'),state=path.join(root,'artifacts','keepalive-http-'+Date.now());fs.mkdirSync(state,{recursive:true});
@@ -18,7 +19,7 @@ async function api(name,method='GET',value){const r=await fetch(base+'/api/'+nam
  await sleep(5500);check(requests.length===0,'automatic maintenance pauses with no game connection');
  browser=await chromium.launch({channel:'msedge',headless:true});const page=await browser.newPage({viewport:{width:1120,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/in-game/'+key);await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));await page.locator('[data-page="providers"]').click();
- check(await page.locator('#llmKeepAliveEnabled').isChecked(),'keepalive controls live in translation services');await page.locator('#llmKeepAliveSeconds').fill('300');await page.locator('#llmKeepAliveEnabled').uncheck();await page.locator('#saveSidebar').click();await page.waitForFunction(()=>document.querySelector('#saveState').textContent.includes('已保存'));
+ check(await page.locator('#llmKeepAliveEnabled').isChecked(),'keepalive controls live in translation services');await page.locator('#llmKeepAliveSeconds').fill('300');await page.locator('#llmKeepAliveEnabled').uncheck();await waitForAutoSave(page);
  s=(await api('config')).data.settings;check(!s.llmKeepAliveEnabled&&s.llmKeepAliveSeconds===300&&s.llmThinkingEnabled,'custom interval saves without changing thinking');
  await page.locator('#llmKeepAliveNow').click();await page.waitForFunction(()=>document.querySelector('#llmKeepAliveStatus').textContent.includes('成功 1'));
  check(requests.length===1&&requests[0].max_tokens===16&&requests[0].thinking.type==='disabled','manual warmup sends one minimal request while timer is disabled');

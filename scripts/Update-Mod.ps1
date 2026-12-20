@@ -285,7 +285,7 @@ function New-SwitchedSettings($Source,$Destination,[bool]$Lite,[bool]$HasSourceK
     if($Lite -and -not $Destination.bytes){
         $next=[pscustomobject]@{mode='fast';outgoingMode='fast';outgoingSplitLong=$true;deepSeekCostPopup=$false}
     }
-    $keys=@('enabled','outgoingEnabled','incomingTargetLanguage','incomingSkipChinese','incomingCustomLanguage','incomingCustomLanguageCode',
+    $keys=@('enabled','outgoingEnabled','incomingTargetLanguage','incomingSkipChinese','heroNameCorrection','disabledTermSources','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier','incomingCustomLanguage','incomingCustomLanguageCode',
         'outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','outgoingDisplayMode','outgoingHotkey',
         'incomingTone','incomingCustomTone','outgoingTone','outgoingCustomTone')
     foreach($key in $keys){

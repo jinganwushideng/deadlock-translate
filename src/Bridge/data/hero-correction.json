@@ -1,0 +1,1036 @@
+{
+  "source": {
+    "citadel_gc_hero_names_english.txt": "d270ce41b8b4bcc1b92f5657301d0634701cb28dbd85d303f4e0bc65292c6e9b",
+    "citadel_gc_hero_names_schinese.txt": "cd44ec0fd0810333a4a052015187cdf450769f655294acdf919bdceec6b241c8",
+    "hero-data-only.vdata": "f3fb8c6c42bb14555e22f9bf268eb863324e2b825246c4c4213e6abb43865b90",
+    "build_hero_correction.py": "d899ac1e74df24fa2e8a3ad31fb46f2db4e88d419d7893c2c56b41c83a4b8963",
+    "term_extensions.py": "edd81c0966cfa71e80f2aee7dc59f8df01ce5f8c655ca184d992f6229ea5f780"
+  },
+  "heroes": [
+    {
+      "english": "Abrams",
+      "chinese": "亚伯兰",
+      "forms": [
+        {
+          "source": "亚伯兰",
+          "pinyin": "yà|bó|lán",
+          "contextOnly": false
+        },
+        {
+          "source": "亚伯拉姆斯",
+          "pinyin": "yà|bó|lā|mǔ|sī",
+          "contextOnly": false
+        },
+        {
+          "source": "亞伯拉姆斯",
+          "pinyin": "yà|bó|lā|mǔ|sī",
+          "contextOnly": false
+        },
+        {
+          "source": "蓝恶魔",
+          "pinyin": "lán|è|mó",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Apollo",
+      "chinese": "阿波罗",
+      "forms": [
+        {
+          "source": "击剑男",
+          "pinyin": "jī|jiàn|nán",
+          "contextOnly": false
+        },
+        {
+          "source": "阿波罗",
+          "pinyin": "ā|bō|luō",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Bebop",
+      "chinese": "比波普",
+      "forms": [
+        {
+          "source": "比波普",
+          "pinyin": "bǐ|bō|pǔ",
+          "contextOnly": false
+        },
+        {
+          "source": "炸弹机器人",
+          "pinyin": "zhà|dàn|jī|qì|rén",
+          "contextOnly": false
+        },
+        {
+          "source": "钩子哥",
+          "pinyin": "gōu|zi|gē",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Billy",
+      "chinese": "比利",
+      "forms": [
+        {
+          "source": "比利",
+          "pinyin": "bǐ|lì",
+          "contextOnly": true
+        }
+      ]
+    },
+    {
+      "english": "Calico",
+      "chinese": "卡厉可",
+      "forms": [
+        {
+          "source": "卡厉可",
+          "pinyin": "kǎ|lì|kě",
+          "contextOnly": false
+        },
+        {
+          "source": "黑猫女",
+          "pinyin": "hēi|māo|nǚ",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Celeste",
+      "chinese": "赛凌",
+      "forms": [
+        {
+          "source": "赛凌",
+          "pinyin": "sài|líng",
+          "contextOnly": false
+        },
+        {
+          "source": "轮滑妹",
+          "pinyin": "lún|huá|mèi",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Deadman Danny",
+      "chinese": "空骨丹尼",
+      "forms": [
+        {
+          "source": "空骨丹尼",
+          "pinyin": "kōng|gǔ|dān|ní",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Drifter",
+      "chinese": "孤猎",
+      "forms": [
+        {
+          "source": "吸血男",
+          "pinyin": "xī|xuè|nán",
+          "contextOnly": false
+        },
+        {
+          "source": "孤猎",
+          "pinyin": "gū|liè",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Dynamo",
+      "chinese": "奇能",
+      "forms": [
+        {
+          "source": "奇能",
+          "pinyin": "qí|néng",
+          "contextOnly": true
+        },
+        {
+          "source": "奇能博士",
+          "pinyin": "qí|néng|bó|shì",
+          "contextOnly": false
+        },
+        {
+          "source": "小叮当",
+          "pinyin": "xiǎo|dīng|dāng",
+          "contextOnly": false
+        },
+        {
+          "source": "黑洞哥",
+          "pinyin": "hēi|dòng|gē",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Graves",
+      "chinese": "格瑞墓",
+      "forms": [
+        {
+          "source": "格瑞墓",
+          "pinyin": "gé|ruì|mù",
+          "contextOnly": false
+        },
+        {
+          "source": "死灵女",
+          "pinyin": "sǐ|líng|nǚ",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Grey Talon",
+      "chinese": "灰爪",
+      "forms": [
+        {
+          "source": "弓箭老头",
+          "pinyin": "gōng|jiàn|lǎo|tóu",
+          "contextOnly": false
+        },
+        {
+          "source": "灰爪",
+          "pinyin": "huī|zhǎo",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Haze",
+      "chinese": "岚梦",
+      "forms": [
+        {
+          "source": "岚梦",
+          "pinyin": "lán|mèng",
+          "contextOnly": false
+        },
+        {
+          "source": "隐身女",
+          "pinyin": "yǐn|shēn|nǚ",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Holliday",
+      "chinese": "哈雷黛",
+      "forms": [
+        {
+          "source": "哈雷黛",
+          "pinyin": "hā|léi|dài",
+          "contextOnly": false
+        },
+        {
+          "source": "套索女",
+          "pinyin": "tào|suǒ|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "女警长",
+          "pinyin": "nǚ|jǐng|zhǎng",
+          "contextOnly": false
+        },
+        {
+          "source": "牛仔女",
+          "pinyin": "niú|zǐ|nǚ",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Infernus",
+      "chinese": "炽焱",
+      "forms": [
+        {
+          "source": "小火人",
+          "pinyin": "xiǎo|huǒ|rén",
+          "contextOnly": false
+        },
+        {
+          "source": "炽焱",
+          "pinyin": "chì|yàn",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Ivy",
+      "chinese": "青藤",
+      "forms": [
+        {
+          "source": "石像妹",
+          "pinyin": "shí|xiàng|mèi",
+          "contextOnly": false
+        },
+        {
+          "source": "石像鬼",
+          "pinyin": "shí|xiàng|guǐ",
+          "contextOnly": false
+        },
+        {
+          "source": "青藤",
+          "pinyin": "qīng|téng",
+          "contextOnly": true
+        }
+      ]
+    },
+    {
+      "english": "Kelvin",
+      "chinese": "开尔文",
+      "forms": [
+        {
+          "source": "冰球哥",
+          "pinyin": "bīng|qiú|gē",
+          "contextOnly": false
+        },
+        {
+          "source": "凯尔文",
+          "pinyin": "kǎi|ěr|wén",
+          "contextOnly": false
+        },
+        {
+          "source": "凱爾文",
+          "pinyin": "kǎi|ěr|wén",
+          "contextOnly": false
+        },
+        {
+          "source": "开尔文",
+          "pinyin": "kāi|ěr|wén",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Lady Geist",
+      "chinese": "盖斯特夫人",
+      "forms": [
+        {
+          "source": "吸血女",
+          "pinyin": "xī|xuè|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "盖斯特夫人",
+          "pinyin": "gài|sī|tè|fū|rén",
+          "contextOnly": false
+        },
+        {
+          "source": "鬼夫人",
+          "pinyin": "guǐ|fū|rén",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Lash",
+      "chinese": "劳什",
+      "forms": [
+        {
+          "source": "劳什",
+          "pinyin": "láo|shén",
+          "contextOnly": false
+        },
+        {
+          "source": "鞭子哥",
+          "pinyin": "biān|zi|gē",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "McGinnis",
+      "chinese": "麦金妮",
+      "forms": [
+        {
+          "source": "机枪妹",
+          "pinyin": "jī|qiāng|mèi",
+          "contextOnly": false
+        },
+        {
+          "source": "機槍妹",
+          "pinyin": "jī|qiāng|mèi",
+          "contextOnly": false
+        },
+        {
+          "source": "炮台女",
+          "pinyin": "pào|tái|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "炮台姐",
+          "pinyin": "pào|tái|jiě",
+          "contextOnly": false
+        },
+        {
+          "source": "麥金尼斯",
+          "pinyin": "mài|jīn|ní|sī",
+          "contextOnly": false
+        },
+        {
+          "source": "麦金妮",
+          "pinyin": "mài|jīn|nī",
+          "contextOnly": false
+        },
+        {
+          "source": "麦金尼斯",
+          "pinyin": "mài|jīn|ní|sī",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Mina",
+      "chinese": "米娜",
+      "forms": [
+        {
+          "source": "吸血鬼大小姐",
+          "pinyin": "xī|xuè|guǐ|dà|xiǎo|jiě",
+          "contextOnly": false
+        },
+        {
+          "source": "撑伞女",
+          "pinyin": "chēng|sǎn|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "米娜",
+          "pinyin": "mǐ|nà",
+          "contextOnly": true
+        }
+      ]
+    },
+    {
+      "english": "Mirage",
+      "chinese": "蜃景",
+      "forms": [
+        {
+          "source": "蜃景",
+          "pinyin": "shèn|jǐng",
+          "contextOnly": false
+        },
+        {
+          "source": "龙卷风男",
+          "pinyin": "lóng|juǎn|fēng|nán",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Mo & Krill",
+      "chinese": "莫克双雄",
+      "forms": [
+        {
+          "source": "莫克双雄",
+          "pinyin": "mò|kè|shuāng|xióng",
+          "contextOnly": false
+        },
+        {
+          "source": "钻地双雄",
+          "pinyin": "zuān|de|shuāng|xióng",
+          "contextOnly": false
+        },
+        {
+          "source": "隧底双煞",
+          "pinyin": "suì|dǐ|shuāng|shā",
+          "contextOnly": false
+        },
+        {
+          "source": "隧底雙煞",
+          "pinyin": "suì|dǐ|shuāng|shā",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Nurse Harrow",
+      "chinese": "亥芮护士",
+      "forms": [
+        {
+          "source": "亥芮护士",
+          "pinyin": "hài|ruì|hù|shì",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Paige",
+      "chinese": "佩吉",
+      "forms": [
+        {
+          "source": "佩吉",
+          "pinyin": "pèi|jí",
+          "contextOnly": true
+        },
+        {
+          "source": "读书妹",
+          "pinyin": "dú|shū|mèi",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Paradox",
+      "chinese": "悖论",
+      "forms": [
+        {
+          "source": "悖论",
+          "pinyin": "bèi|lùn",
+          "contextOnly": true
+        },
+        {
+          "source": "换位女",
+          "pinyin": "huàn|wèi|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "灯泡女",
+          "pinyin": "dēng|pào|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "燈泡女",
+          "pinyin": "dēng|pào|nǚ",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Pocket",
+      "chinese": "口袋",
+      "forms": [
+        {
+          "source": "口袋",
+          "pinyin": "kǒu|dài",
+          "contextOnly": true
+        },
+        {
+          "source": "口袋哥",
+          "pinyin": "kǒu|dài|gē",
+          "contextOnly": false
+        },
+        {
+          "source": "青蛙哥",
+          "pinyin": "qīng|wā|gē",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Rat King",
+      "chinese": "鼠王",
+      "forms": [
+        {
+          "source": "鼠王",
+          "pinyin": "shǔ|wáng",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Rem",
+      "chinese": "雷姆",
+      "forms": [
+        {
+          "source": "小睡神",
+          "pinyin": "xiǎo|shuì|shén",
+          "contextOnly": false
+        },
+        {
+          "source": "枕头娃",
+          "pinyin": "zhěn|tóu|wá",
+          "contextOnly": false
+        },
+        {
+          "source": "雷姆",
+          "pinyin": "léi|mǔ",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Seven",
+      "chinese": "柒",
+      "forms": []
+    },
+    {
+      "english": "Shiv",
+      "chinese": "希弗",
+      "forms": [
+        {
+          "source": "希弗",
+          "pinyin": "xī|fú",
+          "contextOnly": false
+        },
+        {
+          "source": "流血男",
+          "pinyin": "liú|xuè|nán",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Silver",
+      "chinese": "西尔芙",
+      "forms": [
+        {
+          "source": "希尔芙",
+          "pinyin": "xī|ěr|fú",
+          "contextOnly": false
+        },
+        {
+          "source": "希爾芙",
+          "pinyin": "xī|ěr|fú",
+          "contextOnly": false
+        },
+        {
+          "source": "西尔芙",
+          "pinyin": "xī|ěr|fú",
+          "contextOnly": false
+        },
+        {
+          "source": "西爾芙",
+          "pinyin": "xī|ěr|fú",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Sinclair",
+      "chinese": "无双魔术师",
+      "forms": [
+        {
+          "source": "兔子魔术师",
+          "pinyin": "tù|zi|mó|shù|shī",
+          "contextOnly": false
+        },
+        {
+          "source": "变兔男",
+          "pinyin": "biàn|tù|nán",
+          "contextOnly": false
+        },
+        {
+          "source": "无双魔术师",
+          "pinyin": "wú|shuāng|mó|shù|shī",
+          "contextOnly": false
+        },
+        {
+          "source": "魔术师",
+          "pinyin": "mó|shù|shī",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Solomon",
+      "chinese": "所罗门",
+      "forms": [
+        {
+          "source": "所罗门",
+          "pinyin": "suǒ|luō|mén",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "The Doorman",
+      "chinese": "门侍",
+      "forms": [
+        {
+          "source": "传送门哥",
+          "pinyin": "chuán|sòng|mén|gē",
+          "contextOnly": false
+        },
+        {
+          "source": "门侍",
+          "pinyin": "mén|shì",
+          "contextOnly": true
+        }
+      ]
+    },
+    {
+      "english": "Venator",
+      "chinese": "诛邪者",
+      "forms": [
+        {
+          "source": "诛邪者",
+          "pinyin": "zhū|xié|zhě",
+          "contextOnly": false
+        },
+        {
+          "source": "驱魔神父",
+          "pinyin": "qū|mó|shén|fù",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Victor",
+      "chinese": "维克多",
+      "forms": [
+        {
+          "source": "科学怪人",
+          "pinyin": "kē|xué|guài|rén",
+          "contextOnly": false
+        },
+        {
+          "source": "维克多",
+          "pinyin": "wéi|kè|duō",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Vindicta",
+      "chinese": "薇妲",
+      "forms": [
+        {
+          "source": "复仇之影",
+          "pinyin": "fù|chóu|zhī|yǐng",
+          "contextOnly": false
+        },
+        {
+          "source": "复仇女巫",
+          "pinyin": "fù|chóu|nǚ|wū",
+          "contextOnly": false
+        },
+        {
+          "source": "復仇之影",
+          "pinyin": "fù|chóu|zhī|yǐng",
+          "contextOnly": false
+        },
+        {
+          "source": "復仇女巫",
+          "pinyin": "fù|chóu|nǚ|wū",
+          "contextOnly": false
+        },
+        {
+          "source": "薇妲",
+          "pinyin": "wēi|dá",
+          "contextOnly": false
+        },
+        {
+          "source": "飛天狙",
+          "pinyin": "fēi|tiān|jū",
+          "contextOnly": false
+        },
+        {
+          "source": "飞天狙",
+          "pinyin": "fēi|tiān|jū",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Viscous",
+      "chinese": "魔液",
+      "forms": [
+        {
+          "source": "凝胶人",
+          "pinyin": "níng|jiāo|rén",
+          "contextOnly": false
+        },
+        {
+          "source": "凝膠人",
+          "pinyin": "níng|jiāo|rén",
+          "contextOnly": false
+        },
+        {
+          "source": "史莱姆",
+          "pinyin": "shǐ|lái|mǔ",
+          "contextOnly": false
+        },
+        {
+          "source": "方块人",
+          "pinyin": "fāng|kuài|rén",
+          "contextOnly": false
+        },
+        {
+          "source": "綠泡泡",
+          "pinyin": "lǜ|pào|pào",
+          "contextOnly": false
+        },
+        {
+          "source": "绿泡泡",
+          "pinyin": "lǜ|pào|pào",
+          "contextOnly": false
+        },
+        {
+          "source": "魔液",
+          "pinyin": "mó|yè",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Vyper",
+      "chinese": "蝰邪",
+      "forms": [
+        {
+          "source": "毒蛇女",
+          "pinyin": "dú|shé|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "蝰邪",
+          "pinyin": "kuí|xié",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Warden",
+      "chinese": "沃督",
+      "forms": [
+        {
+          "source": "沃督",
+          "pinyin": "wò|dū",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Wraith",
+      "chinese": "灵魅",
+      "forms": [
+        {
+          "source": "卡牌姐",
+          "pinyin": "kǎ|pái|jiě",
+          "contextOnly": false
+        },
+        {
+          "source": "灵魅",
+          "pinyin": "líng|mèi",
+          "contextOnly": false
+        },
+        {
+          "source": "纸牌女",
+          "pinyin": "zhǐ|pái|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "黑帮女",
+          "pinyin": "hēi|bāng|nǚ",
+          "contextOnly": false
+        },
+        {
+          "source": "黑幫女",
+          "pinyin": "hēi|bāng|nǚ",
+          "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Yamato",
+      "chinese": "大和",
+      "forms": [
+        {
+          "source": "亚马托",
+          "pinyin": "yà|mǎ|tuō",
+          "contextOnly": false
+        },
+        {
+          "source": "大和",
+          "pinyin": "dà|hé",
+          "contextOnly": true
+        },
+        {
+          "source": "大额头",
+          "pinyin": "dà|é|tóu",
+          "contextOnly": false
+        },
+        {
+          "source": "武士妹",
+          "pinyin": "wǔ|shì|mèi",
+          "contextOnly": false
+        }
+      ]
+    }
+  ],
+  "syllables": {
+    "biàn": "㝸㣐㭓㲢㳎㳒㴜㵷㺹䉸䒪䛒䡢䪻便卞变変峅弁徧忭抃昪汳汴玣緶缏艑苄覍變辡辧辨辩辫辮辯遍釆閞",
+    "biān": "䟍揙煸牑猵獱甂砭笾箯籩編编蝙边辺邉邊鍽鞭鯾鯿鳊",
+    "bèi": "㔨㛝㣁㫲㰆㶔㷶㸢㸬㸽㻗㾱䔒䟺䡶䩀䰽俻倍偝偹備僃备孛悖惫愂憊昁梖焙牬犕狈狽珼琲碚禙糒背苝蓓蛽被褙誖貝贝軰輩辈邶郥鄁鋇鐾钡鞁鞴骳",
+    "bó": "㗘㟑㩧㩭㪍㬍㬧㴾㶿㹀㼎㼟㼣䂍䊿䌟䍸䑈䗚䙏䞳䟛䢌䢪䥬䪇䪬䬪䭯䮀䯋䰊䳁䵗䶈亳仢伯侼僰勃博嚗帛愽懪挬搏欂浡淿渤煿牔犦犻狛猼瓝瓟礡礴秡箔簙肑胉脖膊舶艊苩葧蔔袯袹襏襮豰踣郣鈸鉑鋍鎛鑮钹铂镈餺馎馛馞駁駮驳髆髉鵓鹁",
+    "bāng": "㙃㨍㿶䩷垹帮幇幚幫捠梆浜縍邦邫鞤",
+    "bīng": "䔊仌仒兵冫冰掤氷鋲",
+    "bō": "㞈䃗䝛䭦僠剝剥哱啵嶓帗拨撥播波溊玻癶癷盋砵碆紴缽菠袚袰蹳鉢钵餑饽驋鮁鱍",
+    "bǐ": "㠲㪏㻶䃾䏢䘡䣥佊俾匕吡啚夶妣彼朼柀比沘疕秕笔筆箄粃聛舭貏鄙",
+    "chuán": "㯌㼷䁣传傳圌暷椽篅舡舩船輲遄",
+    "chì": "㒆㓼㔑㞿㡿㥡㽚䀸䟷䠠䤲䮻䰡䳵傺勅勑叱啻彳恜慗憏懘抶敕斥杘湁灻炽烾熾痓痸瘈瘛硳翄翅翤翨腟赤趩跮遫鉓銐雴飭饎饬鶒鷘",
+    "chóu": "㐜㤽㦞㵞㿧䌧䓓䲖仇俦儔嚋嬦帱幬怞惆愁懤栦椆燽畴疇皗稠筹籌紬絒綢绸菗薵裯讎讐踌躊酧酬醻雔雠",
+    "chēng": "㓌㛵䕝䗀䞓䟓䟫偁僜憆摚撐撑柽棦橕檉泟浾湞爯牚琤瞠称稱穪竀緽罉蛏蟶赪赬鏳鏿鐣阷靗頳饓",
+    "de": "地的脦",
+    "duō": "㙍剟咄哆嚉多夛崜掇敠敪毲畓裰",
+    "dà": "亣大汏眔",
+    "dài": "㐲㞭㯂㶡㻖䈆䒫䲦代侢叇垈埭岱帒带帯帶廗待怠戴曃柋殆瀻玳瑇甙簤紿緿绐艜蚮袋襶貸贷蹛軑軚軩轪迨霴靆骀鴏黛黱",
+    "dàn": "㗖㡺㲷䨢䨵䩥䭛䳉但僤啖啗啿嘾噉嚪帎弹弾彈惮憚憺旦柦氮沊泹淡澹狚疍癚禫窞繵腅萏蓞蛋蜑觛誕诞贉霮饏馾駳髧鴠",
+    "dá": "㜓㩉㾑㿯䃮䵣剳匒呾哒妲怛沓炟燵畗畣笪答羍荙薘蟽詚跶躂达迏迖迚逹達鎉鐽阘靼鞑韃龖龘",
+    "dòng": "㑈㓊㢥㼯䞒侗働冻凍动動垌姛峒恫戙挏栋棟洞湩硐絧胨胴腖迵霘駧",
+    "dú": "㱩㸿㾄䓯䙱䢱䪅䫳䮷凟匵嬻椟櫝殰毒涜渎瀆牍牘犊犢独獨瓄皾碡蝳裻読讀讟读豄贕錖鑟韇韣韥騳髑黩黷",
+    "dān": "㐤㠆㴷䄡䐷䒟丹儋勯匰单単單妉媅担擔殚殫甔瘅癉眈砃箪簞耼耽聃聸褝襌躭郸鄲頕鿕",
+    "dāng": "㼕㽆噹当澢珰璫當筜簹艡蟷裆襠鐺铛",
+    "dēng": "㔁㲪䔲䙞䳾噔嬁灯燈璒登竳簦艠覴豋蹬",
+    "dīng": "㣔䦺丁仃叮帄玎疔盯耵虰酊釘钉靪",
+    "dū": "㞘䦠䩲剢厾嘟督醏闍阇",
+    "dǐ": "㪆㭽䂡䏄䢑䣌厎呧坘底弤抵拞掋柢牴砥聜菧觝詆诋軧邸阺骶鯳",
+    "fù": "㙏㚆㤔㤱㬼㳇㷆㽬㾈䂤䒄䒇䔰䘀䝾䞜䞯䞸䟔䠵䦣䨱䭸䭻䮛付偩傅冨副咐坿复妇婦媍嬔富峊復椱父祔禣秿竎緮縛缚腹萯蕧蚥蚹蛗蝜蝮袝複褔覄覆訃詂讣負賦賻负赋赙赴輹鍑鍢阜阝附陚馥駙驸鮒鰒鲋鳆",
+    "fú": "㚕㜑㟊㠅㪄㫙䋹䌿䍖䑧䕎䘠䞞䟮䡍䨗䭮䳕䵾乀伏佛俘冹凫刜匐咈哹垘孚岪巿幅幞弗彿怫扶拂服枎柫栿桴棴榑氟泭洑浮涪澓炥烰玸琈甶畉畐癁砩祓福稪符笰箙粰紱紼絥綍绂绋罘罦翇艀艴芙芣苻茀茯莩菔葍虙蚨蜉蝠袱襆襥諨踾輻辐郛鉘鉜韍韨颫髴鮄鮲鳧鴔鵩鶝黻",
+    "fāng": "䄱匚坊方枋汸淓牥芳蚄邡鈁錺钫鴋",
+    "fēi": "㫵䩁啡妃婓婔扉暃渄猆緋绯菲蜚裶霏非靟飛飝飞餥馡騑騛鲱",
+    "fēng": "㐽㒥㛔㜂㠦䀱䒠丰仹偑僼凨凬凮妦寷封峯峰崶枫桻楓檒沣沨灃烽犎猦琒疯瘋盽砜碸篈葑蘴蜂蠭豐鄷酆鋒鎽鏠锋闏霻靊風飌风麷",
+    "fū": "㕊㩤㭪㲗䃿䄮䎔䓏䓵䱐䴸伕呋垺夫妋姇娐孵尃怤懯敷旉柎玞痡砆稃筟糐紨綒肤膚荂荴衭豧趺跗邞鄜鈇鳺麩麬麱麸",
+    "guài": "㧔䂯䊽叏夬怪恠",
+    "guǐ": "㔳㧪㨳㲹㸵䃽䍯䞨䣀䤥佹匦匭厬垝姽宄庋庪恑攱晷朹氿湀癸祪簋蛫蟡觤詭诡軌轨陒鬼",
+    "gài": "㕢㧉㮣䏗丐乢匃匄戤摡杚概槩槪溉漑瓂盖葢蓋鈣钙阣隑",
+    "gé": "㖵㗆㠷㦴㭘㵧㷴䈓䐙䗘䘁䛿䨣䪂䪺䫦佮匌呄嗝塥愅挌搿敋格槅櫊滆獦膈臵茖葛蛒裓觡諽輵轕镉閣閤阁隔革鞈鞷韐韚騔骼鬲鮯",
+    "gē": "㤎䔅仡割咯哥圪彁戈戓戨搁擱歌滒牫牱犵疙纥肐胳袼謌鎶鴐鴚鴿鸽鿔",
+    "gōng": "㓚㕬䂵䍔䐵䢼䰸䲲䳍供公功匑匔厷塨宫宮工幊弓恭愩攻杛熕碽糼肱蚣觥觵躬躳髸龏龔龚",
+    "gōu": "㡚㽛䑦䬲佝勾沟溝篝簼緱缑袧褠鈎鉤钩鞲韝",
+    "gū": "㼋䉉䐻估呱咕唂姑嫴孤柧橭沽泒笟箍箛篐罛苽菇菰蛄觚軱軲轱辜酤鈲鮕鴣鸪",
+    "gǔ": "㒴㚉㯏㾶䀇䀜䀦䀰䐨䵻䶜傦古唃啒嘏夃尳愲扢榖榾毂汩淈濲瀔牯皷皼盬瞽穀糓縎罟羖股脵臌蓇薣蛊蛌蠱詁诂谷轂逧鈷钴餶馉骨鹄鹘鼓鼔",
+    "huàn": "㕕㪱㬇㬊㹖㼫䀓䆠䍺䒛䠉䯘唤喚喛奂奐宦嵈幻患愌换換擐梙槵浣涣渙漶澣烉焕煥瑍痪瘓睆肒藧豢逭鯇鯶鰀鲩",
+    "huá": "㕲㟆㠏㦊㭉䔢䱻䴳䶤华姡搳撶滑猾磆華蕐螖譁釪釫鋘鏵铧驊骅鷨",
+    "huī": "㞀㧑㫎㷇㹆㾯䖶䜐䝅咴噅噕婎媈幑徽恢拻挥揮撝晖暉楎洃瀈灰灳烣煇珲睳禈翚翬蘳虺袆褘詼诙豗輝辉隓隳鰴麾",
+    "huǒ": "伙夥漷火邩鈥钬",
+    "hài": "㤥㧡㺔䇋亥嗐妎害氦餀饚駭駴骇",
+    "hé": "㕡㗿㥺㪃㪉㭱㮝㮫㹇㿥䃒䅂䒩䕣䞦䢔䫘䮤䶅何劾合咊和哬啝姀峆惒敆曷柇核楁毼河涸渮澕熆狢皬盇盉盍盒礉禾秴篕籺粭紇翮荷菏萂蚵螛覈訸詥貈輅郃鉌鑉闔阂阖鞨頜颌饸魺鲄鶡鹖麧齕龁龢",
+    "hù": "㕆㨭㷤㸦㺉䇘䊺䍓䕶䨼䪝乥互冱冴嗀嚛婟嫭嫮岵帍弖怘怙戶户戸戽扈护摢昈枑楛槴沍沪滬熩瓠祜笏簄粐綔芐蔰護鄠鍙雽韄頀鱯鳠鳸鸌鹱",
+    "hā": "哈铪",
+    "hēi": "㱄嘿潶黑黒",
+    "jiàn": "㣤㨴㯺㰄㵎䇟䛓䟅䤔䥜䧖䬻䭈䯡件俴健僭剑剣剱劍劎劒劔墹寋建徤擶旔栫楗榗毽洊涧渐溅漸澗濺瀳牮珔瞷磵礀箭糋繝腱臶舰艦荐葥蔪薦螹袸見覵见諓諫譼谏賎賤贱趝践踐踺轞釼鉴鋻鍳鍵鏩鐱鑑鑒鑬鑳键餞饯",
+    "jiāo": "㤭㲬㶀䌭䍊䢒䴔䶰交僬嘄姣娇嬌峧嶕嶣憍椒浇澆焦燋礁穚簥胶膠膲艽芁茭茮蕉虠蛟蟭跤轇郊鐎驕骄鮫鲛鵁鷦鷮鹪",
+    "jiě": "姐媎檞毑解觧飷",
+    "juǎn": "㷷卷呟埍帣捲臇菤錈锩",
+    "jí": "㔕㗊㗱㘍㙫㠍㠎㡮㤂㥛㧀㭲㲺㴕㻷㽺㾊䁒䐕䚐䞘䟌䣢䩯䲯䳭亟亼亽伋佶偮卙即卽及叝吉塉姞嫉岌嶯庴彶忣急愱戢揤极棘楫極槉橶檝殛汲湒潗濈焏狤疾瘠皀皍笈箿籍級级耤脊膌艥蒺蕀蕺藉螏襋觙诘谻趌踖蹐躤輯轚辑郆銡鍓鏶集雦雧霵鶺鷑鹡",
+    "jī": "㚻㛷㦘㫷㮷䁶䂑䇫䐚䕤䗗䛴䟇丌乩僟击刉刏剞勣叽咭唧喞嗘嘰圾基墼姫姬屐嵆嵇撃擊敧朞机枅槣樭機櫅毄激犄玑璣畸畿癪矶磯禨积稘稽積笄筓箕簊緝績绩缉羁羇羈耭肌芨虀襀覉覊觭譏譤讥賫賷赍跡跻蹟躋躸迹鄿銈錤鐖鑇鑙隮雞鞿韲飢饑饥鳮鶏鷄鸄鸡齎齏齑",
+    "jīn": "㦗㧆㻱䃡䈥䈽䌝䘳䤺今兓埐堻嶜巾惍斤津珒琻矜矝砛筋紟荕衿襟觔金釒釿钅鹶黅",
+    "jū": "㖩㞐㡹㪺䅕䝻䢸䪶凥匊娵婮居崌抅拘挶掬梮椐泃涺狙琚疽痀眗砠罝腒艍苴菹蜛裾諊趄跔踘鋦锔陱雎鞠鞫駒驹鮈鴡鶋",
+    "jǐng": "㘫䜘丼井儆刭剄坓宑幜憬憼景暻汫汬璄璟璥穽肼蟼警阱頚頸颈",
+    "kuài": "㔞㙕㟴㱮䈛䭝䯤侩儈凷哙噲圦块塊墤巜廥快旝狯獪筷糩脍膾郐鄶鱠鲙",
+    "kuí": "㙓㙺䕫䖯䟸䤆䧶䳫喹夔奎巙戣揆晆暌楏楑櫆犪睽葵藈蘷虁蝰躨逵鄈鍨鍷隗頄頯馗騤骙魁",
+    "kè": "㕉㕎㝓㤩䆟䙐䶗克刻勀勊堁娔客尅恪愙氪溘碦礊緙缂艐課课锞騍骒",
+    "kāi": "㚊䤤奒开揩鐦锎開",
+    "kē": "㸯䈖䌀䐦匼嗑嵙搕柯棵榼樖牁犐珂疴瞌砢磕礚科稞窠胢苛萪薖蝌趷軻轲醘鈳錒钶顆颏颗髁",
+    "kě": "㞹㪙㪼㵣可坷岢嵑嶱敤渇渴炣",
+    "kōng": "㚚㲁䅝倥埪崆悾涳硿空箜躻錓鵼",
+    "kǎ": "佧卡垰胩裃鉲",
+    "kǎi": "䁗䒓凯凱剀剴嘅垲塏嵦恺愷慨暟楷蒈輆鍇鎧铠锴闓闿颽",
+    "kǒu": "劶口",
+    "liè": "㤠㧜㬯㭞㭩㯿㲱㸹㼲㽟䁽䅀䉭䋑䜲䝓䟹䪉䴕儠冽列劣劽哷埒埓姴巤挒捩擸栵洌浖烈烮煭犣猎猟獵睙聗脟茢蛚裂趔躐迾颲鬛鬣鮤鱲鴷",
+    "liú": "㐬㽞䉧䗜䚧䝀䬟䰘䱖䱞䶉刘劉嚠媹嵧懰旈旒榴橊沠流浏瀏琉瑠瑬璢畄留畱疁瘤癅硫磂蒥蓅藰蟉裗遛鎏鎦鏐鐂镏镠飀飅飗馏駠駵騮驑骝鰡鶹鹠麍",
+    "luō": "啰囉罗頱",
+    "lái": "㥎䅘䋱䠭䧒來俫倈婡崃崍庲徕徠来梾棶涞淶猍琜筙箂莱萊逨郲錸铼騋鯠鶆麳",
+    "lán": "㑣㘓㞩㦨㳕䆾䍀䑌䦨䪍䰐儖兰厱囒婪岚嵐幱惏懢拦攔斓斕栏欄欗澜瀾灆灡燣燷璼礷篮籃籣繿葻蓝藍蘭褴襕襤襴襽譋讕谰躝钄镧闌阑韊",
+    "láo": "㗦㞠㟉㟹㨓䃕䜎䝁䲏僗劳労勞哰唠嘮崂嶗憥朥浶牢痨癆磱窂簩蟧醪鐒铹顟髝",
+    "léi": "㒍㔣㵢㹎䍣䐯䨓儽壨嫘擂檑櫑欙瓃畾礌礧縲纍纝缧罍羸蔂蘲虆轠鐳鑘镭雷靁鱩鼺",
+    "lì": "㑦㒧㔏㕸㗚㘑㟳㠣㡂㤡㤦㧰㬏㮚㯤㱹㺡㻎㻺㼖㽁㽝㾐㿛㿨䃯䅄䇐䊪䍥䍽䓞䔁䔉䕻䘈䚕䟏䟐䡃䤙䥶䬅䬆䮋䮥䰛䰜䲞䴡䶘丽例俐俪傈儮儷凓利力励勵历厉厤厯厲吏呖唎唳嚦囇坜塛壢娳婯屴岦巁悧悷慄戾搮攊攦攭暦曆曞朸枥栃栎栗栛棙檪櫔櫟櫪欐歴歷沥沴涖溧濿瀝爄爏犡猁珕瑮瓅瓑瓥疠疬痢癘癧皪盭砅砺砾磿礪礫礰禲秝立笠篥粒粝糲綟脷苈苙茘荔莅莉蒚蒞藶蚸蛎蛠蜧蝷蠇蠣觻詈讈赲跞躒轢轣轹郦酈鉝鎘隶隷隸雳靂靋鬁鱱鱳鳨鴗鷅麗麜",
+    "líng": "㖫㡵㥄㦭㪮㬡㯪㱥㲆㸳㻏㾉䄥䈊䉁䉖䉹䌢䍅䔖䕘䖅䙥䚖䠲䡼䡿䧙䨩䯍䰱䴇䴒䴫伶凌刢囹坽夌姈婈孁岺彾掕昤朎柃棂櫺欞泠淩澪灵燯爧狑玲琌瓴皊砱祾秢竛笭紷綾绫羚翎聆舲苓菱蓤蔆蕶蘦蛉衑裬詅跉軨酃醽鈴錂铃閝陵零霊霗霛霝靈駖魿鯪鲮鴒鸰鹷麢齡齢龄龗",
+    "lóng": "㚅㝫㡣㦕㰍䃧䆍䏊䙪䥢䪊䮾咙嚨屸嶐巃巄昽曨朧栊槞櫳泷湰滝漋瀧爖珑瓏癃眬矓砻礱礲窿竜笼篭籠聋聾胧茏蕯蘢蠪蠬襱豅躘鏧鑨隆霳靇驡鸗龍龒龙",
+    "lùn": "溣論论",
+    "lún": "㖮㷍䈁䑳仑伦侖倫囵圇婨崘崙惀棆沦淪磮綸纶腀菕蜦踚輪轮錀陯鯩",
+    "lā": "㕇㡴垃拉搚柆翋菈邋",
+    "lǎo": "㧯㺐䇭䕩䝤䳓䵏佬咾姥恅栳橑潦狫珯硓老耂荖蛯轑銠铑鮱",
+    "lǜ": "㔧㠥㲶䔞䥨勴垏寽嵂律慮櫖氯滤濾爈率箻綠緑繂绿膟葎虑鑢",
+    "mài": "䘑䜕䨫䮮佅劢勱卖売脈脉衇賣迈邁霡霢麥麦鿏鿺",
+    "mèi": "㭑䀛䉋䰨䰪䵢妹媚寐抺旀昧沬煝痗眛睸祙篃蝞袂跊韎鬽魅",
+    "mèng": "㜴㝱䓝䠢䥂夢夣孟梦霥",
+    "mén": "䊟䫒亹扪捫玧璊菛虋鍆钔門閅门",
+    "mò": "㱳㶬㷬㷵㹮䁼䁿䏞䒬䘃䬴䮬䱅䳮䴲劰唜嗼圽塻墨妺嫼寞帓帞昩暯末枺歾歿殁沫湐漠瀎爅獏瘼皌眜眽眿瞐瞙砞礳秣粖絈纆耱茉莈莫蓦藦蛨蟔貃貊貘銆鏌镆陌靺驀魩默黙",
+    "mó": "䃺䭩䯢劘嚤嚩嚰嫫尛庅摩摹擵模橅磨糢膜蘑謨謩谟饃饝馍髍魔魹麽",
+    "mù": "㜈㣎㧅㾇䀲䊾䑵仫凩募墓幕幙慔慕暮木朰楘毣沐炑牧狇目睦穆縸艒苜莯蚞鉬钼雮霂鞪",
+    "māo": "猫貓",
+    "mǎ": "㐷䣕䣖溤玛瑪码碼蚂螞遤鎷馬马鰢鷌",
+    "mǐ": "㝥㠧㥝㳽䋛䭧䱊侎孊弭敉沵洣渳濔灖眫米粎羋脒芈葞蔝銤",
+    "mǔ": "㟂䥈亩坶姆峔拇母牡牳畆畒畝畞畮砪胟踇鉧",
+    "niú": "㖻䒜汼牛牜",
+    "nà": "㨥㵊䇱䈫䎎䏧䖓䖧䟜䪏吶呐妠娜捺笝納纳肭蒳衲袦豽貀軜那鈉钠靹魶",
+    "nán": "㓓㽖䔜䛁䶲侽南喃娚抩暔枏柟楠男畘莮諵遖难難",
+    "néng": "㴰䏻能",
+    "ní": "㞾㪒㹸䘦䘽䛏䝚倪坭埿婗尼屔怩棿泥淣猊秜籾聣腝臡蚭蜺觬貎跜輗郳铌霓鯢鲵麑齯",
+    "níng": "㝕㲰䆨䗿䭢儜凝咛嚀嬣宁寍寕寗寜寧拧擰柠檸狞獰甯聍聹苧薴鑏鬡鸋",
+    "nī": "妮",
+    "nǚ": "女籹釹钕",
+    "pào": "㘐㯡䶌奅泡炮疱皰砲礟礮麭",
+    "pái": "䱝俳徘排棑牌犤猅簰簲輫",
+    "pèi": "㤄㧩㳈㾦䊃伂佩姵嶏帔斾旆沛浿珮蓜轡辔配霈馷",
+    "pǔ": "㹒圃圑普暜朴樸檏氆浦溥烳諩譜谱蹼鐠镨",
+    "qiú": "㕤㛏㞗㟈㤹㥢㧨㭝㷕㺫䊵䎿䜪䟵䣇䤛俅叴唒囚崷巯巰扏梂殏毬求汓泅浗渞湭煪犰玌球璆皳盚紌絿肍莍虬虯蛷蝤裘觓觩訄訅賕赇逎逑遒酋醔釓釚釻銶鮂鯄鰽鼽",
+    "qiāng": "㳾㾤䤌呛嗆嗴嶈戕戗戧斨枪椌槍溬牄猐獇玱瑲篬羌羗羫腔蜣謒跄蹌蹡錆鎗鏘锖锵镪",
+    "qì": "㞓㞚㣬䀙䁈䁉䅤䌌䏅䏌䏠䒗䔾䙄䚉䚍䟄䢀䫔䰴呮咠唭噐器夡契弃忔憇憩摖暣栔棄欫气気氣汔汽泣湆湇炁甈盵矵砌碛碶磜磧磩罊芞葺蟿訖讫迄鼜",
+    "qí": "㖢㟓㟚㟢㩽㯦㰗䄢䅲䉻䐡䑴䓅䓫䞚䟚䡋䧵䩓䭶䭼䰇䱈䲬䳢䶒䶞亓亝俟其剘圻埼奇岐岓崎嵜帺忯愭懠掑斉斊旂旗棊棋檱櫀歧淇濝猉玂琦琪璂畦疧碁碕祁祇祈祺禥竒簱籏粸綥綦綨纃耆肵脐臍艩芪萁萕蕲藄蘄蚑蚔蚚蛴蜝蜞螧蠐褀跂踑軝釮錡锜頎颀騎騏騹骐骑鬐鬿鯕鰭鲯鳍鵸鶀麒麡齊齐",
+    "qīng": "䨝倾傾卿圊埥寈氢氫淸清蜻輕轻郬鑋靑青鲭",
+    "qū": "㘗㠊㭕㸖㻃䈌䒧䒼䓚䓛䖦䢗䧢伹佉匤区區坥屈岖岨岴嶇憈抾敺曲浀祛筁粬紶胠蛆蛐袪覰覻詘誳诎趋趨躯軀镼阹駆駈驅驱髷魼鰸鱋麯麴麹黢",
+    "ruì": "㓹㢻㪫㲊䂱䄲䇤䌼䓲叡壡枘汭瑞睿芮蚋蜹銳鋭锐",
+    "rén": "䌾䛘人亻仁壬忈忎朲秂芢鈓銋魜鵀",
+    "shuì": "㥨㽷䬽䭨䳠帨涗涚睡瞓祱稅税裞",
+    "shuāng": "㕠䉶䌮䝄双孀孇欆礵艭雙霜騻驦骦鷞鸘鹴",
+    "shèn": "㰮㵕䆦侺愼慎昚椹涁渗滲瘆瘮眘祳罧肾胂脤腎蜃蜄鋠",
+    "shé": "㓭㵃䞌佘舌虵蛇蛥",
+    "shén": "䰠什榊甚神鰰",
+    "shì": "㒾㔺㱁㳏㸷㹝䁺䊓䏡䛈䟗䤭䤱䩃䭄世丗亊事仕似侍冟势勢卋叓呩嗜噬士奭媞嬕室崼市式弑弒徥忕恀恃戺拭揓是昰枾柹柿栻氏澨烒煶眂眎眡睗示礻筮簭舐舓螫襫視视觢試誓諟諡謚试谥豉貰贳軾轼适逝適遾釈释釋鈰鉃鉽銴铈飾餙餝饰鰘",
+    "shí": "㖷㵓䂖䄷䈕䖨䦹䲽䶡乭十埘塒姼实実寔實峕嵵拾时旹時榯湜溡炻石祏竍莳蒔蚀蝕識识辻遈鉐食飠饣鮖鰣鲥鼫鼭",
+    "shù": "㛸㜐㡏㣽㫹㵂㶖㷂㽰㾁䉀䘤䜹䝂䠼䢞䢤䩱侸咰墅尌庶庻怷恕戍捒数數朮术束树樹沭漱潄澍濖竖竪絉腧荗蒁虪術裋豎述鉥錰鏣隃鶐",
+    "shā": "㠺㲚㸺䤬乷刹剎唦杀桬榝樧殺毮沙煞猀痧砂硰粆紗纱莎蔱裟鎩铩魦鯊鯋鲨",
+    "shēn": "㑗㕥㜪㮱䅸䯂伸侁兟呻堔妽姺娠屾峷扟敒曑柛棽氠深燊珅甡甧申眒砷穼籶籸紳绅罙莘葠蓡蔘薓裑訷詵诜身駪鯓鯵鰺鲹鵢",
+    "shī": "䌤䌳䏉䗐䙾䴓呞失尸屍师師施浉湤湿溮溼濕狮獅瑡絁葹蒒蓍虱蝨褷襹詩诗邿釶鉇鉈鍦鯴鰤鲺鳲鳾鶳鸤",
+    "shū": "㑐㸡㼡䨹䱙书倏倐儵叔姝尗抒掓摅攄書杸枢梳樞橾殊殳毹毺淑瀭焂瑹疎疏紓綀纾舒菽蔬跾踈軗輸输鄃陎鮛鵨",
+    "shǐ": "㕜㹬㹷䂠䒨乨使兘史始宩屎榁矢笶豕鉂駛驶",
+    "shǔ": "㻿䑕䝪䞖属屬暏暑曙潻癙糬署薥薯藷蜀蠴襡襩鱪鱰鸀黍鼠鼡",
+    "suì": "㒸㞸㥞㴚㻪㻽䅗䉌䍁䔹䠔䡵䥙亗埣嬘岁嵗旞檖歲歳澻煫燧璲睟砕碎祟禭穂穗穟繀繐繸襚誶譢谇賥遂邃鐆鐩隧韢",
+    "suǒ": "㪽㮦䂹䅴䈗䖛䞆䞽䣔䵀乺唢嗩惢所暛溑琐琑瑣璅索褨鎈鎍鎖鎻鏁锁",
+    "sài": "僿嗮簺賽赛",
+    "sòng": "㮸䛦䢠宋訟誦讼诵送鎹頌颂餸",
+    "sī": "㒋㟃㠼㴲㺇㺨㽄䇁䔮䡳䫢䲉丝俬凘厮厶司咝嘶噝媤廝思恖撕斯楒榹泀澌燍磃禗禠私籭糹絲緦纟缌罳蕬虒蛳蜤螄蟖蟴鉰銯鋖鐁锶颸飔騦鷥鸶鼶",
+    "sǎn": "㧲䉈䊉䫩仐伞傘糁糂糝糣糤繖鏒鏾饊馓",
+    "sǐ": "死",
+    "tiān": "㬲䀖䋬䚶兲天婖添酟靔靝黇",
+    "tuō": "䜏䴱乇仛侂咃托扡拕拖挩捝杔汑沰涶脫脱莌袥託讬飥饦驝魠",
+    "tào": "㚐套",
+    "tái": "㒗㙵㣍㬃㷘㸀䈚䑓儓台坮嬯抬擡旲枱檯炱炲箈籉臺苔菭薹跆邰颱駘鮐鲐",
+    "tè": "㥂㧹忑忒慝特螣蟘貣鋱铽",
+    "téng": "䒅䕨䠮䲍䲢儯幐滕漛疼痋籐籘縢腾藤虅誊謄邆駦騰驣鰧",
+    "tóu": "㓱㢏䕱䵉亠头投緰頭骰",
+    "tù": "兎兔堍莵迌鵵",
+    "wá": "娃",
+    "wáng": "亡亾仼兦彺王莣蚟",
+    "wèi": "㥜㦣㷉䊊䗽䘙䙿䜜䡺䪋䬑䭳䮹䲁䵳为位卫叞味喂墛媦尉慰懀未渭為煟熭爲犚猬璏畏碨緭罻胃苿菋蔚藯蘶蜼蝟螱衛衞褽謂讆讏谓躗躛軎轊鏏霨餧餵饖魏鮇鳚",
+    "wéi": "㣲䉠䑊䔺䙟䜅䝐䥩䧦唯喡囗围圍圩媁峗峞嵬帏帷幃惟桅欈沩洈涠湋溈潍潙潿濰犩琟癓硙磑維维蓶覹违違鄬醀鍏闈闱霺韋韦鮠",
+    "wén": "䎹䎽䘇䰚匁彣文炆玟珳瘒紋纹聞芠蚉蚊螡蟁閺閿闅闦闻阌雯馼駇魰鳼鴍鼤",
+    "wò": "㠛㱧䀑䁊䠎䮸仴偓卧媉幄捾握擭斡枂楃沃涴渥濣焥瓁瞃硪肟腛臒臥雘齷龌",
+    "wú": "㷻㹳㻍䉑䍢䓊䦜䫓䮏吳吴吾呉唔娪无梧毋洖浯無珸璑祦禑芜茣莁蕪蜈蟱譕郚铻鯃鵐鷡鹀鼯",
+    "wā": "䨟䯉䵷劸嗗娲媧屲挖搲攨洼溛漥畖穵窊窪蛙鼃",
+    "wēi": "㕒㙎㙗㟪㣦㮃䋿䫋䴧偎危喴威媙嶶巍微愄揋揻椳楲渨溦烓煨燰縅萎葨葳薇蜲蝛覣詴逶隇隈鰃鰄鳂",
+    "wū": "㮧䖚䡧乌剭呜嗚圬屋巫弙杇歍汙汚污洿烏窏箼螐誈誣诬邬鄔鎢钨鰞鴮",
+    "wǔ": "㐅㑄㒇㬳㵲䒉䟼䳇乄五仵伍侮俉倵儛午啎妩娬嫵庑廡忤怃憮捂摀旿橆武潕熓牾玝珷瑦甒碔舞躌鵡鹉",
+    "xiàng": "㟟䢽䦳䴂像勨向嚮塂姠嶑巷橡珦缿萫蟓衖襐象銗鐌項项鱌",
+    "xié": "㐖㖿㙝㙦㢵㥟㨙㩦㩪㭨䀘䔑䕵䙎䙽䝱䡡䦖䩤偕劦勰协協嗋垥奊峫恊愶拹挟挾携撷擕擷攜斜旪熁燲瑎綊緳纈缬翓胁脅脇脋膎蝢衺襭諧讗谐邪鞋鞵頡龤",
+    "xióng": "䧺熊雄",
+    "xiǎo": "䒕䥵小晓暁曉皛皢筱筿篠謏",
+    "xuè": "㕰㞽䆝䆷䎀䒸䛎䤕䦑䫼䬂䭥吷坹桖瀥狘血謔谑趐",
+    "xué": "㖸㰒㶅㿱䋉䱑乴壆学學岤峃嶨斈泶澩燢穴茓袕觷踅雤鷽鸴",
+    "xī": "㓾㕃㕧㗩㗭㘊㚀㛓㛫㛭㜎㜯㪧㬛㮩㯕㰿㱆㱤㲸㴔㴧㶉㺣㾷㿽䁯䂀䏩䐅䐖䒊䖒䖷䙵䛊䛥䭒䳶䶋俙傒僖兮凞卥厀吸唏唽嘻噏夕奚嬆嬉屖嵠嶲巇希徆徯忚怸恓息悉悕惁惜憙扱扸昔晞晰晳曦析桸榽樨橀欷氥汐浠淅渓溪潝烯焁焈焟焬煕熄熈熙熹熺熻燨爔牺犀犠犧狶琋瘜皙睎瞦硒磎礂稀穸窸粞糦緆縘繥羲翕翖肸肹膝舾莃菥蒠蜥螅螇蟋蠵西覀觹觽觿譆谿豀豨豯貕赥邜郗鄎酅醯釐釸錫鏭鑴锡隵雟餏饻鯑鵗鸂鼷",
+    "yà": "㰳䅉䝟䢝䦪䰲亚亜亞俹劜圔圠娅婭挜掗揠氩氬犽猰砑稏窫聐襾訝讶軋轧迓齾",
+    "yàn": "㛪㢛㦔㬫㰽㷔㷳㷼䂩䛳䜩䞁䢭䨄䳛䳡䳺䴏䶫偐傿厌厭咽唁喭嚥堰墕妟姲嬊嬿宴彥彦敥晏暥曕曣椻溎滟灎灔灧灩烻焔焰焱熖燄燕爓牪猒砚硯艳艶艷葕覎觃觾諺讌讞谚谳豓豔贋贗赝軅酀酽醶醼釅隁雁餍饜騐験騴驗驠验鬳鳫鴈鴳鷃鷰",
+    "yè": "㖡㗼㥷㩎㪑㱉㸣䁆䈎䊦䎨䢡䤳䤶䥟䥡䧨䭎䭟䱒䲜业亱僷叶啘嚈堨墷夜嶪嶫抴捙擛擪擫晔曄曅曗曳曵枼枽楪業歋殗洂液澲烨燁爗璍皣瞱瞸礏腋葉謁谒邺鄓鄴鍱鎑鐷靥靨頁页餣饁馌驜鵺鸈",
+    "yǐn": "㐆㥯㦩㧈㱃䇙䌥䒡䨸乚吲尹嶾廴引朄檃櫽淾濥濦瘾癮磤蘟蚓螾讔赺趛輑鈏隐隠隱靷飮飲饮",
+    "yǐng": "㢍㲟㹵䀴䚆䨍䬬䭊䭗䭘巊廮影摬梬浧潁瘿癭矨穎郢鐛頴颍颕颖",
+    "zhà": "㡸䃎䄍䆛䖳乍咤宱搾柞栅榨溠灹炸痄蚱詐诈醡霅",
+    "zhě": "乽啫禇者褶襵赭锗",
+    "zhěn": "㐱㪛㱽䂧䑐䠴䪴䪾䫬屒弫抮昣枕畛疹眕稹紾縥缜聄萙袗裖診诊軫轸駗鬒黰",
+    "zhī": "㩼㯄㲍㴯㸟㽻䓋䓜䓡䝷䞠䟡䣽䧴䵹之倁卮吱坧巵戠搘支枝栀梔椥榰汁汥泜疷知祗祬禔秓秖秪稙綕織织肢胑胝脂臸芝蘵蜘衼隻馶鳷鴲鼅",
+    "zhū": "㦵㧣㶆䃴䇬䐗䡤䣷侏劯朱株槠橥櫧櫫洙潴瀦猪珠硃秼絑茱蛛蝫蠩袾誅諸诛诸豬跦邾銖铢駯鮢鯺鴸鼄",
+    "zhǎng": "仉幥掌涨漲礃長长",
+    "zhǎo": "㕚䈃䝖找沼爪爫瑵",
+    "zhǐ": "㕄㡳㡶㫑㮹㲛䅩䇛䛗䤠䳅凪劧只咫址坁夂帋徵怾恉扺抧指旨枳止汦沚洔淽疻砋祉紙纸芷茋藢衹襧訨趾軹轵酯阯黹",
+    "zi": "子",
+    "zuān": "䡽躜鑽钻",
+    "zǐ": "㜽㞨㧗㺭㾅䔂䘣䦻仔吇呰啙姉姊杍梓榟橴滓矷秄秭笫籽紫耔胏虸訿釨",
+    "è": "㓵㔩㖾㗁㟧㠋㣂㦍㧖㩵㮙㷈䆓䑥䑪䛖䝈䞩䣞䫷䳬偔僫匎卾厄呃呝咢咹噩垩堊堮姶屵岋峉崿廅恶悪惡愕戹扼搤搹擜櫮歞歺湂琧砐砨硆礘腭苊萼蕚蚅蝁覨詻諤讍谔豟軛軶轭遌遏遻鄂鈪鍔鑩锷閼阏阨阸頞顎颚餓餩饿魥鰐鱷鳄鶚鹗齃齶",
+    "é": "㼂䄉䕏䖸䩹䱮䳗䳘俄吪囮娥峨峩涐珴皒睋磀莪蛾訛誐譌讹迗鈋锇頟額额魤鰪鵝鵞鹅",
+    "ā": "锕阿",
+    "ěr": "㚷㢽䋙䌺厼尒尓尔栮毦洱爾珥耳薾趰迩邇铒餌饵駬"
+  }
+}

@@ -1,3 +1,4 @@
+const {settingsAsset,waitForAutoSave}=require('./settings-fixture.cjs');
 const {chromium}=require('playwright'),http=require('node:http'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),version=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).version;
 let passed=0,savedConfig,savedTerms,settings={enabled:true,outgoingEnabled:true,outgoingHotkey:'LAlt+Space',incomingScope:'all_players',mode:'hybrid',fastProvider:'bing',bilingualNames:true,fontSize:17,scanIntervalMs:200,llmConcurrency:4,fastConcurrency:4,outgoingConcurrency:3,outgoingQueueLimit:12,outgoingTimeoutSeconds:30,fastTimeoutSeconds:5,llmTimeoutSeconds:30,llmBaseUrl:'https://fixture.invalid/v1',model:'fixture',azureRegion:'',outgoingMode:'auto',outgoingDisplayMode:'translation',outgoingFallbackFast:false,reserveSendSlot:true,transport:'fragment'};
@@ -14,7 +15,7 @@ const server=http.createServer(async(req,res)=>{
   else if(url==='/api/outgoing')res.end(JSON.stringify({items:[],hotkey:diagnostics.hotkey,hotkeyAvailable:true}));
   else res.end('{}');return;
  }
- const name=url==='/style.css'?'style.css':url==='/app.js'?'app.js':'index.html';res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',name)));
+ const name=settingsAsset(url);res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(root,'src/Bridge/wwwroot',name)));
 });
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
@@ -25,7 +26,7 @@ const server=http.createServer(async(req,res)=>{
   check((await page.locator('#nameStylePreview').innerText()).includes('劳什（Lash）'),'current sample uses current name and optional English');
   await page.locator('#chineseNameStyle').selectOption('legacy');check((await page.locator('#nameStylePreview').innerText()).includes('神鞭（Lash）'),'legacy selection changes sample immediately');
   await page.locator('#bilingualNames').uncheck();check(!(await page.locator('#nameStylePreview').innerText()).includes('（Lash）'),'English annotation remains independent');
-  await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('设置已保存'));
+  await waitForAutoSave(page);
   check(savedConfig.chineseNameStyle==='legacy'&&savedConfig.bilingualNames===false,'save sends the selected naming style');
   check(savedConfig.model==='fixture'&&savedConfig.outgoingHotkey==='LAlt+Space','display changes preserve unrelated service and shortcut choices');
   await page.reload();await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));await page.locator('[data-page="glossary"]').click();
@@ -47,7 +48,7 @@ const server=http.createServer(async(req,res)=>{
   await importTerms([{...oldFormat[0],legacyTarget:'<img src=x onerror="window.injected=true">'}],'plain-text.json');await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('已载入词库'));check(await page.locator('#termRows img').count()===0&&!await page.evaluate(()=>window.injected),'old names render only in plain text inputs');
   await page.setViewportSize({width:600,height:760});check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'extra glossary column stays inside its scroll container');
   await page.locator('[data-page="glossary"]').click();await page.screenshot({path:path.join(root,'artifacts/legacy-name-appearance-narrow.png'),fullPage:true});check(await page.locator('#chineseNameStyle').isVisible(),'display choice remains accessible in a narrow window');
-  await page.locator('#chineseNameStyle').selectOption('current');await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('设置已保存'));check(savedConfig.chineseNameStyle==='current','current naming can be restored');
+  await page.locator('#chineseNameStyle').selectOption('current');await waitForAutoSave(page);check(savedConfig.chineseNameStyle==='current','current naming can be restored');
   check(errors.length===0,'new controls and imports have no browser errors');
   fs.writeFileSync(path.join(root,'artifacts/legacy-name-ui-tests.json'),JSON.stringify({passed,scope:'headless settings with a mock HTTP server; no real backend/game/cloud calls'},null,2));
  }finally{await browser.close();}

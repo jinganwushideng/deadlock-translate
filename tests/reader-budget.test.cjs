@@ -30,8 +30,12 @@ check('limited reader eventually covers old and new history without duplicate tr
  w.row('new tail');w.step(3);assert.equal(w.requests.filter(r=>r.text==='new tail').length,1);
  evidence.push({historyCovered:70,hudCovered:20,newTailCovered:true,duplicateJobs:0});
 });
-check('old and new readers are compared under the same simulated native lookup cost',()=>{
- const baseline=fs.readFileSync(path.join(__dirname,'../artifacts/send-ui-recovery-20261026/before/mod/panorama/scripts/dlt_chat.js'),'utf8');
+check('reference and budgeted readers are compared under the same simulated native lookup cost',()=>{
+ const original=path.join(__dirname,'../artifacts/send-ui-recovery-20261026/before/mod/panorama/scripts/dlt_chat.js');
+ const historical=fs.existsSync(original);
+ // Use a controlled comparison when the historic release isn't in the checkout.
+ const baseline=historical?fs.readFileSync(original,'utf8'):source.replace(/state\.readBudget = \{ left: 24, until: Date\.now\(\)\+2 \};/g,'state.readBudget = null;');
+ assert.notEqual(baseline,source,'unbudgeted comparison must exercise different code');
  function sample(script){
   const w=world(script);for(let i=0;i<80;i++)w.row('cost '+i);for(let i=0;i<20;i++)w.bubble('bubble cost '+i);w.open();
   for(const name of ['FindChildTraverse','FindChildrenWithClassTraverse']){const fn=w.Panel.prototype[name];w.Panel.prototype[name]=function(...args){w.now+=.1;return fn.apply(this,args);};}
@@ -39,6 +43,7 @@ check('old and new readers are compared under the same simulated native lookup c
   return {maxSimulatedMs:Math.round(max*10)/10,totalSimulatedMs:Math.round(total*10)/10,requests:w.requests.length,callbacks};
  }
  const before=sample(baseline),after=sample(source);assert(after.maxSimulatedMs<before.maxSimulatedMs);assert.equal(before.requests,100);assert.equal(after.requests,100);
- evidence.push({lookupCostModelOnly:true,before,after,notAnFpsBenchmark:true});
+ evidence.push({baseline:historical?"2026-10-26":"same-source-without-budget",lookupCostModelOnly:true,before,after,notAnFpsBenchmark:true});
 });
+fs.mkdirSync(path.join(__dirname,"../artifacts/send-ui-recovery-20261026"),{recursive:true});
 fs.writeFileSync(path.join(__dirname,'../artifacts/send-ui-recovery-20261026/reader-budget-tests.json'),JSON.stringify({passed,evidence,realGame:false,fpsNotMeasured:true},null,2));

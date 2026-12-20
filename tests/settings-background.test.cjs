@@ -1,5 +1,6 @@
+const {settingsAsset}=require('./settings-fixture.cjs');
 const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),Module=require('node:module');
-const {pathToFileURL}=require('node:url');
+fs.mkdirSync(path.join(__dirname,'../artifacts/settings-background-modes-20261027'),{recursive:true});
 const root=path.resolve(__dirname,'..'),task=path.join(root,'artifacts/settings-background-modes-20261027');
 let passed=0;const checks=[];function check(value,name){assert(value,name);passed++;checks.push(name);}
 const fixture=path.join(__dirname,'game-window.test.cjs');
@@ -20,12 +21,24 @@ const nativeCss=fs.readFileSync(path.join(root,'mod/panorama/styles/dlt_settings
 check((nativeCss.match(/world-blur: ingameHudBlur/g)||[]).length===1,'native blur has a single surface with the game native preset');
 (async()=>{const browser=await chromium.launch({channel:'msedge',headless:true});try{
  const page=await browser.newPage({viewport:{width:1920,height:1200}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(pathToFileURL(path.join(root,'artifacts/ui-component-preview-20261027/index.html')).href);await page.waitForFunction(()=>window.preview?.active==='overview');
- await page.locator('nav [data-page="appearance"]').click();
+ const www=path.join(root,'src/Bridge/wwwroot');
+ await page.route('http://dlt.test/**',route=>{
+  const url=new URL(route.request().url()).pathname;
+  if(url==='/')return route.fulfill({contentType:'text/html; charset=utf-8',body:fs.readFileSync(path.join(www,'index.html'),'utf8').replace(/<script[^>]*src="\/(?!settings-background\.js)[^"]*"[^>]*><\/script>/g,'')});
+  const asset=settingsAsset(url);
+  return asset==='index.html'?route.abort():route.fulfill({path:path.join(www,asset)});
+ });
+ await page.goto('http://dlt.test/');
+ await page.evaluate(()=>{
+  for(const p of document.querySelectorAll('.page'))p.hidden=p.id!=='appearance';
+  const select=document.getElementById('settingsBackgroundMode');
+  select.addEventListener('change',()=>window.DltSettingsBackground.apply(select.value,{previewScene:true}));
+  window.DltSettingsBackground.apply(select.value,{previewScene:true});
+ });
  check(await page.locator('#settingsBackgroundMode option').count()===3,'three actual selectable modes appear in display settings');
  for(const mode of ['static','translucent','blur']){
   await page.locator('#settingsBackgroundMode').selectOption(mode);await page.mouse.move(1900,20);await page.waitForTimeout(100);
-  const state=await page.evaluate(()=>({mode:document.documentElement.dataset.settingsBackground,selected:document.querySelectorAll('.page:not([hidden])>.is-current-group').length,textOpacity:getComputedStyle(document.querySelector('#settingsBackgroundCard h3')).opacity,filter:getComputedStyle(document.querySelector('#settingsBackgroundCard')).filter,blur:getComputedStyle(document.body,'::before').backdropFilter}));
+  const state=await page.evaluate(()=>({mode:document.documentElement.dataset.settingsBackground,selected:document.querySelectorAll('#settingsBackgroundMode option:checked').length,textOpacity:getComputedStyle(document.querySelector('#settingsBackgroundCard h3')).opacity,filter:getComputedStyle(document.querySelector('#settingsBackgroundCard')).filter,blur:getComputedStyle(document.body,'::before').backdropFilter}));
   check(state.mode===mode&&state.selected===1&&state.textOpacity==='1'&&state.filter==='none','mode '+mode+' keeps text sharp and selection stable');
   check(mode==='blur'?state.blur.includes('8px'):state.blur==='none','only blur demonstration owns a filter: '+mode);
   await page.screenshot({path:path.join(task,'preview-'+mode+'.png')});

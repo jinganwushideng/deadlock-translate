@@ -857,7 +857,7 @@ internal sealed partial class VoiceService : IAsyncDisposable
             if (now >= turn.Deadline || part > 0 && (part < turn.Part ||
                 part == turn.Part && turn.Caption?.Final == true)) return;
             var local = skip == null && (target.ChineseGlossary || target.Id == "en")
-                ? translators.LocalIncoming(original, settings) : null;
+                ? translators.LocalIncoming(original, settings with { HeroNameCorrection = false }) : null;
             bool samePart = part > 0 && part == turn.Part;
             string? finished = turn.Translation?.IsCompletedSuccessfully == true ? turn.Translation.Result : null;
             bool sameText = skip == null && local == null && turn.TranslatedSource == original && turn.TranslatedLanguage == language;

@@ -136,3 +136,7 @@ textarea{max-width:min(100%,850px)}.table-wrap{max-width:100%;overflow:auto}.tab
 .lite-save-panel .error{color:#ffd3cb}.lite-save-panel button{margin:0}.lite-save-panel .hint{margin:0;color:inherit}.lite-save-panel .hint.error{color:#ffd3cb}
 @media(max-width:960px){.lite-author-grid{grid-template-columns:1fr}}
 #voiceApiControls, #voiceLocalControls, #voiceCompatibilityNotice { grid-column: 1 / -1; }
+
+#termRows .term-enabled{accent-color:#34735b;cursor:pointer;min-width:18px;width:18px;height:18px;vertical-align:middle}
+#termRows .term-muted{background:rgba(150,104,64,.12)}
+#termDisabledOnly[aria-pressed=true]{background:#285746;color:white}
