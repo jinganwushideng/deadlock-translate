@@ -2,7 +2,7 @@ using System.Threading.Channels;
 using System.Text.RegularExpressions;
 
 namespace DeadlockTranslate;
-public record OutgoingInput(string Id,string Text,string Channel,string DisplayMode="translation",string? TargetLanguage=null,string? CustomLanguage=null,string? CustomLanguageCode=null,bool? SeparateBilingual=null,bool? SplitLong=null,bool HoldForInput=false);
+public record OutgoingInput(string Id,string Text,string Channel,string DisplayMode="translation",string? TargetLanguage=null,string? CustomLanguage=null,string? CustomLanguageCode=null,bool? SeparateBilingual=null,bool? SplitLong=null,bool HoldForInput=false,TermSelection? TermSelection=null);
 public record OutgoingPartAck(string Id,int Part);
 // No chat bodies: optional client observation protocol, independent of dispatch ACKs.
 public record OutgoingStatus(long Seq,string Id,int Part,string State,string Channel,long At,string? Reason=null);
@@ -35,6 +35,8 @@ public sealed class OutgoingJob(OutgoingInput input,CancellationToken token,Sett
     public LogReason FailureReason;
     public string? RefusalCode;
     public bool TranslateVoice, VoiceRetried;
+    internal PreparedHeroChat? PacketChat;
+    internal string? RosterSettingsRevision;
     public string? NetworkError;public int? SocketError;
     public OutgoingView View=new(input.Id,input.Text,"",input.Channel,"queued",null,input.DisplayMode,"",config.OutgoingTargetLanguage,TranslationLanguages.Outgoing(config).Name);
 }
@@ -46,9 +48,14 @@ public sealed class OutgoingService : IAsyncDisposable {
     private readonly DiagnosticLog? log;
     private readonly Func<string,string,Settings,string[]>? context;
     private readonly Func<string,string[],Settings,bool,CancellationToken,Task<string>>? translateContext;
+    private readonly Translators? rosterTranslator;
     private readonly Func<long> clock;
     private readonly Task[] workers;private readonly AsyncConcurrency slots;private string sessionId="";private long sequence;
     public OutgoingService(ConfigStore config,Func<string,Settings,bool,CancellationToken,Task<string>> translate,Func<long>? clock=null,DiagnosticLog? log=null,Func<string,string,Settings,string[]>? context=null,Func<string,string[],Settings,bool,CancellationToken,Task<string>>? translateContext=null){this.config=config;this.translate=translate;this.clock=clock??(()=>Environment.TickCount64);this.log=log;this.context=context;this.translateContext=translateContext;slots=new(config.Current.OutgoingConcurrency);config.Changed+=UpdateLimit;workers=Enumerable.Range(0,8).Select(_=>Run()).ToArray();}
+    internal OutgoingService(ConfigStore config,Translators translator,DiagnosticLog? log=null,
+        Func<string,string,Settings,string[]>? context=null)
+        : this(config,translator.TranslateOutgoing,log:log,context:context,translateContext:translator.TranslateOutgoing) =>
+        rosterTranslator=translator;
     private void UpdateLimit()=>slots.SetLimit(config.Current.OutgoingConcurrency);
     private void Audit(OutgoingJob job,LogKind kind,LogReason reason=LogReason.None){if(kind==LogKind.SendFailed)job.FailureReason=reason;log?.Record("sending",kind,new(Reason:reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Stage:job.View.State,Channel:job.Input.Channel,ElapsedMs:clock()-job.Created,SendLength:SendLengthEvidence.For(job.View)));}
     public OutgoingDiagnostics Diagnostics {get{lock(gate){ExpireLocked();var latest=jobs.Values.MaxBy(j=>j.Sequence);return latest==null?new("idle",null,null):new(latest.View.State,latest.View.State=="failed"?latest.FailureReason.ToString():null,latest.RefusalCode,latest.View.State=="failed"?latest.NetworkError:null,latest.View.State=="failed"?latest.SocketError:null);}}}
@@ -158,9 +165,11 @@ public sealed class OutgoingService : IAsyncDisposable {
             Audit(job, LogKind.SendFailed, LogReason.InvalidData);
         }
     }
-    private IEnumerable<OutgoingView> OrderedViews(){
+    private IEnumerable<OutgoingView> OrderedViews(bool includeSubmitted=true){
         var channels=new HashSet<string>();
-        foreach(var job in jobs.Values.OrderBy(j=>j.Sequence)){
+        IEnumerable<OutgoingJob> selected=jobs.Values;
+        if(!includeSubmitted)selected=selected.Where(j=>j.View.State!="submitted");
+        foreach(var job in selected.OrderBy(j=>j.Sequence)){
             var view=job.View;
             if(view.State is not ("failed" or "submitted")){
                 var first=channels.Add(view.Channel);
@@ -171,17 +180,18 @@ public sealed class OutgoingService : IAsyncDisposable {
     }
     private void ExpireLocked(){
         foreach(var job in jobs.Values){
+            if(job.View.State is not ("ready" or "waiting_input" or "waiting_channel"))continue;
             if(clock()-job.Created<=(job.Config.OutgoingTimeoutSeconds+5)*1000)continue;
             if(job.View.State is "ready" or "waiting_input"){job.View=job.View with{State="failed",Error="任务已过期，剩余内容未自动发送；原文和译文已保留",WaitReason=null};Audit(job,LogKind.SendFailed,LogReason.Timeout);}
             else if(job.View.State=="waiting_channel"){job.View=job.View with{State="failed",Error="未能确认发送频道，未发送；原文已保留"};Audit(job,LogKind.SendFailed,LogReason.UnknownChannel);}
         }
     }
-    public OutgoingView[] Exchange(string id,OutgoingInput[] input,string[] sent,string[]? waiting=null,OutgoingRefusal[]? refused=null,OutgoingPartAck[]? partAcks=null,QuickMessage[]? presets=null,bool multipartSupported=true,OutgoingStatus[]? statuses=null,DictatedMessage? dictation=null,bool voiceScope=false){
+    public OutgoingView[] Exchange(string id,OutgoingInput[] input,string[] sent,string[]? waiting=null,OutgoingRefusal[]? refused=null,OutgoingPartAck[]? partAcks=null,QuickMessage[]? presets=null,bool multipartSupported=true,OutgoingStatus[]? statuses=null,DictatedMessage? dictation=null,bool voiceScope=false,IReadOnlyCollection<string>? roster=null,Settings? packetSettings=null,string? packetRevision=null){
         if(input.Length>3 || sent.Length>12 || (waiting?.Length??0)>12 || (refused?.Length??0)>12 || input.Any(x=>x.Id.Length is <1 or >100 || x.Text.Length is <1 or >1024 || (x.Channel!="team" && x.Channel!="all" && x.Channel!="party") || (x.DisplayMode!="translation" && x.DisplayMode!="bilingual")))throw new ArgumentException("发送任务无效");
-        var current=config.Current;
+        var current=packetSettings??config.Current;
         if ((partAcks?.Length??0)>12 || (presets?.Length??0)>3) throw new ArgumentException("发送确认或快捷短语数量超限");
         if ((statuses?.Length??0)>24 || (statuses??[]).Any(x=>x.Seq<1 || x.Id.Length is <1 or >100 || x.Part is <0 or >7 || x.At<0 || x.Channel is not ("team" or "all" or "party") || x.State is not ("capture_ready" or "waiting_input" or "waiting_channel" or "ready" or "dispatched" or "echo_observed" or "echo_unobserved") || x.Reason is not (null or "" or "settings" or "input" or "channel" or "channel-fault" or "timeout" or "capacity" or "ambiguous" or "channel-mismatch"))) throw new ArgumentException("发送状态无效");
-        var snapshots=input.Select(request=>current with{
+        Settings[] snapshots=input.Length==0?[]:input.Select(request=>current with{
             OutgoingTargetLanguage=request.TargetLanguage??current.OutgoingTargetLanguage,
             OutgoingCustomLanguage=request.CustomLanguage??current.OutgoingCustomLanguage,
             OutgoingCustomLanguageCode=request.CustomLanguageCode??current.OutgoingCustomLanguageCode,
@@ -193,16 +203,14 @@ public sealed class OutgoingService : IAsyncDisposable {
             if(id!=sessionId){session.Cancel();session.Dispose();session=new();sessionId=id;while(queue.Reader.TryRead(out _)){}jobs.Clear();sequence=0;}
             ExpireLocked();
             foreach(var ack in sent)if(jobs.TryGetValue(ack,out var job) && !job.AwaitingNativeClose && job.View.PartCount==1 && job.View.State is "ready" or "waiting_channel" or "waiting_input"){job.LastDispatch=clock();job.View=job.View with{State="submitted",Error=null,WaitReason=null};Audit(job,LogKind.SendPhase);}
-            var acknowledgedJobs=new HashSet<string>();
-            foreach(var ack in partAcks??[])if(jobs.TryGetValue(ack.Id,out var job) && !job.AwaitingNativeClose && job.View.PartIndex==ack.Part && !acknowledgedJobs.Contains(ack.Id) && job.View.State is "ready" or "waiting_channel" or "waiting_input") {
-                acknowledgedJobs.Add(ack.Id);
+            HashSet<string>? acknowledgedJobs=null;
+            foreach(var ack in partAcks??[])if(jobs.TryGetValue(ack.Id,out var job) && !job.AwaitingNativeClose && job.View.PartIndex==ack.Part && acknowledgedJobs?.Contains(ack.Id)!=true && job.View.State is "ready" or "waiting_channel" or "waiting_input") {
+                (acknowledgedJobs??=new()).Add(ack.Id);
                 job.LastDispatch=clock();
                 var next=ack.Part+1;
                 job.View=next<job.Parts.Length?job.View with{PartIndex=next,SendText=job.Parts[next],State="ready",Error=null,WaitReason=null}:job.View with{State="submitted",Error=null,WaitReason=null};
                 Audit(job,LogKind.SendPhase);
             }
-            // The game client refused to submit. Tell the player why instead of leaving the task
-            // looking ready (for example a client that is newer than this backend).
             ExpireLocked(); // Free expired slots before considering a new request.
             foreach(var preset in presets??[]) {
                 // Only a still-enabled saved shortcut may be admitted; no cloud call.
@@ -225,13 +233,17 @@ public sealed class OutgoingService : IAsyncDisposable {
                 log?.Record("sending",LogKind.SendQueued,new(Token:DiagnosticLog.Token(id,request.Id),Channel:request.Channel,Count:jobs.Count));
                 if(!config.Current.OutgoingEnabled)job.View=job.View with{State="failed",Error="发送翻译已关闭"};
                 else if(jobs.Values.Count(j=>j.View.State is "queued" or "translating" or "ready" or "waiting_channel" or "waiting_input")>config.Current.OutgoingQueueLimit)job.View=job.View with{State="failed",Error="发送队列已满，原文保留在设置页"};
-                else if(request.HoldForInput)job.View=job.View with{State="waiting_input",WaitReason="input",Error="已保留原文，等待原生输入框关闭后继续；超时后不会补发"};
-                else if(!queue.Writer.TryWrite(job))job.View=job.View with{State="failed",Error="发送队列已满，原文保留在设置页"};
+                else {
+                    job.PacketChat=rosterTranslator?.PrepareOutgoingRosterChat(request.Text,job.Config,roster);
+                    if(job.PacketChat!=null)job.RosterSettingsRevision=packetRevision??config.Snapshot().Revision;
+                    if(request.HoldForInput)job.View=job.View with{State="waiting_input",WaitReason="input",Error="已保留原文，等待原生输入框关闭后继续；超时后不会补发"};
+                    else if(!queue.Writer.TryWrite(job))job.View=job.View with{State="failed",Error="发送队列已满，原文保留在设置页"};
+                }
                 if(job.View.State=="failed")Audit(job,LogKind.SendFailed,config.Current.OutgoingEnabled?LogReason.QueueFull:LogReason.Disabled);
             }
             // Refusal can accompany the first retained snapshot after a close failure.
             foreach(var item in refused??[])if(jobs.TryGetValue(item.Id,out var job) && job.View.State is not ("submitted" or "failed")){job.RefusalCode=item.Reason is "disabled" or "backend-outdated" or "invalid-send-text" or "input-truncated" or "channel-fault" or "submit-rejected" or "submit-error" or "submit-unconfirmed" or "native-close" or "timeout"?item.Reason:"other";job.View=job.View with{State="failed",Error=RefusalMessage(item.Reason),WaitReason=null};Audit(job,LogKind.SendFailed,item.Reason=="input-truncated"?LogReason.NativeInputTruncated:LogReason.Other);}
-            foreach(var item in (statuses??[]).OrderBy(x=>x.Seq)) {
+            if(statuses is {Length:>0})foreach(var item in statuses.OrderBy(x=>x.Seq)) {
                 if(!jobs.TryGetValue(item.Id,out var job) || item.Channel!=job.Input.Channel || item.Part>=job.View.PartCount)continue;
                 var statusKey=(item.Part,item.State=="capture_ready"?"capture":item.State is "ready" or "waiting_input" or "waiting_channel"?"wait":item.State=="dispatched"?"dispatch":"echo");
                 if(job.StatusSequences.TryGetValue(statusKey,out var seen) && item.Seq<=seen)continue;
@@ -259,12 +271,17 @@ public sealed class OutgoingService : IAsyncDisposable {
             // The game reports a channel it could not confirm. Keep the text and wait for the rest
             // of the deadline instead of downgrading the message to another channel.
             foreach(var pendingId in waiting??[])if(jobs.TryGetValue(pendingId,out var held) && held.View.State=="ready")held.View=held.View with{State="waiting_channel",Error=held.View.IsPreset?"快捷短语指定频道与当前游戏频道不一致；请在游戏聊天框选择该频道后关闭输入框，或把短语设为当前频道。超时后不会补发。":"未能确认发送频道，正在等待；不会改发全体"};
-            if (!voiceScope)
-                foreach (var job in jobs.Values.Where(item => item.View.IsVoice && item.View.State is not ("failed" or "submitted")))
-                    job.View = job.View with { State = "failed", Error = "已离开游戏或对局，语音消息已停止发送。原文已保留。" };
-            else if (dictation is not null) AdmitVoice(dictation, multipartSupported);
+            if (!voiceScope) {
+                foreach (var job in jobs.Values)
+                    if (job.View.IsVoice && job.View.State is not ("failed" or "submitted"))
+                        job.View = job.View with { State = "failed", Error = "已离开游戏或对局，语音消息已停止发送。原文已保留。" };
+            } else if (dictation is not null) AdmitVoice(dictation, multipartSupported);
             while(jobs.Count>48){var key=jobs.FirstOrDefault(x=>x.Value.View.State is "failed" or "submitted").Key;if(key==null)break;jobs.Remove(key);}
-            return OrderedViews().Where(j=>j.State!="submitted").ToArray();
+            // Keep submitted records for history and late echo reports. Do not
+            // sort and copy them into the game poll on every heartbeat.
+            foreach(var job in jobs.Values)
+                if(job.View.State!="submitted")return OrderedViews(includeSubmitted:false).ToArray();
+            return [];
         }
     }
     public static string RefusalMessage(string reason)=>reason switch{
@@ -296,7 +313,8 @@ public sealed class OutgoingService : IAsyncDisposable {
     private async Task Run(){try{await foreach(var job in queue.Reader.ReadAllAsync(stop.Token)){
         if(job.Token.IsCancellationRequested)continue;
         lock(gate){if(job.View.State=="failed")continue;}
-        var settings=job.Config;using var ct=CancellationTokenSource.CreateLinkedTokenSource(stop.Token,job.Token);
+        var settings=job.Config;
+        using var ct=CancellationTokenSource.CreateLinkedTokenSource(stop.Token,job.Token);
         var remaining=settings.OutgoingTimeoutSeconds*1000-(clock()-job.Created);
         if(remaining<=0){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error="发送任务排队超时"};Audit(job,LogKind.SendFailed,LogReason.Timeout);continue;}
         ct.CancelAfter(TimeSpan.FromMilliseconds(remaining));
@@ -305,8 +323,21 @@ public sealed class OutgoingService : IAsyncDisposable {
             using var slot=await slots.Enter(ct.Token);
             ct.Token.ThrowIfCancellationRequested();
             lock(gate){if(job.View.State=="failed")continue;job.View=job.View with{State="translating"};}Audit(job,LogKind.SendPhase);
-            try{english=translateContext==null?await translate(job.Input.Text,settings,false,ct.Token):await translateContext(job.Input.Text,job.Context,settings,false,ct.Token);}
-            catch when(settings.OutgoingFallbackFast && !ct.IsCancellationRequested){english=await translate(job.Input.Text,settings,true,ct.Token);}
+            var (currentSettings,currentRevision)=config.Snapshot();
+            if(job.View.IsVoice||!currentSettings.HeroNameCorrection)settings=settings with{HeroNameCorrection=false};
+            var packetChat=settings.HeroNameCorrection&&job.RosterSettingsRevision==currentRevision?job.PacketChat:null;
+            job.PacketChat=null;
+            try{english=(packetChat!=null||job.Input.TermSelection!=null)&&rosterTranslator!=null
+                    ?await rosterTranslator.TranslateOutgoing(job.Input.Text,job.Context,settings,false,ct.Token,packetChat,job.Input.TermSelection)
+                    :translateContext==null?await translate(job.Input.Text,settings,false,ct.Token):await translateContext(job.Input.Text,job.Context,settings,false,ct.Token);}
+            catch when(settings.OutgoingFallbackFast && !ct.IsCancellationRequested){
+                (currentSettings,currentRevision)=config.Snapshot();
+                if(!currentSettings.HeroNameCorrection)settings=settings with{HeroNameCorrection=false};
+                if(!settings.HeroNameCorrection||job.RosterSettingsRevision!=currentRevision)packetChat=null;
+                english=(packetChat!=null||job.Input.TermSelection!=null)&&rosterTranslator!=null
+                    ?await rosterTranslator.TranslateOutgoing(job.Input.Text,[],settings,true,ct.Token,packetChat,job.Input.TermSelection)
+                    :await translate(job.Input.Text,settings,true,ct.Token);
+            }
             ct.Token.ThrowIfCancellationRequested();
         }catch(OperationCanceledException){if(!job.Token.IsCancellationRequested){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error="发送翻译超时，原文保留在设置页"};Audit(job,LogKind.SendFailed,LogReason.Timeout);}continue;}
         catch(TranslationOutputException ex){if(!job.Token.IsCancellationRequested){lock(gate)if(job.View.State!="failed"){job.View=job.View with{State="failed",Error=ex.Message};job.FailureReason=ex.Reason;}log?.Record("sending",LogKind.SendFailed,new(Reason:ex.Reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Provider:"quality",Stage:"llm-output",FailureType:nameof(TranslationOutputException)));}continue;}

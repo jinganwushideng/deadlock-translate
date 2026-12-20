@@ -12,11 +12,11 @@ jobs:
       matrix:
         include:
           - edition: full
-            tag: v0.7.7
-            build_id: 0.7.7-bcf16968c8ec
+            tag: v0.7.8
+            build_id: 0.7.8-987ba0629c89
           - edition: lite
-            tag: lite-v0.1.3
-            build_id: 0.1.3-1da277390b5b
+            tag: lite-v0.1.4
+            build_id: 0.1.4-84bbac208a82
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,7 +73,9 @@ jobs:
         run: |
           python tests/source-export.test.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python scripts/build_identity.py --check
+          $identityArgs = @('--check')
+          if ($env:GITHUB_REF -like 'refs/tags/lite-v*') { $identityArgs += '--lite' }
+          python scripts/build_identity.py @identityArgs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/native-bubble-layout.test.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -138,6 +140,19 @@ jobs:
         run: dotnet run --project tests/InstallerTests -c Release
       - name: Game log export
         run: dotnet run --project tests/GameLogExportTests -c Release
+      - name: Local hero correction and synthetic roster checks
+        run: |
+          dotnet run --project tests/HeroNameCorrectionTests -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/hero-correction-roster.test.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/draft-term-hints.test.cjs
+      - name: Hero correction with generated terms and mock providers
+        if: ${{ hashFiles('src/Bridge/data/terms.json') != '' }}
+        run: |
+          dotnet run --project tests/HeroNameCorrectionTests -c Release -- src/Bridge/data/terms.json $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/HeroChatPipelineTests -c Release -- src/Bridge/data/terms.json
       - name: Retired chat sessions and delayed provider completion
         run: dotnet run --project tests/ChatPipelineTests -c Release
       - name: Two-message receive concurrency threshold

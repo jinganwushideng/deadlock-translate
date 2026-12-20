@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
 using System.Threading.Channels;
 
 namespace DeadlockTranslate;
@@ -14,13 +15,16 @@ public sealed class JobState(Incoming input, long created) {
     public string[] Context { get; set; } = [];
     public Settings Config { get; set; } = new();
     public CancellationToken SessionToken { get; set; }
+    internal PreparedHeroChat? FastChat { get; set; }
+    internal PreparedHeroChat? QualityChat { get; set; }
+    internal string? RosterSettingsRevision { get; set; }
 }
 public sealed class JobEngine : IAsyncDisposable {
     private readonly ConfigStore config; private readonly ITranslator translator;
     private readonly DiagnosticLog? log;
     private readonly Func<string,Incoming,Settings,string?>? reuseIncoming;
     private readonly object gate = new();
-    private readonly Dictionary<string, JobState> jobs = new();
+    private readonly ReceiveHistory jobs = new();
     private readonly HashSet<string> retiredSessions = new();
     private readonly Queue<string> retiredOrder = new();
     // Context is kept per chat channel: an enemy all-chat line must never become the context of a
@@ -38,7 +42,9 @@ public sealed class JobEngine : IAsyncDisposable {
     private int unfinishedReceive,fastLimit=1,qualityLimit=1;
     private readonly AsyncConcurrency fastSlots,qualitySlots;
     private long cacheEpoch;
-    private readonly ConcurrentDictionary<string,(long Until,string Value)> fastCache = new();
+    private readonly record struct FastCacheKey(long Epoch,int Terms,bool Correction,string Provider,bool Bilingual,
+        string ChineseStyle,TranslationLanguage Target,string Original,string? PreparedInput);
+    private readonly ConcurrentDictionary<FastCacheKey,(long Until,string Value)> fastCache = new();
     public JobEngine(ConfigStore config, ITranslator translator,DiagnosticLog? log=null,Func<string,Incoming,Settings,string?>? reuseIncoming=null) {
         this.config=config; this.translator=translator;this.log=log;this.reuseIncoming=reuseIncoming;
         fastSlots=new(1);qualitySlots=new(1);
@@ -57,7 +63,8 @@ public sealed class JobEngine : IAsyncDisposable {
     public object Stats { get { lock(gate) return new { session = sessionId, messages = jobs.Count, pending=unfinishedReceive, scheduling=Scheduling, completed, failed, connected = Connected }; } }
     public void ClearCache() { Interlocked.Increment(ref cacheEpoch); fastCache.Clear(); }
     public bool IsCurrentSession(string id) { lock(gate) return sessionId == id; }
-    public JobView[] Exchange(string currentSession, Incoming[] inputs, string[] ids) {
+    public JobView[] Exchange(string currentSession, Incoming[] inputs, string[] ids,
+        IReadOnlyCollection<string>? roster = null, Settings? packetSettings = null, string? packetRevision = null) {
         if(currentSession.Length is < 1 or > 100 || inputs.Length>16 || ids.Length>64 || inputs.Any(i=>i.Id.Length is <1 or >100 || i.Text.Length is <1 or >1024 || i.Sender.Length>100 || i.Channel.Length>16)) throw new ArgumentException("消息批次无效");
         lock(gate) {
             // A delayed request from a previous chat owner must not roll the entire
@@ -72,12 +79,12 @@ public sealed class JobEngine : IAsyncDisposable {
                 jobs.Clear(); history.Reset(currentSession);unfinishedReceive=0;ApplyReceiveLimits();
             }
             foreach(var input in inputs) {
-                if(jobs.ContainsKey(input.Id)) continue;
+                if(jobs.Contains(input.Id)) continue;
                 var now = Environment.TickCount64;
                 var channel = input.Channel is "team" or "all" or "party" ? input.Channel : "";
                 var context = history.Recent(currentSession,channel,6,60);
-                var job = new JobState(input, now) {Config=config.Current, SessionToken=session.Token, Context=context};
-                jobs.Add(input.Id,job);
+                var job = new JobState(input, now) {Config=packetSettings??config.Current, SessionToken=session.Token, Context=context};
+                jobs.Add(job);
                 history.Add(currentSession,channel,input.Text);
                 if(input.ContextOnly||!job.Config.Enabled||TranslationLanguages.SkipChineseIncoming(input.Text,job.Config)) { job.View=job.View with{Done=true,Stage="skipped"}; continue; }
                 if(reuseIncoming?.Invoke(currentSession,input,job.Config) is string cached){
@@ -86,7 +93,8 @@ public sealed class JobEngine : IAsyncDisposable {
                     log?.Record("translation",LogKind.TranslationCompleted,new(Token:DiagnosticLog.Token(currentSession,input.Id),Stage:"send-local-reuse"));
                     continue;
                 }
-                if(translator.LocalIncoming(input.Text,job.Config) is string local){
+                var qualityChat=translator.PrepareIncomingRosterChat(input.Text,job.Config,namesOnly:true,roster);
+                if(translator.LocalIncoming(input.Text,job.Config,qualityChat) is string local){
                     if(local==input.Text)job.View=job.View with{Done=true,Stage="skipped"};
                     else{
                         job.View=job.View with{Text=local,Stage="local",Revision=1,Done=true};
@@ -95,17 +103,19 @@ public sealed class JobEngine : IAsyncDisposable {
                     continue;
                 }
                 var wantFast = job.Config.Mode != "quality"; var wantQuality = job.Config.Mode != "fast";
+                if(wantFast) job.FastChat=translator.PrepareIncomingRosterChat(input.Text,job.Config,namesOnly:false,roster);
+                if(wantQuality) job.QualityChat=qualityChat;
+                if(job.FastChat!=null||job.QualityChat!=null)job.RosterSettingsRevision=packetRevision??config.Snapshot().Revision;
                 job.Remaining=(wantFast?1:0)+(wantQuality?1:0);
                 unfinishedReceive++;
                 if(wantFast && !fast.Writer.TryWrite(job)) Complete(job,false,null,"免费翻译队列已满");
                 if(wantQuality && !quality.Writer.TryWrite(job)) Complete(job,true,null,"大模型翻译队列已满");
             }
-            foreach(var old in jobs.Where(x=>x.Value.View.Done && Environment.TickCount64-x.Value.Created>120000).Select(x=>x.Key).ToArray()) jobs.Remove(old);
-            while(jobs.Count>500) { var old=jobs.FirstOrDefault(x=>x.Value.View.Done); if(old.Key==null) break; jobs.Remove(old.Key); }
+            jobs.Prune(Environment.TickCount64);
             // Count logical messages, not fast/quality stages or a browser batch. A second
             // message arriving later immediately wakes existing admission waiters.
             ApplyReceiveLimits();
-            return ids.Concat(inputs.Select(i=>i.Id)).Distinct().Where(jobs.ContainsKey).Select(id=>jobs[id].View).ToArray();
+            return jobs.Read(ids,inputs);
         }
     }
     public string[] OutgoingContext(string session,string channel,Settings settings)=>settings.OutgoingUseContext?history.Recent(session,channel,settings.OutgoingContextCount,settings.OutgoingContextSeconds):[];
@@ -123,10 +133,23 @@ public sealed class JobEngine : IAsyncDisposable {
                     using var slot=await (isQuality?qualitySlots:fastSlots).Enter(ct.Token);
                     ct.Token.ThrowIfCancellationRequested();
                     ct.CancelAfter(TimeSpan.FromSeconds(isQuality?job.Config.LlmTimeoutSeconds:job.Config.FastTimeoutSeconds));
-                    var cacheKey = Interlocked.Read(ref cacheEpoch)+"|"+job.Config.FastProvider+"|"+job.Config.BilingualNames+"|"+job.Config.ChineseNameStyle+"|"+job.Config.IncomingTargetLanguage+"|"+job.Config.IncomingCustomLanguage+"|"+job.Config.IncomingCustomLanguageCode+"|"+job.Input.Text;
+                    var (currentSettings,currentRevision)=config.Snapshot();
+                    var settings=!currentSettings.HeroNameCorrection&&job.Config.HeroNameCorrection
+                        ?job.Config with{HeroNameCorrection=false}:job.Config;
+                    var packetChat=isQuality?job.QualityChat:job.FastChat;
+                    if(isQuality)job.QualityChat=null;else job.FastChat=null;
+                    var termRevision=translator.TermRevision;
+                    if(!settings.HeroNameCorrection||job.RosterSettingsRevision!=currentRevision||
+                        packetChat?.Prepared.Revision!=termRevision)packetChat=null;
+                    var preparedInput=isQuality||packetChat==null?null:JsonSerializer.Serialize(new{packetChat.Input.Text,packetChat.Prepared});
+                    var cacheKey = new FastCacheKey(Interlocked.Read(ref cacheEpoch),termRevision,settings.HeroNameCorrection,
+                        settings.FastProvider,settings.BilingualNames,settings.ChineseNameStyle,
+                        TranslationLanguages.Incoming(settings),job.Input.Text,preparedInput);
                     if(!isQuality && fastCache.TryGetValue(cacheKey,out var hit) && hit.Until>Environment.TickCount64) result=hit.Value;
                     else {
-                        var request=isQuality ? translator.Quality(job.Input.Text,job.Context,job.Config,ct.Token) : translator.Fast(job.Input.Text,job.Config,ct.Token);
+                        var request=isQuality
+                            ? translator.Quality(job.Input.Text,job.Context,settings,ct.Token,packetChat)
+                            : translator.Fast(job.Input.Text,settings,ct.Token,packetChat);
                         try {result=await request.WaitAsync(ct.Token);}
                         catch(OperationCanceledException) {
                             // Retire the worker lease even if a provider ignores cancellation.
@@ -136,7 +159,10 @@ public sealed class JobEngine : IAsyncDisposable {
                         }
                         ct.Token.ThrowIfCancellationRequested();
                         if(string.IsNullOrWhiteSpace(result) || result.Length>2500) throw new InvalidDataException("服务返回空内容或过长译文");
-                        if(!isQuality) { if(fastCache.Count>=500) fastCache.Clear(); fastCache[cacheKey]=(Environment.TickCount64+300000,result); }
+                        if(!isQuality&&termRevision==translator.TermRevision&&cacheKey.Epoch==Interlocked.Read(ref cacheEpoch)) {
+                            if(fastCache.Count>=500) fastCache.Clear();
+                            fastCache[cacheKey]=(Environment.TickCount64+300000,result);
+                        }
                     }
                 } catch(OperationCanceledException) { error="翻译超时或会话已结束";failureType="OperationCanceledException"; }
                 catch(HttpRequestException ex) { httpFailure=ex;failureType=ex.GetType().Name;error=ex is ProviderRequestException or ProviderNetworkException?ex.Message:ex.StatusCode.HasValue?"翻译服务 HTTP "+(int)ex.StatusCode:"网络连接失败"; }

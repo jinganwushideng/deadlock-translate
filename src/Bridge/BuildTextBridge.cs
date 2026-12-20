@@ -33,10 +33,11 @@ async function run(input){
         if(pending===request&&!request.signal.aborted)publish({id:input.id,error:'unavailable'});
     }
 }
-function translate(){
+window.dltBuild=function(packet){
     let input;
     try{
-        input=JSON.parse(decodeURIComponent(location.hash.slice(1)));
+        if(typeof packet!=='string'||packet.length>24000)return;
+        input=JSON.parse(decodeURIComponent(packet));
         if(input.wire!==1){incoming=null;run(input);return;}
         if(!Number.isSafeInteger(input.id)||input.id<0)return;
         if(Number.isInteger(input.read)){
@@ -63,10 +64,27 @@ function translate(){
             run(assembled);
         }
     }catch{if(input&&Number.isSafeInteger(input.id))title({id:input.id,error:'unavailable'});}
-}
-addEventListener('hashchange',translate);
+};
+// A hashchange listener runs too late: Chromium has already recorded the URL.
+if(window.navigation && !location.hash && !location.search){
+    const base=location.href;
+    let verified=false;
+    window.navigation.addEventListener('navigate',event=>{
+        const url=event.destination.url;
+        if(!event.hashChange || !url.startsWith(base+'#dlt'))return;
+        if(event.cancelable)event.preventDefault();
+        if(!event.defaultPrevented){
+            verified=false;document.title='DLTBUILD:unsupported';return;
+        }
+        if(url===base+'#dlt-check'){
+            verified=true;document.title='DLTBUILD:ready';
+        }else if(verified && url.startsWith(base+'#dlt=')){
+            window.dltBuild(url.slice(base.length+5));
+        }
+    });
+    document.title='DLTBUILD:probe';
+}else document.title='DLTBUILD:unsupported';
 addEventListener('pagehide',()=>pending?.abort());
-if(location.hash)translate();
 </script>
 """;
 }

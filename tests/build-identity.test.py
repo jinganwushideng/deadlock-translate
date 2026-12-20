@@ -38,4 +38,63 @@ with tempfile.TemporaryDirectory() as tmp:
         check(before==build_identity.identity(fixture),'generated identity cannot recursively change its own hash')
         (fixture/'source.cs').write_text('class Example { int changed; }',encoding='utf-8')
         check(before!=build_identity.identity(fixture),'changed source produces another build identity')
+from bundle_chat import assemble, OUTPUT
+import shutil
+
+with tempfile.TemporaryDirectory() as tmp:
+    sandbox=Path(tmp)
+    folder=sandbox/'src/Panorama/Chat'
+    shutil.copytree(root/'src/Panorama/Chat',folder)
+    entry=folder/'main.js'
+    original=entry.read_text('utf8')
+    expected=assemble(sandbox)
+    check(expected.replace('__BUILD_ID__', actual['buildId'])==(root/OUTPUT).read_text('utf-8-sig'),
+          'every authored module is included in the shipped chat script')
+    def rejects(reason):
+        try:
+            assemble(sandbox)
+        except ValueError:
+            check(True,reason)
+            return
+        raise AssertionError(reason)
+
+    directive=next(line for line in original.splitlines() if line.startswith('    // @chat '))
+    entry.write_text(original.replace(directive,directive+'\n'+directive),'utf8')
+    rejects('duplicated module is rejected')
+    entry.write_text(original.replace(directive,directive+'-missing'),'utf8')
+    rejects('unresolved module is rejected')
+    entry.write_text(original.replace(directive,''),'utf8')
+    rejects('unlisted module is rejected')
+    entry.write_text(original,'utf8')
+    module=folder/directive.split()[-1]
+    body=module.read_text('utf8')
+    module.write_bytes(body.replace('\n','\r\n').encode())
+    check(assemble(sandbox)==expected,'mixed LF and CRLF source trees produce the same bundle')
+    module.write_text('',encoding='utf8')
+    rejects('empty module is rejected')
+    module.write_text(body,encoding='utf8')
+    (sandbox/'version.json').write_bytes((root/'version.json').read_bytes())
+    complete=lambda base:sorted((base/'src/Panorama/Chat').glob('*.js'))+[base/OUTPUT]
+    (sandbox/OUTPUT).parent.mkdir(parents=True)
+    (sandbox/'src/Bridge').mkdir()
+    with patch.object(build_identity,'public_files',complete):
+        full=build_identity.stamp(root=sandbox)
+        build_identity.stamp(check=True,root=sandbox)
+        (sandbox/OUTPUT).write_text('stale\n',encoding='utf8')
+        try:
+            build_identity.stamp(check=True,root=sandbox)
+        except ValueError as ex:
+            check('dlt_chat.js' in str(ex) and (sandbox/OUTPUT).read_text()=='stale\n',
+                  'check mode detects stale generated script without rewriting it')
+        else:
+            raise AssertionError('stale generated script was accepted')
+        check(full==build_identity.stamp(root=sandbox),'rebuilding a stale output preserves identity')
+        module.write_text(body+'// additional source\n',encoding='utf8')
+        updated=build_identity.stamp(root=sandbox)
+        check(full!=updated and '// additional source' in (sandbox/OUTPUT).read_text('utf8'),
+              'a module edit changes both identity and bundle')
+        lite=build_identity.stamp(lite=True,root=sandbox)
+        check(lite!=updated and lite['buildId'] in (sandbox/OUTPUT).read_text('utf8'),
+              'Lite gets its own identifier in the bundle')
+
 print(json.dumps({'passed':checks,'formalBuild':False}))

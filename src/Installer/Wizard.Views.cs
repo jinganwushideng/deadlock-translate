@@ -145,11 +145,9 @@ public sealed partial class Wizard
         footer.Controls.Add(statusLine, 0, 0); footer.SetColumnSpan(statusLine, 2);
 
         var more = Button("更多选项", () => { }, ButtonKind.Quiet);
-        Disposed += (_, _) => StopGameLogPreview();
         var menu = new ContextMenuStrip();
-        gameLogMenuItem = new ToolStripMenuItem("导出游戏日志…", null, (_, _) => OpenGameLogExport()) { Name = "exportGameLogMenuItem" };
+        gameLogMenuItem = new ToolStripMenuItem("导出诊断日志（三合一）…", null, (_, _) => ExportLog()) { Name = "exportGameLogMenuItem" };
         menu.Items.Add(gameLogMenuItem);
-        menu.Items.Add("导出安装日志…", null, (_, _) => ExportLog());
         menu.Disposed += (_, _) => gameLogMenuItem = null;
         more.Disposed += (_, _) => menu.Dispose();
         menu.Items.Add("以管理员权限重开…", null, (_, _) => Elevate());
@@ -305,7 +303,7 @@ public sealed partial class Wizard
         content.SuspendLayout();
         try{
         certificateAction=null;modeHint=null;
-        foreach (var c in new Control[] { mode, game, user, runtime, steam, launch, details, configure, stopSteam, related, restoreConflicts, removeCertificate, renew, conflicts, repairMissing, repairGameVpk, allowReadOnly, removeRuntime }) c.Parent?.Controls.Remove(c);
+        foreach (var c in new Control[] { mode, game, user, runtime, steam, launch, details, configure, stopSteam, cleanHistory, related, restoreConflicts, removeCertificate, renew, conflicts, repairMissing, repairGameVpk, allowReadOnly, removeRuntime }) c.Parent?.Controls.Remove(c);
         foreach (var c in content.Controls.Cast<Control>().ToArray()) c.Dispose();
         var guide = step == FirstSetupPage;
         firstSetupView = null;
@@ -337,7 +335,7 @@ public sealed partial class Wizard
         if (errorMessage.Length > 0)
         {
             var error = Section("当前步骤未完成", errorMessage);
-            ButtonRow(error, Button("导出安装日志", ExportLog));
+            ButtonRow(error, Button("导出诊断日志（三合一）…", ExportLog));
         }
         if (step == 0) DrawCertificate();
         else if (step == 1) {if(steamOnly)DrawSteamOnly();else DrawLocations();}
@@ -437,6 +435,11 @@ public sealed partial class Wizard
         if (Mode == "uninstall")
             Note(summary, "确认后会移除游戏目录中核实属于同频的翻译包，游戏内的聊天翻译、语音字幕和出装翻译随之卸载。");
         Label(summary, "游戏：" + game.Text + "\n程序：" + runtime.Text + "\n启动项：" + (ConfigureSelectedSteam ? "自动配置" : "手动配置") + (Mode != "uninstall" ? "\n已勾选账号：" + user.CheckedItems.Count : ""));
+        if (OfferCleanup)
+        {
+            Check(summary, cleanHistory);
+            Note(summary, "可选。请先完整退出 Steam，运行中会跳过。仅处理当前 Windows 用户下确认属于同频的旧聊天和出装请求。大库可能耗时数分钟。备份含私人数据，保存在 %LOCALAPPDATA%\\DeadlockTranslate-HistoryBackup，请勿分享。");
+        }
         var correction=Field(plan,"gameCorrection");
         if(correction.ValueKind==JsonValueKind.Object)Note(summary,Str(correction,"message")+"\n原选择："+Str(correction,"requested"));
         if(Flag(plan,"runtimeDefaulted"))Note(summary,"程序目录留空，已选择建议位置。");
@@ -484,7 +487,7 @@ public sealed partial class Wizard
             Label(readiness,message);Note(readiness,Str(check,"remedy"));
         }
         if(Flag(plan,"needsReadOnlyConsent"))Check(readiness,allowReadOnly);
-        ButtonRow(readiness, Button("重新检查",()=>{step=1;Draw();}),Button("管理员重开",Elevate),Button("导出日志",ExportLog));
+        ButtonRow(readiness, Button("重新检查",()=>{step=1;Draw();}),Button("管理员重开",Elevate),Button("导出诊断日志（三合一）…",ExportLog));
         ButtonRow(readiness,Button("打开游戏 Mod 目录",()=>OpenFolder(Path.Combine(game.Text,"game","citadel","addons"))),Button("打开程序目录",()=>OpenFolder(runtime.Text)));
         var resources = Section("游戏资源检查", conflicts.Items.Count == 0 ? "未发现需要处理的资源冲突。已识别的 QOL 包会自动忽略。" : "QOL 包按兼容规则自动忽略。勾选表示同意停用其他所选整包，请核对其功能。");
         if (conflicts.Items.Count > 0)
@@ -504,7 +507,7 @@ public sealed partial class Wizard
         var result = Section(step == 3 ? "执行进度" : completionNotes ? "核心操作完成，请查看后续事项" : "操作完成");
         if (step == 4)
         {
-            var exportGame = Button("导出游戏日志…", OpenGameLogExport);
+            var exportGame = Button("导出诊断日志（三合一）…", ExportLog);
             exportGame.Name = "exportGameLogButton";
             if(Mode == "uninstall") ButtonRow(result, exportGame);
             else
@@ -519,6 +522,7 @@ public sealed partial class Wizard
         result.Controls.Add(details);
         if (step == 4)
         {
+            if (historyResult.Length>0) Note(result,historyResult);
             if (Items(Field(snapshot,"pending")).Any()) DrawMaintenance();
             else if(VisibleHealthChecks().Any())DrawHealthReport(Section("安装后体检"));
             if (Mode != "uninstall")
@@ -581,7 +585,7 @@ public sealed partial class Wizard
         if(!browserSettings.Visible||!ReferenceEquals(steamManagement.Parent,browserSettings.Parent)||
             browserSettings.Top!=steamManagement.Top||browserSettings.Left<steamManagement.Right)
             throw new InvalidOperationException("Browser settings is not beside Steam management.");
-        if (gameLogMenuItem?.Text != "导出游戏日志…" || !gameLogMenuItem.Enabled)
+        if (gameLogMenuItem?.Text != "导出诊断日志（三合一）…" || !gameLogMenuItem.Enabled)
             throw new InvalidOperationException("Game log export is unavailable in installer tools.");
         step = 1; Draw(); CaptureImage(Variant("locations"));
         var previousRuntime=runtime.Text;

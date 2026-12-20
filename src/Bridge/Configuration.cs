@@ -65,6 +65,7 @@ public record Settings {
     public int FontSize { get; init; } = 17;
     public bool BilingualNames { get; init; } = true;
     public string ChineseNameStyle { get; init; } = "current";
+    public bool HeroNameCorrection { get; init; } = true;
     public bool Enabled { get; init; } = true;
     // Kept readable for old configurations; it no longer decides the receive scope.
     public bool TranslateOwn { get; init; } = false;
@@ -76,6 +77,10 @@ public record Settings {
     public string Transport { get; init; } = "fragment";
     public int ScanIntervalMs { get; init; } = 200;
     public bool OutgoingEnabled { get; init; } = true;
+    public string[] DisabledTermSources { get; init; } = [];
+    public bool OutgoingTermHints { get; init; } = true;
+    public string OutgoingTermHintModifier { get; init; } = "LAlt";
+    public string OutgoingTermHintDisplay { get; init; } = "bilingual";
     public string OutgoingHotkey { get; init; } = HotkeyChord.Default;
     public bool VoiceInputEnabled { get; init; }
     public string VoiceInputTeamKey { get; init; } = "";
@@ -112,6 +117,10 @@ public sealed class ConfigStore {
     private Dictionary<string, string> secrets = new();
     private readonly string revisionScope=Guid.NewGuid().ToString("N");
     private long revision;
+    // Snapshot, Public and Save read this only under gate. Build it once per
+    // committed edit instead of formatting the same value on every game poll.
+    private string? revisionTag;
+    private string RevisionTag => revisionTag ??= revisionScope+"-"+revision;
     public event Action? Changed;
     public ConfigStore(string directory) {
         DirectoryPath = directory; Directory.CreateDirectory(directory);
@@ -124,6 +133,7 @@ public sealed class ConfigStore {
         if (File.Exists(settingsPath)) {
             var raw = File.ReadAllText(settingsPath);
             settings = JsonSerializer.Deserialize<Settings>(raw, Json) ?? new();
+            settings = settings with { DisabledTermSources = NormalizeDisabledSources(settings.DisabledTermSources) };
             Validate(settings);
             // A configuration written before 0.2.2 has no receive scope. The requested default is
             // every player's visible chat, so migrate once and keep every other value untouched.
@@ -142,7 +152,7 @@ public sealed class ConfigStore {
     }
     public Settings Current { get { lock (gate) return settings; } }
     internal (Settings Settings, string Revision) Snapshot() {
-        lock (gate) return (settings, revisionScope+"-"+revision);
+        lock (gate) return (settings, RevisionTag);
     }
     public string Secret(string name) { lock (gate) return secrets.GetValueOrDefault(name, ""); }
     public (bool Official,string Key) DeepSeekCredentials(){
@@ -152,12 +162,13 @@ public sealed class ConfigStore {
         if(snapshot.LlmBaseUrl!=settings.LlmBaseUrl || snapshot.Model!=settings.Model)throw new InvalidOperationException("大模型配置已变更，旧排队任务未继续请求，请重试");
         return secrets.GetValueOrDefault("llm","");
     }}
-    public object Public() {lock(gate)return new { settings = settings with { AzureKey = null, LlmKey = null }, hasAzureKey = secrets.GetValueOrDefault("azure","").Length > 0, hasLlmKey = secrets.GetValueOrDefault("llm","").Length > 0, revision=revisionScope+"-"+revision };}
+    public object Public() {lock(gate)return new { settings = settings with { AzureKey = null, LlmKey = null }, hasAzureKey = secrets.GetValueOrDefault("azure","").Length > 0, hasLlmKey = secrets.GetValueOrDefault("llm","").Length > 0, revision=RevisionTag };}
     public bool Save(Settings value,string? expectedRevision=null) {
+        value=value with { DisabledTermSources=NormalizeDisabledSources(value.DisabledTermSources) };
         Validate(value);
         value=value with{OutgoingHotkey=HotkeyChord.Parse(value.OutgoingHotkey).Canonical,QuickMessages=value.QuickMessages.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical}).ToArray(),OutgoingLanguageBindings=value.OutgoingLanguageBindings.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical,Name=q.Name.Trim(),Code=q.Code.Trim()}).ToArray()};
         lock (gate) {
-            if(expectedRevision!=null&&expectedRevision!=revisionScope+"-"+revision)throw new ConfigConflictException();
+            if(expectedRevision!=null&&expectedRevision!=RevisionTag)throw new ConfigConflictException();
             var updated = new Dictionary<string,string>(secrets);
             if (value.AzureKey != null) updated["azure"] = value.AzureKey.Trim();
             if (value.LlmKey != null) updated["llm"] = value.LlmKey.Trim();
@@ -170,6 +181,7 @@ public sealed class ConfigStore {
             if(settingsChanged)WriteAtomic(Path.Combine(DirectoryPath, "settings.json"), bytes);
             settings = clean; secrets = updated;
             revision++;
+            revisionTag=null;
         }
         Changed?.Invoke();
         return true;
@@ -186,7 +198,38 @@ public sealed class ConfigStore {
         foreach (var property in root.EnumerateObject()) if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
-    public static void WriteAtomic(string path, byte[] data) { File.WriteAllBytes(path + ".tmp", data); File.Move(path + ".tmp", path, true); }
+    public static void WriteAtomic(string path, byte[] data)
+    {
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllBytes(temp, data);
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Move(temp, path, true); return; }
+                // Windows readers can hold the destination briefly without delete sharing.
+                catch (Exception ex) when (OperatingSystem.IsWindows() && attempt < 4 &&
+                    (ex is IOException or UnauthorizedAccessException) &&
+                    (ex.HResult & 0xffff) is 5 or 32 or 33)
+                {
+                    Thread.Sleep(15 << attempt);
+                }
+            }
+        }
+        finally
+        {
+            try { File.Delete(temp); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+    internal static string[] NormalizeDisabledSources(IEnumerable<string>? sources) {
+        var result=(sources??[]).Where(s=>!string.IsNullOrWhiteSpace(s)).Select(s=>s.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(501).ToArray();
+        if(result.Length>500 || result.Any(s=>s.Length>100))
+            throw new ArgumentException("最多屏蔽 500 个匹配词，每个最多 100 字。");
+        return result;
+    }
     public static void Validate(Settings s) {
         if(s.SettingsBackgroundMode is not ("static" or "translucent" or "blur"))throw new ArgumentException("设置背景模式无效");
         OutgoingStyle.Validate(s);
@@ -227,6 +270,8 @@ public sealed class ConfigStore {
         if (s.Transport != "fragment" && s.Transport != "navigation") throw new ArgumentException("无效的桥接模式");
         if (s.IncomingScope != "all_players" && s.IncomingScope != "teammates") throw new ArgumentException("无效的翻译范围");
         if(!new[]{"auto","fast","quality"}.Contains(s.OutgoingMode) || s.OutgoingTimeoutSeconds is <5 or >90) throw new ArgumentException("发送翻译模式或超时无效");
+        if(s.OutgoingTermHintModifier is not ("LAlt" or "RAlt" or "LCtrl" or "RCtrl" or "Ctrl+Shift" or "off")) throw new ArgumentException("无效的词条快捷键");
+        if(s.OutgoingTermHintDisplay is not ("bilingual" or "zh" or "en")) throw new ArgumentException("无效的词条提示语言");
         if(s.OutgoingDisplayMode != "translation" && s.OutgoingDisplayMode != "bilingual") throw new ArgumentException("无效的发送内容");
         if (!Uri.TryCreate(s.LlmBaseUrl, UriKind.Absolute, out var url) || (url.Scheme != "https" && !(url.Scheme == "http" && url.IsLoopback)) || url.UserInfo != "" || url.Query != "" || url.Fragment != "") throw new ArgumentException("API 地址必须为 HTTPS，或本机 HTTP 地址，且不能包含密钥、查询参数或片段");
         if (s.Model.Length is < 1 or > 150 || s.AzureRegion.Length > 80) throw new ArgumentException("模型名或区域无效");

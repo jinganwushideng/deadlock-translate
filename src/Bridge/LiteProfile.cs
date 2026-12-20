@@ -19,6 +19,11 @@ internal static class LiteProfile
             {
                 IncomingTargetLanguage = original.IncomingTargetLanguage,
                 IncomingSkipChinese = original.IncomingSkipChinese,
+                HeroNameCorrection = original.HeroNameCorrection,
+                DisabledTermSources = original.DisabledTermSources,
+                OutgoingTermHints = original.OutgoingTermHints,
+                OutgoingTermHintModifier = original.OutgoingTermHintModifier,
+                OutgoingTermHintDisplay = original.OutgoingTermHintDisplay,
                 IncomingTone = original.IncomingTone,
                 IncomingCustomTone = original.IncomingCustomTone,
                 IncomingCustomLanguage = original.IncomingCustomLanguage,

@@ -208,6 +208,8 @@ Check(View("first").PartStatuses![0].State=="dispatched"&&View("first").PartStat
 Exchange([Status(5,"first",0,"dispatched")],[new("first",0)]);Check(View("first").PartIndex==1,"repeated ACK and progress cannot advance another part");
 Exchange([Status(6,"first",0,"echo_unobserved","timeout")]);Check(View("first").State=="ready"&&View("first").PartIndex==1&&View("first").PartStatuses![0].State=="echo_unobserved","missing echo never cancels the bilingual remainder");
 Exchange([Status(7,"first",1,"dispatched")],[new("first",1)]);Check(View("first").State=="submitted"&&View("first").Error==null,"second part completes without any echo confirmation");
+Check(sender.Exchange("session",[],[]).All(x=>x.State!="submitted") && View("first").State=="submitted",
+    "idle poll hides submitted jobs while retaining history for delayed observations");
 Exchange([Status(8,"first",1,"echo_observed")]);Check(View("first").PartStatuses![1].State=="echo_observed","post-dispatch local self row updates only its segment");visibility.Add(View("first"));
 Exchange([Status(9,"first",1,"echo_unobserved","timeout")],[new("first",1)]);Check(View("first").PartStatuses![1].State=="echo_observed"&&View("first").State=="submitted","late duplicate progress cannot erase an observation or replay");
 Check(calls==beforeHeld+3,"status and duplicate ACK never call translation again");

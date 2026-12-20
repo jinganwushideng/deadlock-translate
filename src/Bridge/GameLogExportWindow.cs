@@ -186,13 +186,16 @@ internal static class GameLogExportWindow
             """);
         foreach (var name in snapshot.DiagnosticNames) html.Append("<li>").Append(Html(name)).Append("</li>");
         html.Append("</ul></details></section><section><h2>Deadlock 报错片段</h2><p>").Append(Html(snapshot.GameNote)).Append("</p>");
-        if (snapshot.Excerpts.Count > 0)
+        if (snapshot.Excerpts.Count > 0 || snapshot.Supplemental.Count > 0)
         {
             html.Append("<label><input type=\"checkbox\" name=\"gameText\" value=\"yes\" checked> 随包加入以下脱敏片段</label>");
             foreach (var entry in snapshot.Excerpts)
                 html.Append("<details open><summary>").Append(Html(entry.SourceName)).Append(" · ").Append(entry.Count)
                     .Append(" 条 · ").Append(Html(Date(entry.LastWriteUtc))).Append("</summary><p class=\"archive\">ZIP 内文件：")
                     .Append(Html(entry.ArchiveName)).Append("</p><pre>").Append(Html(entry.Text)).Append("</pre></details>");
+            foreach (var entry in snapshot.Supplemental)
+                html.Append("<details><summary>").Append(Html(entry.Key))
+                    .Append("</summary><pre>").Append(Html(entry.Value)).Append("</pre></details>");
         }
         html.Append("</section>");
         if (snapshot.Dumps.Count > 0 || snapshot.DumpNote.Length > 0)

@@ -35,5 +35,7 @@ const w=mod.exports,checks=[];function check(value,name){assert(value,name);chec
  let navigations=0;fallback.on('framenavigated',frame=>{if(frame===fallback.mainFrame())navigations++;});await fallback.locator('#reloadSettings').click();await fallback.waitForFunction(()=>document.querySelector('#autoSaveStatus').textContent==='所有更改已保存');
  check(navigations===1,'ordinary external browser reloads its document once');
  check(w.errors.length===0,'reload and native-return scenarios emit no browser script errors');
- fs.writeFileSync(path.join(__dirname,'../artifacts/reload-frame-disconnect-20261027/reload-ui-tests.json'),JSON.stringify({passed:checks.length,checks,realGame:false,cloudCalls:0,nativeRendererCrashTested:false},null,2));console.log(JSON.stringify({passed:checks.length}));
+ const evidence=path.join(__dirname,'../artifacts/reload-frame-disconnect-20261027');
+ fs.mkdirSync(evidence,{recursive:true});
+ fs.writeFileSync(path.join(evidence,'reload-ui-tests.json'),JSON.stringify({passed:checks.length,checks,realGame:false,cloudCalls:0,nativeRendererCrashTested:false},null,2));console.log(JSON.stringify({passed:checks.length}));
 }finally{if(browser)await browser.close();w.server.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

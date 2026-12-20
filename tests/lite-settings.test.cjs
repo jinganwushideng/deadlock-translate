@@ -44,8 +44,10 @@ async function verifyArchive(response, expectedPackages) {
     assert.equal(JSON.parse(archive['settings-summary.json']).hasIncomingCustomTone,true);
     assert.match(archive['logs/runtime-0.jsonl'],/"event":"GameEvent"/);
     assert.equal(JSON.parse(archive['installer-status.json']).outcome,'located');
+    assert.equal(JSON.parse(archive['Deadlock/game-log-summary.json']).includesRawDumps,false);
+    assert(archive['process-state.json'] && archive['installer/installer-history.log']);
     for (const name of Object.keys(archive))
-        assert.match(name,/^(README\.txt|status\.json|settings-summary\.json|installer-status\.json|logs\/(runtime-\d+|backup-maintenance)\.jsonl)$/);
+        assert.match(name,/^(README\.txt|status\.json|settings-summary\.json|installer-status\.json|installer\/(installer-history\.log|installer-events-history\.jsonl)|process-state\.json|Deadlock\/game-log-summary\.json|logs\/(runtime-\d+|backup-maintenance)\.jsonl)$/);
     for (const sample of [...Object.values(privacy),pairing])
         assert(!Object.values(archive).some(contents => contents.includes(sample)),'private fixture excluded from all ZIP entries');
     return file;
@@ -325,8 +327,8 @@ async function verifyArchive(response, expectedPackages) {
         await page.locator('[data-lite-page="author"]').click();
         const exportButton = page.getByRole('button',{name:'导出诊断日志',exact:true});
         const diagnosticStatus = page.locator('#liteDiagnosticsStatus');
-        assert.match(await page.locator('#liteDiagnosticsHelp').innerText(),/运行诊断 ZIP.*系统环境和版本.*先检查内容，再私发给项目维护者/);
-        assert.match(await page.locator('.lite-diagnostics').innerText(),/Export-Diagnostics\.cmd.*更多选项 → 导出安装日志…/s);
+        assert.match(await page.locator('#liteDiagnosticsHelp').innerText(),/本机运行状态.*安装记录.*游戏报错摘要.*不含崩溃转储、聊天正文、译文、API 密钥.*先检查内容，再私发给项目维护者/);
+        assert.match(await page.locator('.lite-diagnostics').innerText(),/Export-Diagnostics\.cmd.*更多选项 → 导出完整日志…/s);
         let exportRequests = 0, releaseExport, markExportRequested;
         const allowExport = new Promise(resolve => { releaseExport = resolve; });
         const exportRequested = new Promise(resolve => { markExportRequested = resolve; });

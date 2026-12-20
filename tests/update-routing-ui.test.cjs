@@ -18,11 +18,11 @@ async function exercise(browser, edition, base) {
     const page = await context.newPage();
     const errors = [], calls = [];
     const status = {
-        currentVersion: lite ? '0.1.2' : '0.7.6',
+        currentVersion: lite ? '0.1.3' : '0.7.7',
         available: false, size: 0, checkError: '在线版本暂无法确认。',
         download: 'idle', downloaded: 0, automatic: false, exitReminderEnabled: false
     };
-    const nextVersion = lite ? '0.1.3' : '0.7.7';
+    const nextVersion = lite ? '0.1.4' : '0.7.8';
     let startDownload;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {

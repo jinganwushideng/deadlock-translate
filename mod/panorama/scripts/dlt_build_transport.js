@@ -20,11 +20,35 @@ function DLTBuildTransport(bridge, changed) {
                 if (typeof arguments[i] === 'string' && arguments[i].indexOf('DLTBUILD:') === 0) eventTitle = arguments[i];
         }); } catch (_) {}
     });
-    function navigate(encoded) {
-        eventTitle = '';
-        bridge.SetURL('https://localhost:17866/build-text/__PAIRING__#' + encoded);
+    var ready = false, loading = false, probing = false, queued = '';
+    var base = 'https://localhost:17866/build-text/__PAIRING__';
+    function flush() {
+        if (!queued || !current) return;
+        if (!ready) {
+            var title = '';
+            try { if (bridge.GetTitle) title = String(bridge.GetTitle() || ''); } catch (_) {}
+            if (title !== 'DLTBUILD:ready' && eventTitle !== 'DLTBUILD:ready' && bridge.title !== 'DLTBUILD:ready') {
+                if (!probing && (title === 'DLTBUILD:probe' || eventTitle === 'DLTBUILD:probe' || bridge.title === 'DLTBUILD:probe')) {
+                    probing = true;
+                    bridge.SetURL(base + '#dlt-check');
+                }
+                return;
+            }
+            ready = true;
+        }
+        var packet = queued;
+        queued = ''; eventTitle = '';
+        bridge.SetURL(base + '#dlt=' + packet);
         stats.sent++;
         if (changed) changed(stats);
+    }
+    function navigate(encoded) {
+        queued = encoded;
+        if (!loading) {
+            loading = true;
+            bridge.SetURL(base);
+        }
+        flush();
     }
     function upload() {
         navigate(encodeURIComponent(JSON.stringify({ wire: 1, id: current.id, part: current.index,
@@ -41,12 +65,14 @@ function DLTBuildTransport(bridge, changed) {
         },
         read: function (id) {
             if (!current || current.id !== id) return null;
+            flush();
+            if (!ready) return null;
             var candidates = [eventTitle];
             try { candidates.push(String(bridge.title || '')); } catch (_) {}
             try { if (bridge.GetTitle) candidates.push(String(bridge.GetTitle() || '')); } catch (_) {}
             for (var c = 0; c < candidates.length; c++) {
                 var value = candidates[c];
-                if (!value || value.indexOf('DLTBUILD:') !== 0) continue;
+                if (!value || value === 'DLTBUILD:ready' || value.indexOf('DLTBUILD:') !== 0) continue;
                 stats.maximum = Math.max(stats.maximum, value.length);
                 var response;
                 try { response = JSON.parse(value.slice(9)); }
@@ -78,6 +104,6 @@ function DLTBuildTransport(bridge, changed) {
             if (changed) changed(stats);
             return null;
         },
-        cancel: function () { current = null; eventTitle = ''; bridge.SetURL('about:blank'); }
+        cancel: function () { current = null; ready = loading = probing = false; queued = eventTitle = ''; bridge.SetURL('about:blank'); }
     };
 }

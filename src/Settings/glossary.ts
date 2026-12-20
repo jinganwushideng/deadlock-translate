@@ -1,9 +1,97 @@
 type Term={source:string,target:string,english:string,kind:string,ambiguous:boolean,legacyTarget?:string,outgoingStandalone?:boolean};
 
+type TermPreviewOptions={bilingual:boolean,nameStyle:string};
+type TermPreviewResult={
+ correctedText?:string;
+ corrections?:{source:string,target:string,english:string,reason:string}[];
+ exact?:string;
+ prepared:string;
+ matches?:{source:string,display:string,action:string}[];
+ note?:string;
+};
+
+function bindTermsPreview(options:()=>TermPreviewOptions){
+ const box=$('termPreviewResult');
+ bind('previewTerms',async()=>{
+  box.textContent='正在本机匹配…';
+  try{
+   await commitNativeEditor();
+   const text=$<HTMLTextAreaElement>('termPreviewText').value;
+   if(!text.trim()){box.textContent='请输入一句要检查的聊天。';return;}
+   const result:TermPreviewResult=await api('terms/preview','POST',{
+    text,direction:$<HTMLSelectElement>('termPreviewDirection').value,
+    provider:$<HTMLSelectElement>('termPreviewProvider').value,
+    heroNameCorrection:$<HTMLInputElement>('heroNameCorrection').checked,...options()
+   });
+   clearChildren(box);
+   if(result.corrections?.length){
+    const corrected=document.createElement('p');
+    corrected.textContent='纠错后：'+result.correctedText;
+    box.append(corrected);
+    for(const correction of result.corrections){
+     const line=document.createElement('p');
+     line.textContent=correction.source+' → '+correction.target+'（'+correction.english+'） · '+correction.reason;
+     box.append(line);
+    }
+   }
+   const summary=document.createElement('p');
+   summary.textContent=result.exact?'整句命中：'+result.exact:'专名处理后：'+result.prepared;
+   box.append(summary);
+   const actions:Record<string,string>={protected:'按专名保护',ambiguous:'有歧义，交给上下文判断',overlap:'与更长词重叠，未单独替换',hint:'作为短语提示'};
+   for(const match of result.matches||[]){
+    const line=document.createElement('p');
+    line.textContent=match.source+' → '+match.display+' · '+(actions[match.action]||match.action);
+    const edit=document.createElement('button');
+    edit.type='button';edit.textContent='定位词条';edit.setAttribute('aria-label','定位词条 '+match.source);
+    edit.addEventListener('click',()=>{
+     const search=$<HTMLInputElement>('termSearch');
+     search.value=match.source;filterDisabled(false);
+     if(window.DltSettingsNavigation)window.DltSettingsNavigation.locateElement(search);
+     else search.scrollIntoView({block:'nearest'});
+    });
+    line.append(edit);box.append(line);
+   }
+   if(!result.corrections?.length&&!result.matches?.length){
+    const empty=document.createElement('p');
+    empty.textContent='未匹配词条，可在下方添加外号或简称。';box.append(empty);
+   }
+   if(result.note){
+    const note=document.createElement('p');note.className='hint';note.textContent=result.note;box.append(note);
+   }
+  }catch(error){box.textContent='预览未完成。'+(error as Error).message;}
+ });
+}
+
+// Keep preferences independent of unsaved glossary edits and in-flight config writes.
+let disabledSources=new Map<string,string>();
+let onlyDisabled=false;
+function sourceKey(value:string){return value.trim().toUpperCase();}
+function loadSourcePreferences(value:unknown){
+ const values:string[]=Array.isArray(value)?value.filter(s=>typeof s==="string"):[];
+ const prior=disabledSources;
+ disabledSources=new Map(values.map(s=>[sourceKey(s),s]));
+ if(settingsInitialized && (prior.size!==disabledSources.size || Array.from(prior.keys()).some(k=>!disabledSources.has(k))))drawTerms();
+}
+function visibleTerm(t:Term,search:string){
+ return (!onlyDisabled||disabledSources.has(sourceKey(t.source))) &&
+  [t.source,t.target,t.legacyTarget||'',t.english].some(s=>s.toLowerCase().includes(search));
+}
+function filterDisabled(value:boolean){
+ onlyDisabled=value;
+ const button=$('termDisabledOnly');
+ button.setAttribute('aria-pressed',String(value));
+ button.textContent=value?'显示全部词条':'只看已屏蔽';
+ drawTerms();
+}
+bind('termDisabledOnly',()=>filterDisabled(!onlyDisabled));
+bind('restoreTermSources',()=>{
+ disabledSources.clear();markSourcePreferences();filterDisabled(false);
+});
 function updateTermsHint(matches?:number){
  const search=$<HTMLInputElement>('termSearch').value.toLowerCase();
- const count=matches??(!search?terms.length:terms.filter(t=>[t.source,t.target,t.legacyTarget||'',t.english].some(value=>value.toLowerCase().includes(search))).length);
- $('termHint').textContent='共 '+terms.length+' 条；匹配 '+count+' 条，最多显示 120 条。搜索可定位其余词条。'+(termsDirty?' · 词库修改尚未保存':'');
+ const count=matches??terms.filter(t=>visibleTerm(t,search)).length;
+ $<HTMLButtonElement>('restoreTermSources').disabled=!disabledSources.size;
+ $('termHint').textContent='共 '+terms.length+' 条，已屏蔽 '+disabledSources.size+' 个，匹配 '+count+' 条，最多显示 120 条。搜索可定位其余词条。'+(termsDirty?' · 词库修改尚未保存':'');
 }
 function setTermSaveStatus(message:string,error=false){
  const status=$('termSaveStatus');status.textContent=message;status.classList.toggle('error',error);
@@ -11,7 +99,7 @@ function setTermSaveStatus(message:string,error=false){
 const newTermRows=new WeakSet<Term>();
 function drawTerms(focusIndex?:number){
  const search=$<HTMLInputElement>('termSearch').value.toLowerCase();const body=$('termRows');clearChildren(body);
- const matches=terms.map((t,index)=>({t,index})).filter(({t})=>[t.source,t.target,t.legacyTarget||'',t.english].some(s=>s.toLowerCase().includes(search)));
+ const matches=terms.map((t,index)=>({t,index})).filter(({t})=>visibleTerm(t,search));
  const labels={source:'匹配词',target:'中文译名',legacyTarget:'旧中文（可选）',english:'标准英文名'};
  for(const {t,index} of focusIndex===undefined?matches.slice(0,120):[{t:terms[focusIndex],index:focusIndex},...matches.filter(row=>row.index!==focusIndex).slice(0,119)]){
   const tr=document.createElement('tr');tr.dataset.termIndex=String(index);
@@ -19,6 +107,28 @@ function drawTerms(focusIndex?:number){
   const typeCell=document.createElement('td');const select=document.createElement('select');select.setAttribute('aria-label','类型');
   for(const [v,label] of [['name','专名'],['phrase','短语']]){const o=document.createElement('option');o.value=v;o.textContent=label;select.append(o);}select.value=t.kind;select.addEventListener('change',()=>t.kind=select.value);typeCell.append(select);tr.append(typeCell);
   const td=document.createElement('td');const check=document.createElement('input');check.type='checkbox';check.checked=t.ambiguous;check.setAttribute('aria-label','歧义词');check.addEventListener('change',()=>t.ambiguous=check.checked);td.append(check);tr.append(td);
+  const toggleCell=document.createElement('td'),toggle=document.createElement('input');
+  toggle.type='checkbox';toggle.setAttribute('role','switch');toggle.className='term-enabled';
+  const refreshToggle=()=>{
+   toggle.disabled=!t.source.trim();toggle.checked=!disabledSources.has(sourceKey(t.source));
+   toggle.setAttribute('aria-label','启用 '+t.source.trim());
+   toggle.title=toggle.checked?'关闭这个匹配词':'恢复这个匹配词';
+   tr.classList.toggle('term-muted',!toggle.checked);
+  };
+  refreshToggle();
+  tr.querySelector('input')!.addEventListener('input',refreshToggle);
+  toggle.addEventListener('input',event=>event.stopPropagation());
+  toggle.addEventListener('change',event=>{
+   event.stopPropagation();
+   const key=sourceKey(t.source);
+   if(toggle.checked)disabledSources.delete(key);
+   else if(disabledSources.size>=500){
+    refreshToggle();setTermSaveStatus('已屏蔽 500 个匹配词，请先恢复部分词条。',true);return;
+   }else disabledSources.set(key,t.source.trim());
+   markSourcePreferences();
+   if(onlyDisabled)drawTerms();else{refreshToggle();updateTermsHint();}
+  });
+  toggleCell.append(toggle);tr.append(toggleCell);
   const delCell=document.createElement('td');const del=document.createElement('button');del.textContent='×';del.setAttribute('aria-label','删除 '+t.source);
   del.addEventListener('click',async()=>{
    del.disabled=true;
@@ -38,7 +148,7 @@ bind('addTerm',async()=>{
  await commitNativeEditor();
  const row={source:'',target:'',legacyTarget:'',english:'',kind:'name',ambiguous:false};
  newTermRows.add(row);terms.unshift(row);
- $<HTMLInputElement>('termSearch').value='';drawTerms();markTermsDraft();
+ $<HTMLInputElement>('termSearch').value='';filterDisabled(false);markTermsDraft();
 });
 const sameTerm=(a?:Term,b?:Term)=>a===b||!!a&&!!b&&a.source===b.source&&a.target===b.target&&a.english===b.english&&a.kind===b.kind&&a.ambiguous===b.ambiguous&&(a.legacyTarget||'')===(b.legacyTarget||'')&&!!a.outgoingStandalone===!!b.outgoingStandalone;
 function mergeTerms(base:Term[],local:Term[],remote:Term[]){

@@ -5,7 +5,53 @@ namespace DeadlockTranslate;
 public sealed record HotkeyStatus(bool Available,string Binding,string Label,bool ChatOpen,bool BridgeFresh,bool GameForeground,bool? BackendElevated,bool? GameElevated,int RegistrationError,long Triggered,long Acknowledged,long AckTimeouts,long Rejected,long Reinitializations,long TestDetected,bool TestActive,DateTime? LastTestUtc,string? LastRejection,bool? GameSameUser=null,bool ConfirmationTimedOut=false);
 
 // The callback never reads configuration locks, inspects processes, serializes, or writes files.
+// Digit keys belong to the visible hint set only. Keep their key-ups paired
+// even if the chat closes or the modifier is released first.
+public sealed class DraftHintHotkeys {
+    private sealed record Visible(int Ticket,int Count);
+    private volatile Visible? visible;
+    private volatile HotkeyChord?[] bindings=new HotkeyChord?[7];
+    private volatile int heldDigits;
+    public bool HasSuppressedKey=>heldDigits!=0;
+    public int Mask {get; private set;}
+    public void Configure(Settings settings){
+        var next=new HotkeyChord?[7];
+        if(settings.OutgoingTermHintModifier!="off" && settings.OutgoingTermHints && settings.Enabled && settings.OutgoingEnabled){
+            var reserved=settings.OutgoingLanguageBindings.Where(x=>x.Enabled).Select(x=>x.Hotkey)
+                .Concat([settings.OutgoingHotkey,settings.VoiceInputTeamKey,settings.VoiceInputAllKey,
+                    settings.VoiceInputTranslateKey,settings.VoiceInputChannelKey])
+                .Where(s=>HotkeyChord.TryParse(s,out _)).Select(s=>HotkeyChord.Parse(s)).ToArray();
+            for(int i=0;i<next.Length;i++){
+                var chord=HotkeyChord.Parse(settings.OutgoingTermHintModifier+"+"+i);
+                if(!reserved.Any(x=>QuickMessages.Overlap(x,chord)))next[i]=chord;
+            }
+        }
+        Mask=next.Select((chord,i)=>chord==null?0:1<<i).Sum();
+        bindings=next;
+    }
+    public void Show(int ticket,int count){
+        if(ticket<=0||count is <1 or >6){visible=null;return;}
+        if(visible is not { } v||v.Ticket!=ticket||v.Count!=count)visible=new(ticket,count);
+    }
+    public bool Process(int key,int flags,bool down,bool up,KeyModifiers held,bool allowed,out int ticket){
+        ticket=0;
+        int slot=key-48;
+        if(slot is <0 or >6 || (flags&0x10)!=0)return false;
+        int bit=1<<slot;
+        if((heldDigits&bit)!=0){if(up)heldDigits&=~bit;return true;}
+        if(!allowed||!down||visible is not { } current||slot>current.Count||bindings[slot]?.Matches(held)!=true)return false;
+        heldDigits|=bit;
+        ticket=current.Ticket;
+        return true;
+    }
+    public void RecoverRelease(Func<int,bool> down){
+        for(int i=0;i<=6;i++)if((heldDigits&(1<<i))!=0&&!down(48+i))heldDigits&=~(1<<i);
+    }
+}
+
 public sealed class NativeHotkey : IDisposable {
+    public DraftHintHotkeys Hints {get;}=new();
+    private long eventSequence;
     private readonly ConfigStore config;private readonly DiagnosticLog? log;
     private readonly Thread thread;private readonly HookProc callback;private readonly Timer foregroundTimer;
     private readonly HotkeyState keys=new();
@@ -26,12 +72,12 @@ public sealed class NativeHotkey : IDisposable {
         recorder=new(view=>log?.Record("hotkey",LogKind.HotkeyRecordingFinished,new(Stage:"recording",Reason:view.State=="expired"?LogReason.Timeout:view.State=="failed"?LogReason.Other:LogReason.None,Binding:view.State=="completed"?view.Binding:null,Flag:view.State=="completed")));
         if(!BuildInfo.IsLite)Dictation = new(() => Languages.Current);
         Dictation?.Configure(config.Current);
-        Languages.Configure(config.Current);quick.Configure(config.Current);registeredSettings=config.Current;callback=Handle;config.Changed+=Configure;thread=new Thread(Run){IsBackground=true,Name="DLT hotkey",Priority=ThreadPriority.AboveNormal};
+        Hints.Configure(config.Current);Languages.Configure(config.Current);quick.Configure(config.Current);registeredSettings=config.Current;callback=Handle;config.Changed+=Configure;thread=new Thread(Run){IsBackground=true,Name="DLT hotkey",Priority=ThreadPriority.AboveNormal};
         foregroundTimer=new(_=>SampleForeground(),null,0,500);thread.Start();
     }
     private Settings? registeredSettings;
     private readonly object configurationGate=new();
-    private void Configure(){lock(configurationGate){var settings=config.Current;var old=registeredSettings;Languages.Configure(settings);Dictation?.Configure(settings);
+    private void Configure(){lock(configurationGate){var settings=config.Current;var old=registeredSettings;Hints.Configure(settings);Languages.Configure(settings);Dictation?.Configure(settings);
         if(old!=null&&old.OutgoingHotkey==settings.OutgoingHotkey&&old.OutgoingEnabled==settings.OutgoingEnabled&&old.QuickMessages.SequenceEqual(settings.QuickMessages))return;
         registeredSettings=settings;Volatile.Write(ref binding,HotkeyChord.Parse(settings.OutgoingHotkey));outgoingEnabled=settings.OutgoingEnabled;quick.Configure(settings);Reinitialize();}}
     public void UpdateQuickSession(string session,bool compatible,string channel){quick.Session(session,compatible,channel);Languages.Session(session);versionedCapture=compatible;}
@@ -49,7 +95,7 @@ public sealed class NativeHotkey : IDisposable {
     }
     public HotkeyRecordingView BeginRecording(bool inGame){
         if(!Available)throw new InvalidOperationException("快捷键监听未启用，请重建监听，或使用下方按键选项。");
-        if(ReadModifiers()!=0||recorder.HasSuppressedKeys||quick.HasSuppressedKey||Languages.HasSuppressedKey)throw new InvalidOperationException("请先松开所有按键，再点击录制。");
+        if(ReadModifiers()!=0||recorder.HasSuppressedKeys||quick.HasSuppressedKey||Languages.HasSuppressedKey||Hints.HasSuppressedKey)throw new InvalidOperationException("请先松开所有按键，再点击录制。");
         var window=GetForegroundWindow();GetWindowThreadProcessId(window,out var pid);
         if(window==IntPtr.Zero||pid==0)throw new InvalidOperationException("无法确认前台设置窗口，请使用下方按键选项。");
         using var process=Process.GetProcessById((int)pid);var name=process.ProcessName;
@@ -98,11 +144,16 @@ public sealed class NativeHotkey : IDisposable {
             if(record.BlockSending||record.Suppress){keys.Process(b,key,scan,flags,down,up,new(false,false,false,false,false,false));quick.Process(key,scan,flags,down,up,now,false);Languages.Process(key,flags,down,up,keys.Held,false);var voiceRelease=Dictation?.Process(key,flags,down,up,keys.Held,false)==true;return record.Suppress||voiceRelease?(IntPtr)1:CallNextHookEx(hook,code,w,l);}
             var validForeground=currentPid!=0&&currentPid==foregroundPid&&now-Interlocked.Read(ref foregroundAt)<5000;
             var game=validForeground&&foregroundGame&&gameSameUser!=false;var test=now<Interlocked.Read(ref testUntil);var settings=SettingsFresh(now);var testAllowed=validForeground&&(foregroundBrowser||(game&&(!chatOpen||settings)));
+            if(Hints.Process(key,flags,down,up,keys.Held,versionedCapture&&game&&!settings&&!test&&keys.SwallowedKey==0&&
+                AllowsCapture(outgoingEnabled,chatOpen,now,Interlocked.Read(ref lastSeen)),out var ticket)){
+                if(ticket>0)Languages.Capture(Interlocked.Increment(ref eventSequence),DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),key-48,ticket);
+                return (IntPtr)1;
+            }
             if(Dictation?.Process(key,flags,down,up,keys.Held,game&&!settings&&!test&&keys.SwallowedKey==0)==true)return (IntPtr)1;
             if(Languages.Process(key,flags,down,up,keys.Held,versionedCapture&&keys.SwallowedKey==0&&!quick.HasSuppressedKey&&outgoingEnabled&&game&&!settings&&!test&&AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen))))return (IntPtr)1;
             if(quick.Process(key,scan,flags,down,up,now,outgoingEnabled&&game&&!chatOpen&&!settings&&!test&&AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen))))return (IntPtr)1;
             var decision=keys.Process(b,key,scan,flags,down,up,new(outgoingEnabled,chatOpen,AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen)),game&&!settings,testAllowed,test));
-            if(decision.Action==HotkeyAction.Trigger){if(!versionedCapture)chatOpen=false;Interlocked.Exchange(ref triggerAt,now);var seq=Interlocked.Increment(ref sequence);Languages.Capture(seq,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());log?.Record("hotkey",LogKind.HotkeyTriggered,new(Binding:b.Canonical));return (IntPtr)1;}
+            if(decision.Action==HotkeyAction.Trigger){if(!versionedCapture)chatOpen=false;Interlocked.Exchange(ref triggerAt,now);var seq=Interlocked.Increment(ref eventSequence);Interlocked.Exchange(ref sequence,seq);Languages.Capture(seq,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());log?.Record("hotkey",LogKind.HotkeyTriggered,new(Binding:b.Canonical));return (IntPtr)1;}
             if(decision.Action==HotkeyAction.Test){Interlocked.Increment(ref testDetected);Interlocked.Exchange(ref lastTestUtcTicks,DateTime.UtcNow.Ticks);log?.Record("hotkey",LogKind.HotkeyTest,new(Binding:b.Canonical));return (IntPtr)1;}
             if(decision.Action==HotkeyAction.Suppress)return (IntPtr)1;
             if(game&&down&&key==b.VirtualKey&&HotkeyNoiseSummary.IsNoise(decision.Reason,keys.Held,chatOpen))noise.Observe(decision.Reason,now);
@@ -122,11 +173,12 @@ public sealed class NativeHotkey : IDisposable {
             if(msg.Id is 0x8001 or 0x8002 or 0x113){
                 FlushNoise(Environment.TickCount64);
                 quick.RecoverRelease(key=>(GetAsyncKeyState(key)&0x8000)!=0);
+                Hints.RecoverRelease(key=>(GetAsyncKeyState(key)&0x8000)!=0);
                 Languages.RecoverRelease(key=>(GetAsyncKeyState(key)&0x8000)!=0);
                 Dictation?.RecoverReleases(key=>(GetAsyncKeyState(key)&0x8000)!=0);
                 if(!recorder.Active(Environment.TickCount64))recorder.RecoverReleases(key=>(GetAsyncKeyState(key)&0x8000)!=0);
                 if(recorder.IsArming(Environment.TickCount64)&&!recorder.HasSuppressedKeys&&keys.SwallowedKey==0&&!quick.HasSuppressedKey&&!Languages.HasSuppressedKey&&ReadModifiers()==0){Install();if(hook==IntPtr.Zero)recorder.Fail("录制监听无法启动，可使用按键选项，或重建监听后重试。");else recorder.Activate(Environment.TickCount64,GetForegroundWindow(),SettingsFresh(Environment.TickCount64));}
-                if(Volatile.Read(ref reinitializePending)!=0&&!recorder.Active(Environment.TickCount64)&&!recorder.HasSuppressedKeys){if(keys.SwallowedKey!=0)keys.RecoverRelease((GetAsyncKeyState(keys.SwallowedKey)&0x8000)!=0);var actual=ReadModifiers();if(keys.SwallowedKey==0&&!quick.HasSuppressedKey&&!Languages.HasSuppressedKey&&actual==0){Interlocked.Exchange(ref reinitializePending,0);Install();Interlocked.Increment(ref reinitialized);log?.Record("hotkey",LogKind.HotkeyReinitialized);}}
+                if(Volatile.Read(ref reinitializePending)!=0&&!recorder.Active(Environment.TickCount64)&&!recorder.HasSuppressedKeys){if(keys.SwallowedKey!=0)keys.RecoverRelease((GetAsyncKeyState(keys.SwallowedKey)&0x8000)!=0);var actual=ReadModifiers();if(keys.SwallowedKey==0&&!quick.HasSuppressedKey&&!Languages.HasSuppressedKey&&!Hints.HasSuppressedKey&&actual==0){Interlocked.Exchange(ref reinitializePending,0);Install();Interlocked.Increment(ref reinitialized);log?.Record("hotkey",LogKind.HotkeyReinitialized);}}
             }
             else{TranslateMessage(ref msg);DispatchMessage(ref msg);}
         }}finally{FlushNoise(Environment.TickCount64,true);KillTimer(IntPtr.Zero,(UIntPtr)1);if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook);hook=IntPtr.Zero;threadId=0;}

@@ -29,6 +29,27 @@ if(args.Contains("--live")){
     File.WriteAllText(Path.Combine(root,"artifacts",args.Contains("--after")?"send-term-live-after.json":"send-term-live-before.json"),JsonSerializer.Serialize(report,ConfigStore.Json));Console.WriteLine(JsonSerializer.Serialize(report,ConfigStore.Json));return;
 }
 var passed=0;void Check(bool ok,string name){if(!ok)throw new Exception("FAIL: "+name);passed++;Console.WriteLine("PASS: "+name);}
+var multilingual=terms.PrepareOutgoingNames("飞天狙出个法反防止天谴").Map;
+Check(multilingual.Values.SequenceEqual(new[]{"Vindicta","Counterspell","Cursed Relic"}),"three required names in defensive purchase");
+foreach(var (code,reply) in new[]{("ja","VindictaにCounterspellでCursed Relicを防いで"),("ko-KR","Vindicta야 Counterspell로 Cursed Relic을 막아")})
+    Check(terms.NormalizeOutgoingQualityNames(reply,multilingual,code)==reply,"attached particles retain all names: "+code);
+foreach(var (code,bad) in new[]{("ja","NotVindicta"),("ja","Vindicta9"),("ko","Vindicta_extra"),("ko","VindictaЖ"),("en","Vindictaに"),("ja","")}) {
+    try{terms.NormalizeOutgoingQualityNames(bad+" Counterspell Cursed Relic",multilingual,code);throw new Exception("accepted invalid name: "+bad);}
+    catch(InvalidDataException){Check(true,"reject absent or embedded name: "+code+" "+bad);}
+}
+Dictionary<string,string> Gloss(string input,string language,params Term[] supplied) {
+    using var doc=JsonDocument.Parse(TranslationPrompt.Build(input,[],supplied,TranslationLanguages.Resolve(language),["对线坐牢"]));
+    if(doc.RootElement.GetProperty("current").GetString()!=input)throw new Exception("changed current");
+    return doc.RootElement.GetProperty("glossary").EnumerateArray().ToDictionary(t=>t.GetProperty("source").GetString()!,t=>t.GetProperty("meaning").GetString()!);
+}
+foreach(var (input,key) in new[]{("这对线坐牢","坐牢"),("他死了别买一送一","买一送一"),("别近战，他等你弹反","等你弹反"),("别葫芦娃救爷爷","葫芦娃救爷爷")})
+    Check(Gloss(input,"en").ContainsKey(key),"chat sense: "+input);
+foreach(var input in new[]{"超市促销买一送一","他坐牢3年","我等你弹反了再打","中医刮痧","你好"})
+    Check(Gloss(input,"en").Count==0,"no combat gloss from everyday chat or context: "+input);
+foreach(var (input,key) in new[]{("УРНУ НЕСУТ!","урну несут"),("엘리전 가자","엘리전"),("hit sinners","sinners")})
+    Check(Gloss(input,"zh-Hans").Keys.SequenceEqual(new[]{key}),"foreign phrase: "+input);
+foreach(var input in new[]{"много","forgive sinners","we scaleup"})Check(Gloss(input,"zh-Hans").Count==0,"no accidental foreign hint: "+input);
+Check(Gloss("对线坐牢","en",new Term("坐牢","custom","","phrase"))["坐牢"]=="custom","supplied glossary wins over built-in hint");
 Check(prepared.Map.Values.SequenceEqual(new[]{"Apollo","Stamina Mastery","Slowing Hex"}),"reported sentence resolves hero, item shorthand and hex canonically");
 Check(Terms.Restore(prepared.Text,prepared.Map)=="Apollo出个Stamina Mastery，用来应对Slowing Hex","reported sentence retains its purchase and counterplay intent");
 foreach(var s in new[]{"买个跑酷","出一个跑酷","出一件跑酷装","补个跑酷","购买跑酷大师"})Check(terms.PrepareOutgoingNames(s).Map.Values.Contains("Stamina Mastery"),"purchase shorthand is protected: "+s);
@@ -41,13 +62,23 @@ foreach(var limit in new[]{512,2048,4096,6144,16384}){
 }
 var cfg=new ConfigStore(Path.Combine(isolated,"provider"));cfg.Save(cfg.Current with{LlmKey="fake-local-key",AzureKey="fake-local-azure-key",LlmBaseUrl="https://api.deepseek.com/v1",Model="deepseek-flash",OutgoingMode="quality"});
 using var mock=new Mock();using var mockHttp=new HttpClient(mock);using var service=new Translators(cfg,terms,mockHttp);
+var echoSettings=cfg.Current with{OutgoingTargetLanguage="en",LlmStreaming=false};
+mock.EchoOnce=true;mock.AliasReply="play calm, winnable";
+var echoed=await service.TranslateOutgoing("稳住能赢",echoSettings,false,CancellationToken.None);
+Check(echoed=="play calm, winnable" && mock.Calls==2,"retry unchanged Chinese reply once for English");
+mock.AliasReply="等我复活";var echoStart=mock.Calls;
+try{await service.TranslateOutgoing("等我复活",echoSettings,false,CancellationToken.None);throw new Exception("accepted a repeated echo");}
+catch(TranslationOutputException ex){Check(mock.Calls==echoStart+2 && ex.Message.Contains("原样"),"never accept repeated Chinese echo");}
+mock.AliasReply=null;
 var result=await service.TranslateOutgoing(source,cfg.Current,false,CancellationToken.None);
 Check(result=="Apollo, buy Stamina Mastery to counter Slowing Hex.","reported sentence passes quality normalization");
 Check(mock.LastTokens==4096&&mock.ThinkingOverride,"outgoing quality explicitly preserves thinking on official API");
 Check(terms.NormalizeOutgoingQualityNames("Apollo, buy Stamina-Mastery to counter Slowing_Hex.",prepared.Map)=="Apollo, buy Stamina Mastery to counter Slowing Hex.","hyphenated or underscored name formatting is normalized without a cloud retry");
 Check(terms.NormalizeOutgoingQualityNames("阿波罗，出跑酷大师应对减速魔咒",prepared.Map).Contains("Slowing Hex"),"known unambiguous Chinese name aliases are repaired locally");
 Check(terms.PrepareOutgoingNames("能不能出个减速魔咒针对下阿波罗").Map.Values.SequenceEqual(new[]{"Slowing Hex","Apollo"}),"latest reported purchase/counterplay sentence resolves exactly the two explicit names");
-foreach(var bad in new[]{"buy Slow Hex to counter Apollo with Stamina Mastery","buy Stamina Mastery to counter him"}){
+Check(terms.NormalizeOutgoingQualityNames("buy Slow Hex to counter Apollo with Stamina Mastery",prepared.Map)
+    == "buy Slowing Hex to counter Apollo with Stamina Mastery","the expanded glossary explicitly maps Slow Hex");
+foreach(var bad in new[]{"buy some item to counter Apollo with Stamina Mastery","buy Stamina Mastery to counter him"}){
  try{terms.NormalizeOutgoingQualityNames(bad,prepared.Map);throw new Exception("expected missing name");}catch(InvalidDataException){Check(true,"local normalization never invents a missing item or replaces a pronoun with a guessed hero");}
 }
 var repairCalls=mock.Calls;mock.MissingOnce=true;
@@ -134,9 +165,11 @@ sealed class Capture:DelegatingHandler{
 }
 
 sealed class Mock:HttpMessageHandler{
-    public int Calls,LastTokens;public bool ThinkingOverride,ReasoningOnly,Truncated,MissingName,MissingOnce,RepairPromptSeen;
+    public int Calls,LastTokens;public bool EchoOnce,ThinkingOverride,ReasoningOnly,Truncated,MissingName,MissingOnce,RepairPromptSeen;
     public string? AliasReply,ProviderInput;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
+        // A background balance lookup is not a translation attempt.
+        if(request.Method!=HttpMethod.Post)return new(HttpStatusCode.NotFound);
         Calls++;using var json=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
         if(request.RequestUri!.Host=="api.cognitive.microsofttranslator.com"){
             ProviderInput=json.RootElement[0].GetProperty("text").GetString();
@@ -151,6 +184,7 @@ sealed class Mock:HttpMessageHandler{
         RepairPromptSeen|=system!.Contains("A prior attempt omitted a required name");
         var missing=MissingName||MissingOnce;MissingOnce=false;
         var reply=system.Contains("connection diagnostic")?"OK":missing?"buy an item":AliasReply??"Apollo, buy Stamina Mastery to counter Slowing Hex.";
+        if(EchoOnce){reply=ProviderInput!;EchoOnce=false;}
         return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{finish_reason=ReasoningOnly||Truncated?"length":"stop",message=new{content=ReasoningOnly?"":reply,reasoning_content=ReasoningOnly?"PRIVATE_REASONING":""}}},usage=new{completion_tokens=ReasoningOnly?2048:13,completion_tokens_details=new{reasoning_tokens=ReasoningOnly?2048:0}}})};
     }
 }

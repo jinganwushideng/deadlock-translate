@@ -15,8 +15,8 @@ function world(){
   FindChildrenWithClassTraverse(c){this.guard();return this.children.filter(x=>x.IsValid()).flatMap(x=>[...(x.cls.has(c)?[x]:[]),...x.FindChildrenWithClassTraverse(c)]);}
   SetParent(){throw Error('engine-owned nodes must never be reparented');}
   GetTitle(){return w.titleViaMethod?this.latestTitle||'':'';}
-  SetURL(url){this.guard();w.urls.push({url,at:w.now,panel:this});if(w.silent)return;if(!url.includes('#')&&!url.includes('?')){this.latestTitle='DLT:ready';this.title=w.staleProperty?'engine loading':this.latestTitle;return;}
-   const data=JSON.parse(decodeURIComponent(url.split('#')[1]||url.split('?d=')[1]));w.packets.push(data);
+  SetURL(url){this.guard();w.urls.push({url,at:w.now,panel:this});if(w.silent)return;if(url.startsWith('https://') && !url.includes('#')){this.latestTitle='DLT:ready';this.title=w.staleProperty?'engine loading':this.latestTitle;return;}
+   const data=require('./bridge-wire.cjs').read(url);w.packets.push(data);
    this.latestTitle='DLT:'+JSON.stringify({seq:data.seq,session:data.session,serverId:'fixture-server',nativeEditor:data.nativeEditor&&w.nativeEditorExchange?w.nativeEditorExchange(data.nativeEditor):null,results:data.messages.map(m=>({id:m.id,text:'译文',revision:1,done:true})),outgoing:[],hotkey:w.hotkey>data.hotkeySeen?w.hotkey:0,logAck:data.logs.at(-1)?.seq||0,capabilities:['diagnostic-logs','outgoing-party-channel'],config:{enabled:true,incomingScope:'all_players',transport:w.transport,scanIntervalMs:200,outgoingEnabled:true,fontSize:17}});this.title=w.staleProperty?'engine loading':this.latestTitle;
   }
  }

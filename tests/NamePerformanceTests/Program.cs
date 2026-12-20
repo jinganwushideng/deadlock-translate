@@ -14,6 +14,15 @@ var cases=new[]{
     "蓝牛、亚伯兰、亚伯拉姆斯，狼女、希尔芙、西尔芙，老七、柒，神鞭、劳什没大招；买水银装填、魔力装填、金属皮肤、铜皮铁骨，等10秒再打",
     string.Join("，",terms.All.Where(t=>t.Kind=="name"&&!t.Ambiguous&&t.Source==t.English).Take(24).Select(t=>"买"+t.Target))+"，不要现在开团，等15秒"
 };
+// Reversed equal-length names exercise stable order and both caps independently.
+var ordered=new Terms(Path.Combine(temp,"ordering"),Path.Combine(root,"src/Bridge/data/terms.json"));
+Directory.CreateDirectory(Path.Combine(temp,"ordering"));
+var synthetic=Enumerable.Range(0,53).Select(i=>new Term(((char)(0x4e10+i))+"石",((char)(0x4e10+i))+"石","Item"+i)).ToArray();
+ordered.Save(synthetic);
+var reverse=string.Join("、",synthetic.Reverse().Select(t=>t.Source));
+Check(ordered.Match(reverse).SequenceEqual(synthetic.Take(40)) &&
+      ordered.MatchOutgoing(reverse).Select(t=>t.Chinese).SequenceEqual(synthetic.Take(30).Select(t=>t.Source)),
+      "stable glossary priority across initials at both limits");
 var metrics=new List<object>();
 var store=new ConfigStore(Path.Combine(temp,"provider"));store.Save(store.Current with{LlmKey="fake-local-key",LlmBaseUrl="https://fixture.invalid/v1",OutgoingMode="quality"});
 using var fixture=new Fixture();using var http=new HttpClient(fixture);using var translator=new Translators(store,terms,http);
