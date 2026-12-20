@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
@@ -37,8 +38,8 @@ internal static class LegacyHistory
             try
             {
                 log("正在检查旧版同频通信记录 · "+label);
-                long n=Clean(path,folder,Busy,log,ct);
-                messages.Add(label+(n==0 ? " 未发现可安全清理的旧记录" : $" 已清理 {n:N0} 条网址"));
+                var (n,reduction)=Clean(path,folder,Busy,log,ct);
+                messages.Add(label+(n==0 ? " 未发现可安全清理的旧记录" : $" 已清理 {n:N0} 条网址，{DescribeSize(reduction)}"));
             }
             catch (OperationCanceledException) { messages.Add("已停止后续清理"); break; }
             catch (Skip e) { messages.Add(label+" 已跳过，"+e.Message); }
@@ -66,8 +67,59 @@ internal static class LegacyHistory
         return id;
     }
 
+    static string DescribeSize(long bytes)
+    {
+        if (bytes==0) return "主库大小未变";
+        var size=Math.Abs(bytes);
+        var value=size<1024*1024 ? $"{size:N0} 字节" : $"{size/1048576.0:N2} MiB";
+        return (bytes>0 ? "主库缩小 " : "主库增大 ")+value+"（不含备份）";
+    }
+
+    // File.Exists also returns false on access errors. Only a missing file means absent.
+    static bool SidecarExists(string path)
+    {
+        try
+        {
+            var attributes=File.GetAttributes(path);
+            if ((attributes & (FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)
+                throw new Skip("数据库附属文件路径异常，保留原库");
+            return true;
+        }
+        catch (FileNotFoundException) { return false; }
+    }
+
+    // SQLite can truncate a rollback journal or invalidate its header instead of deleting it.
+    // Hold a Windows read-only share until replacement so no writer can reuse that journal.
+    static FileStream? HoldInactiveJournal(string path)
+    {
+        if (!SidecarExists(path)) return null;
+        var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        try
+        {
+            Identity(stream);
+            if (stream.Length==0) return stream;
+            Span<byte> header=stackalloc byte[28];
+            if (stream.Length>=header.Length)
+            {
+                stream.ReadExactly(header);
+                if (!header.ContainsAnyExcept((byte)0)) return stream;
+                // An unsynced header may retain a checksum seed, database size and geometry.
+                // Require the magic AND record count to be zero and both sizes to be plausible.
+                var sector=BinaryPrimitives.ReadUInt32BigEndian(header[20..]);
+                var page=BinaryPrimitives.ReadUInt32BigEndian(header[24..]);
+                if (!header[..12].ContainsAnyExcept((byte)0) &&
+                    uint.IsPow2(sector) && sector is >=512 and <=65536 &&
+                    uint.IsPow2(page) && page is >=512 and <=65536 &&
+                    stream.Length>=sector)
+                    return stream;
+            }
+            throw new Skip("回滚日志可能需要恢复，请先正常启动并退出 Steam 后再试，保留原库");
+        }
+        catch { stream.Dispose(); throw; }
+    }
+
     // Only the installer chooses real paths. Tests pass synthetic files and simulated process state.
-    internal static long Clean(string path,string folder,Func<bool> busy,Action<string> log,CancellationToken ct)
+    internal static (long Removed,long Reduction) Clean(string path,string folder,Func<bool> busy,Action<string> log,CancellationToken ct)
     {
         var name=Path.GetFileName(path);
         if (name is not ("History" or "ukm_db")) throw new InvalidDataException();
@@ -77,10 +129,18 @@ internal static class LegacyHistory
             if (busy()) throw new Skip("请完整退出 Steam 和游戏后再覆盖更新");
             Package.NoLinks(path);
             Package.NoLinks(folder);
-            foreach (string suffix in new[]{"-journal","-wal","-shm"})
-                if (File.Exists(path+suffix)) throw new Skip("检测到旁路日志，保留原库");
+            if (SidecarExists(path+"-wal") || SidecarExists(path+"-shm"))
+                throw new Skip("检测到 WAL 或共享内存文件，保留原库");
         }
         Guard();
+        var journalPath=path+"-journal";
+        using var journal=HoldInactiveJournal(journalPath);
+        void Recheck()
+        {
+            Guard();
+            if (SidecarExists(journalPath)!=(journal!=null))
+                throw new Skip("检查期间回滚日志发生变化，保留原库");
+        }
         using var source=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,1024*1024,FileOptions.SequentialScan);
         var original=Identity(source);
         var drive=new DriveInfo(Path.GetPathRoot(path)!);
@@ -100,14 +160,14 @@ internal static class LegacyHistory
                 while ((n=source.Read(buffer))>0) { ct.ThrowIfCancellationRequested(); originalHash.AppendData(buffer,0,n); copy.Write(buffer,0,n); }
                 copy.Flush(true);
             }
-            Guard();
+            Recheck();
             var fingerprint=originalHash.GetHashAndReset();
             using (var snapshot=File.OpenRead(stage))
                 if (!fingerprint.SequenceEqual(SHA256.HashData(snapshot))) throw new InvalidDataException();
             long removed;
             using (var db=new HistorySqlite(stage,ct)) removed=Filter(db,name=="History",log);
-            if (removed==0) return 0;
-            Guard();
+            if (removed==0) return (0,0);
+            Recheck();
             log(name+" 校验通过，正在备份原库…");
             Directory.CreateDirectory(folder);
             Package.NoLinks(backup);
@@ -117,10 +177,11 @@ internal static class LegacyHistory
             using var current=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
             var now=Identity(current);
             if ((now.Volume,now.High,now.Low)!=(original.Volume,original.High,original.Low)) throw new Skip("原库已变化");
-            Guard();
             Package.NoLinks(stage);
+            long reduction=source.Length-new FileInfo(stage).Length;
+            Recheck();
             File.Replace(stage,path,null);
-            return removed;
+            return (removed,reduction);
         }
         finally
         {

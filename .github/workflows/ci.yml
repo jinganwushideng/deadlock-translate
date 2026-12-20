@@ -12,11 +12,11 @@ jobs:
       matrix:
         include:
           - edition: full
-            tag: v0.7.8
-            build_id: 0.7.8-987ba0629c89
+            tag: v0.7.8.1
+            build_id: 0.7.8.1-292110d0908d
           - edition: lite
-            tag: lite-v0.1.4
-            build_id: 0.1.4-84bbac208a82
+            tag: lite-v0.1.4.1
+            build_id: 0.1.4.1-6d5f98404474
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +24,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - name: Check the published source snapshot
         shell: pwsh
         env:
@@ -53,6 +56,8 @@ jobs:
               $checksum = (Get-FileHash -LiteralPath $entry.file -Algorithm SHA256).Hash
               if ($checksum -ine $entry.sha256) { throw "Manifest checksum mismatch for $($entry.file)" }
             }
+            dotnet run --project tests/InstallerTests -c Release "-p:LiteEdition=$($identity.edition -eq 'lite')" "-p:Version=$($identity.version)"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
           } finally {
             Pop-Location
           }
@@ -86,7 +91,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python scripts/release_history.py --lite
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet run --project tests/InstallerTests -c Release
+          $identity = Get-Content -LiteralPath build-info.json -Raw | ConvertFrom-Json
+          dotnet run --project tests/InstallerTests -c Release "-p:LiteEdition=$($identity.edition -eq 'lite')" "-p:Version=$($identity.version)"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/install-safety.test.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -137,7 +143,9 @@ jobs:
           dotnet run --project tests/SendRecoveryTests -c Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build GUI and validate archive extraction
-        run: dotnet run --project tests/InstallerTests -c Release
+        run: |
+          $identity = Get-Content -LiteralPath build-info.json -Raw | ConvertFrom-Json
+          dotnet run --project tests/InstallerTests -c Release "-p:LiteEdition=$($identity.edition -eq 'lite')" "-p:Version=$($identity.version)"
       - name: Game log export
         run: dotnet run --project tests/GameLogExportTests -c Release
       - name: Local hero correction and synthetic roster checks

@@ -1,12 +1,12 @@
 {
-  "version": "0.7.8",
-  "buildId": "0.7.8-f75514620f7f",
-  "sourceSha256": "f75514620f7fc40fa48efcd957ecbe618896cf7d4ea9657e7f9ee70fb5371c0f",
-  "liteVersion": "0.1.4",
-  "featureRevision": "steam-history-and-live-term-hints",
+  "version": "0.7.8.1",
+  "buildId": "0.7.8.1-0cb2e840c63d",
+  "sourceSha256": "0cb2e840c63d674df8b943836337255fb1ec64f56734cd3353348c50bb598ab4",
+  "liteVersion": "0.1.4.1",
+  "featureRevision": "inactive-rollback-journal-cleanup",
   "releaseSources": {
-    "full": "88c4ba1092b2c3e97bde166d455d58f82f02803c",
-    "lite": "e762ff8a54fb36cd3fd1ece31b5a5267fc33b4de"
+    "full": "b41fe22f049c237cffebfe58e9f2b590097f6a14",
+    "lite": "26c2308e938dea9e3f292e5b127082486b656b25"
   },
   "files": [
     {
@@ -23,7 +23,7 @@
     },
     {
       "file": ".github/workflows/ci.yml",
-      "sha256": "b093fddc2f3bfb37a3e91d0b4ca9221d7bacbce74bf3f2a9a22911f8fe3fb45d"
+      "sha256": "77c728ab65863715826c2ba472a56afb7179794790a85408f22d6e5e117e7c6c"
     },
     {
       "file": ".gitignore",
@@ -31,7 +31,7 @@
     },
     {
       "file": "CHANGELOG.md",
-      "sha256": "def7b75d9d42af384928d253ae5cacc27164ceaa5c3dfd16d3dd4a090ae85260"
+      "sha256": "c8dbf3a137ae9066140a06b6e3589842bf3ebecd4b91eaca9d2d4f193933268a"
     },
     {
       "file": "CONTRIBUTING.md",
@@ -99,7 +99,7 @@
     },
     {
       "file": "README.md",
-      "sha256": "b364d365d8af3c57fc84c492ac3411cd5a8f4fdfef54ab069a0183dd2869f508"
+      "sha256": "dcd3b02ac33093858dd330e2fa3e5a182f4df26960257159cb1e0933b645648a"
     },
     {
       "file": "SECURITY.md",
@@ -111,7 +111,7 @@
     },
     {
       "file": "build-info.json",
-      "sha256": "9ff106362dd0f350a51548d5f73f7335489635a6bf245ede74b85ab81ad45b2b"
+      "sha256": "1c509ce566309e06478b442d9190d91b997fd25bfef0f7e0379b19e8010472ff"
     },
     {
       "file": "docs/AI-INSTALL-GUIDE.md",
@@ -147,19 +147,19 @@
     },
     {
       "file": "docs/GUI-INSTALLER.md",
-      "sha256": "183b4eb5ca402fb33cf459bc4a3410cbfb916685f80ee4e26ea63ddf8a688b4e"
+      "sha256": "b479fc86416f21e67fc64bd49a363a90adc58647fcd41ff00299da0d0cdf0e46"
     },
     {
       "file": "docs/LITE-CHANGELOG.md",
-      "sha256": "ddced5e77ea14261ec0d3a5027a039fd9dc8df070e647ab9da02b258900c2bbe"
+      "sha256": "29109bba94d0288e72a035cd56dab7957aaf4875d539b6030e460e866e62a91d"
     },
     {
       "file": "docs/LITE-UPDATE-HISTORY.json",
-      "sha256": "80b1742815e40d714cc77caa466bc600129953221a16d4770d2581687df562a1"
+      "sha256": "f4dfc58dc12ac54cb12fc5e04d19725b1521f2fe3110ee4ae07dccbd293fdcdd"
     },
     {
       "file": "docs/LITE.md",
-      "sha256": "e8928bbd0974b1b22c8073bf16c3054b12224bee4b9d4b1856c066df549dde92"
+      "sha256": "80bd1df9cc152dc63ae6df6ad15640da6a591b549b2bce8308cdeb8a65392541"
     },
     {
       "file": "docs/NATIVE-BUBBLE-ANALYSIS-0.6.20.md",
@@ -246,12 +246,16 @@
       "sha256": "ad63cc7b71d08505d821a006d117140ae2618ca856e80e9b3eb759ad998c5442"
     },
     {
+      "file": "docs/UPDATE-0.7.8.1.md",
+      "sha256": "c51e0186194769f26ab00176f7faecc599b101e174d4156d2f5f4f9dc912ab32"
+    },
+    {
       "file": "docs/UPDATE-0.7.8.md",
       "sha256": "bbf3a61ba692ac9d82f216596b847021f43f53038a3be991006e3043673b747c"
     },
     {
       "file": "docs/UPDATE-HISTORY.json",
-      "sha256": "e6ecd6307c64bf61020389fb5f7fcb241cc7ee9243eff1018d8395127c3a06a0"
+      "sha256": "831850bba95e8f4550792a4556431e95045222b983bb29fe6a47d16839d50ba2"
     },
     {
       "file": "docs/USER-GUIDE.md",
@@ -311,7 +315,7 @@
     },
     {
       "file": "mod/panorama/scripts/dlt_chat.js",
-      "sha256": "73d706a566fe167113ba32f5c28fdca9477e23d22e360f5103c47b9f4056ea68"
+      "sha256": "fadfdddfc58ca6f7f5213d54ecb5d260e474db04afe70d9dadf6aa5735d8a36c"
     },
     {
       "file": "mod/panorama/scripts/dlt_menu.js",
@@ -475,7 +479,7 @@
     },
     {
       "file": "scripts/export_source.py",
-      "sha256": "05b32fb60de29ce0dc28ff59861fe5420a39003642a1d26eda4de486f2defae5"
+      "sha256": "4c752d0bec8d538ba6363292143061ee1c46b41bef157596c2eef4b64d1f325f"
     },
     {
       "file": "scripts/gate_vpk.py",
@@ -543,11 +547,11 @@
     },
     {
       "file": "src/Bridge/Bridge.csproj",
-      "sha256": "94d101178b532d8783c475700af9d6eccd4fdb873fdc92373534ce53b23f15f8"
+      "sha256": "4ad0e97fb7e081e848c155d34759e09b44f141db58a288074d8f59d8e15a4e4e"
     },
     {
       "file": "src/Bridge/BuildInfo.Generated.cs",
-      "sha256": "1665bd392247f6483b71c794b287e7c7d2a3e21b88974f55934690aacb193f57"
+      "sha256": "1e8a0423f6c4d309620cd2a7bf61c87368533e7f16b88d1afcb96024268fe5d5"
     },
     {
       "file": "src/Bridge/BuildRankNames.cs",
@@ -1091,7 +1095,7 @@
     },
     {
       "file": "src/Installer/Installer.csproj",
-      "sha256": "916ac23bdd1b169a18ce1ea15aa8d437c67acb8bbcdafec40e081501dd937293"
+      "sha256": "612476e42e109d76f9d5f3ffe786b06c1f1ce75949d398f1a8e3957713a4c75d"
     },
     {
       "file": "src/Installer/InstallerAnnouncement.cs",
@@ -1103,7 +1107,7 @@
     },
     {
       "file": "src/Installer/LegacyHistory.cs",
-      "sha256": "ca987e78c653461d75a4df57e6f9944a6eceb5fd95c1731e102fc2c127f973cb"
+      "sha256": "5cf8435cf8e89004d4765eed0f2163f0e8dbed48665c471f1a507984cffc7b19"
     },
     {
       "file": "src/Installer/LegacyPacket.cs",
@@ -1563,7 +1567,7 @@
     },
     {
       "file": "tests/InstallerTests/LegacyHistoryTests.cs",
-      "sha256": "e191fca978a673cdeb4d92c333e01f6a5fe467dec9a28752f8d144da55b3dd18"
+      "sha256": "1ed224765c151ff2e683af966086e0ac6965d8f87dbceb1b1213367d0ccf0455"
     },
     {
       "file": "tests/InstallerTests/Program.cs",
@@ -1651,7 +1655,7 @@
     },
     {
       "file": "tests/ReleaseUpdateTests/Program.cs",
-      "sha256": "8c8ca26da109e1f52ccc15c98866fac087b2c565fad27456b61b4d46be60919b"
+      "sha256": "a9cf2974b2060d2d7814650af7e32cea4995cd0a118da4fae5779da5c5646ded"
     },
     {
       "file": "tests/ReleaseUpdateTests/ReleaseUpdateTests.csproj",
@@ -2263,7 +2267,7 @@
     },
     {
       "file": "tests/update-routing-ui.test.cjs",
-      "sha256": "8d7ada067cb840a387e9364b32020b3f23d48c35525b995071366d5beea3a9af"
+      "sha256": "3a496c16e586141428a18ecb4c71d12903f5fb7eca6b76f6ea9824786e997127"
     },
     {
       "file": "tests/update.test.py",
@@ -2283,7 +2287,7 @@
     },
     {
       "file": "version.json",
-      "sha256": "f95f307f21fe23d300b7999252023aac29f0268709869d303a3688d0c553758d"
+      "sha256": "a4e6ca555d5cc59072ba8d5d94d93d1ae6b4d9a7e9b3a0e4ba820567621f3259"
     }
   ]
 }
