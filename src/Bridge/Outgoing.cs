@@ -276,7 +276,14 @@ public sealed class OutgoingService : IAsyncDisposable {
                     if (job.View.IsVoice && job.View.State is not ("failed" or "submitted"))
                         job.View = job.View with { State = "failed", Error = "已离开游戏或对局，语音消息已停止发送。原文已保留。" };
             } else if (dictation is not null) AdmitVoice(dictation, multipartSupported);
-            while(jobs.Count>48){var key=jobs.FirstOrDefault(x=>x.Value.View.State is "failed" or "submitted").Key;if(key==null)break;jobs.Remove(key);}
+            // Dictionary slots are reused after removal. Evict by arrival order,
+            // keeping active jobs (including partially acknowledged sends) intact.
+            while (jobs.Count > 48) {
+                var oldest = jobs.Values.Where(j => j.View.State is "failed" or "submitted")
+                    .MinBy(j => j.Sequence);
+                if (oldest == null) break;
+                jobs.Remove(oldest.Input.Id);
+            }
             // Keep submitted records for history and late echo reports. Do not
             // sort and copy them into the game poll on every heartbeat.
             foreach(var job in jobs.Values)

@@ -4,6 +4,7 @@ using System.Text.Json;
 
 var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../"));
 var folder=Path.Combine(root,"artifacts/send-native-20261027/service-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
+await RecentHistoryTests.RunAsync(folder);
 var config=new ConfigStore(folder);config.Save(config.Current with{OutgoingTimeoutSeconds=30,OutgoingSeparateBilingual=true,OutgoingSplitLong=true,OutgoingQueueLimit=12});
 await using var log=new DiagnosticLog(folder);
 long now=1000;var calls=0;await using var sender=new OutgoingService(config,(text,c,fast,ct)=>{Interlocked.Increment(ref calls);return Task.FromResult(text=="LONG"?new string('x',180):"translated");},()=>now,log:log);
