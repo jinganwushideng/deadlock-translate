@@ -5,6 +5,11 @@ using System.Text.Json;
 namespace DeadlockTranslate;
 
 public record Settings {
+    // Preserve the original per-feature choices while this profile is active.
+    public bool ModelOnly { get; init; }
+    public bool QuickNoThinking { get; init; } = true;
+    public bool CodexEnabled { get; init; }
+    public string CodexModel { get; init; } = "";
     public string Mode { get; init; } = "hybrid";
     public string FastProvider { get; init; } = "bing";
     public bool BuildTextAutoEnabled { get; init; }
@@ -122,7 +127,23 @@ public sealed class ConfigStore {
     private string? revisionTag;
     private string RevisionTag => revisionTag ??= revisionScope+"-"+revision;
     public event Action? Changed;
-    public ConfigStore(string directory) {
+    private readonly bool forceModelOnly;
+    private Settings? effective;
+    public bool ApiOnly { get { lock (gate) return forceModelOnly || settings.ModelOnly; } }
+    internal const string DisabledTranslator = "纯 API 模式已停用普通翻译服务。请配置大模型，或先关闭纯 API 模式。";
+    private static Settings ApplyPolicy(Settings input) => input with
+    {
+        ModelOnly = true, Mode = "quality", OutgoingMode = "quality", BuildTextMode = "quality",
+        OutgoingFallbackFast = false
+    };
+    // A queued request retains the stricter policy if the profile changes.
+    internal bool UseModelOnly(Settings snapshot) => snapshot.ModelOnly || ApiOnly;
+    internal Settings Routes(Settings input) =>
+        UseModelOnly(input) && (input is not { ModelOnly:true, Mode:"quality", OutgoingMode:"quality",
+            BuildTextMode:"quality", OutgoingFallbackFast:false }) ? ApplyPolicy(input) : input;
+    public ConfigStore(string directory,bool apiOnly=false) {
+        forceModelOnly=apiOnly;
+        if (apiOnly) settings = settings with { ModelOnly=true, OutgoingHotkey="Enter" };
         DirectoryPath = directory; Directory.CreateDirectory(directory);
         var secretsPath = Path.Combine(directory, "secrets.dpapi");
         if (File.Exists(secretsPath)) {
@@ -139,6 +160,8 @@ public sealed class ConfigStore {
             // every player's visible chat, so migrate once and keep every other value untouched.
             using var document = JsonDocument.Parse(raw);
             var migrated = false;
+            if(forceModelOnly && !HasProperty(document.RootElement,"outgoingHotkey"))
+                settings=settings with { OutgoingHotkey="Enter" };
             if (!HasProperty(document.RootElement, "llmIndependentProfiles")) {
                 settings = settings with { LlmIndependentProfiles = LlmProfiles.HasOverrides(settings) };
                 // Preserve the existing file until the user saves; infer once per load.
@@ -150,9 +173,10 @@ public sealed class ConfigStore {
             if (migrated) WriteSettings(settings);
         } else Validate(settings);
     }
-    public Settings Current { get { lock (gate) return settings; } }
+    private Settings Effective => effective ??= (forceModelOnly || settings.ModelOnly ? ApplyPolicy(settings) : settings);
+    public Settings Current { get { lock (gate) return Effective; } }
     internal (Settings Settings, string Revision) Snapshot() {
-        lock (gate) return (settings, RevisionTag);
+        lock (gate) return (Effective, RevisionTag);
     }
     public string Secret(string name) { lock (gate) return secrets.GetValueOrDefault(name, ""); }
     public (bool Official,string Key) DeepSeekCredentials(){
@@ -166,7 +190,8 @@ public sealed class ConfigStore {
     public bool Save(Settings value,string? expectedRevision=null) {
         value=value with { DisabledTermSources=NormalizeDisabledSources(value.DisabledTermSources) };
         Validate(value);
-        value=value with{OutgoingHotkey=HotkeyChord.Parse(value.OutgoingHotkey).Canonical,QuickMessages=value.QuickMessages.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical}).ToArray(),OutgoingLanguageBindings=value.OutgoingLanguageBindings.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical,Name=q.Name.Trim(),Code=q.Code.Trim()}).ToArray()};
+        if (forceModelOnly) value = value with { ModelOnly=true };
+        value=value with{OutgoingHotkey=HotkeyChord.ParseSend(value.OutgoingHotkey).Canonical,QuickMessages=value.QuickMessages.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical}).ToArray(),OutgoingLanguageBindings=value.OutgoingLanguageBindings.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical,Name=q.Name.Trim(),Code=q.Code.Trim()}).ToArray()};
         lock (gate) {
             if(expectedRevision!=null&&expectedRevision!=RevisionTag)throw new ConfigConflictException();
             var updated = new Dictionary<string,string>(secrets);
@@ -179,7 +204,7 @@ public sealed class ConfigStore {
             if(!secretChanged&&!settingsChanged)return false;
             if(secretChanged)WriteAtomic(Path.Combine(DirectoryPath, "secrets.dpapi"), ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(updated), null, DataProtectionScope.CurrentUser));
             if(settingsChanged)WriteAtomic(Path.Combine(DirectoryPath, "settings.json"), bytes);
-            settings = clean; secrets = updated;
+            settings = clean; secrets = updated; effective=null;
             revision++;
             revisionTag=null;
         }
@@ -191,6 +216,7 @@ public sealed class ConfigStore {
             var clean = value with { AzureKey = null, LlmKey = null };
             WriteAtomic(Path.Combine(DirectoryPath, "settings.json"), JsonSerializer.SerializeToUtf8Bytes(clean, Json));
             settings = clean;
+            effective=null;
         }
     }
     private static bool HasProperty(JsonElement root, string name) {
@@ -231,6 +257,8 @@ public sealed class ConfigStore {
         return result;
     }
     public static void Validate(Settings s) {
+        if (!LocalCodex.ValidModel(s.CodexModel))
+            throw new ArgumentException("Codex 模型名无效。可留空，或只使用字母、数字、点、短横线、斜杠、下划线和冒号。");
         if(s.SettingsBackgroundMode is not ("static" or "translucent" or "blur"))throw new ArgumentException("设置背景模式无效");
         OutgoingStyle.Validate(s);
         IncomingStyle.Validate(s);
@@ -251,7 +279,7 @@ public sealed class ConfigStore {
             throw new ArgumentException("自定义 API 地址须为 HTTPS 或本机 HTTP 地址，且不能包含密钥或参数。");
         if(s.LlmKeepAliveSeconds is <60 or >1800)throw new ArgumentException("大模型保活间隔须为 60～1800 秒");
         if(s.OutgoingContextCount is <1 or >3 || s.OutgoingContextSeconds is <15 or >30)throw new ArgumentException("发送上下文须为 1～3 条、15～30 秒");
-        HotkeyChord.Parse(s.OutgoingHotkey);
+        HotkeyChord.ParseSend(s.OutgoingHotkey);
         foreach(var name in new[]{s.IncomingCustomLanguage,s.OutgoingCustomLanguage})
             if(name==null||name.Length>80||name.Any(char.IsControl))throw new ArgumentException("自定义语言名称格式无效");
         foreach(var code in new[]{s.IncomingCustomLanguageCode,s.OutgoingCustomLanguageCode})
@@ -263,7 +291,7 @@ public sealed class ConfigStore {
            s.BuildTextModel==null || s.BuildTextModel.Length>150 || s.BuildTextModel.Any(char.IsControl) ||
            s.BuildTextContextChars is <1000 or >12000 || !LlmRequestOptions.ValidBudget(s.BuildTextMaxTokens))
             throw new ArgumentException("出装翻译配置无效。");
-        if (!new[]{"fast","quality","hybrid"}.Contains(s.Mode) || !new[]{"bing","azure"}.Contains(s.FastProvider)) throw new ArgumentException("无效的翻译模式或服务商");
+        if (!new[]{"fast","quality","hybrid","smart"}.Contains(s.Mode) || !new[]{"bing","azure"}.Contains(s.FastProvider)) throw new ArgumentException("无效的翻译模式或服务商");
         if (s.FastTimeoutSeconds is < 2 or > 15 || s.LlmTimeoutSeconds is < 5 or > 90 || s.LlmConcurrency is < 1 or > 8 || s.FastConcurrency is <1 or >8 || s.OutgoingConcurrency is <1 or >8 || s.OutgoingQueueLimit is <3 or >32) throw new ArgumentException("超时、并发数或队列容量超出范围");
         if (s.FontSize is < 12 or > 24 || s.ScanIntervalMs is < 100 or > 1000) throw new ArgumentException("显示参数超出范围");
         if (s.ChineseNameStyle != "current" && s.ChineseNameStyle != "legacy") throw new ArgumentException("中文译名样式无效");

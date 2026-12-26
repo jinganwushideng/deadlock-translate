@@ -11,6 +11,8 @@ internal sealed class BridgeClientState
     internal BuildTextEvidence? BuildTextEvidence;
     internal string? Version;
     internal string? BuildId;
+    internal const int LocalChatRevision=1;
+    internal int PeerChatRevision=-1;
     internal int PreviewReady;
     internal int BackgroundReady;
 

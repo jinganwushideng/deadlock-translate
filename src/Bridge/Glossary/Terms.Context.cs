@@ -4,6 +4,16 @@ namespace DeadlockTranslate;
 
 public sealed partial class Terms
 {
+    // This file is also linked by the standalone hero-name matcher.
+    internal const int MaxChatInput = 4096;
+    private static readonly Regex DeviceCue = new(@"\b(?:controller|gamepad|keyboard|mouse|joypad|keybinds?|sensitivity|trackpad|console|dpi)\b|手柄|按键|键鼠|鼠标|灵敏度",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, Regex.InfiniteMatchTimeout);
+    // An explicit combat call wins even if someone also mentions their controller.
+    private static readonly Regex DeviceCombat = new(
+        @"(?:m\s*&\s*k|m\+k|mnk|mkb)(?:\s+(?:(?:has|used|is|no)\s+)?(?:no\s+)?(?:ult(?:imate)?|low|dead|missing|ganking|combo|burrow|scorn|pushing)\b|\s*(?:没大|有大|开大|大招|残血|消失))|(?:\b(?:kill|silence|gank|save|focus|stun)\s+|集火|控住|抓)(?:m\s*&\s*k|m\+k|mnk|mkb)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, Regex.InfiniteMatchTimeout);
+    internal static bool IsInputDeviceChat(string text) =>
+        text.Length <= MaxChatInput && DeviceCue.IsMatch(text) && !DeviceCombat.IsMatch(text);
     public static bool HasGameContext(string text, Term term)
     {
         if (!term.Ambiguous) return true;
@@ -156,6 +166,11 @@ public sealed partial class Terms
     private static readonly Regex CounterTarget = new(
         @"(?:(?:怎么|咋|如何|拿什么|用什么)(?:防|解|反制|克制|挡|应对|处理|躲|打断)|(?:防止|防|挡住|挡|解|反制|克制|针对|应对|躲)(?:对面|敌方|对方)的?)\s*$",
         RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+    // Reserve a disarm for a target without assuming its source. An explicit
+    // item name, a purchase or the item classifier 件 still selects the item.
+    private static readonly Regex ReserveDisarm = new(
+        @"留(?:着)?\s*(?:一|1)?\s*(?:个|個)?\s*$",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
     private static bool ExcludedItem(string text, int start, int length)
     {
         var before = text.AsSpan(0, start);
@@ -171,7 +186,7 @@ public sealed partial class Terms
         if (name.SequenceEqual("铁板") && after.StartsWith("烧")) return true;
         if (name.SequenceEqual("净化") && after.StartsWith("空气") ||
             name.SequenceEqual("吹风") && after.StartsWith("机")) return true;
-        if (name.SequenceEqual("缴械") && after.StartsWith("投降") ||
+        if (name.SequenceEqual("缴械") && (after.StartsWith("投降") || ReserveDisarm.IsMatch(before)) ||
             name.SequenceEqual("诅咒") && after.StartsWith("别人") ||
             name.SequenceEqual("回音") && after.StartsWith("太大"))
             return true;

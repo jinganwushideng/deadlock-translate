@@ -37,7 +37,7 @@ internal static class DiagnosticsEndpoints
                 version = BuildInfo.Version,
                 buildId = BuildInfo.Id,
                 clientBuildId = Volatile.Read(ref client.BuildId),
-                featureRevision = "optional-llm-keepalive-priority-warmup-installer-first-open-community",
+                featureRevision = BuildInfo.FeatureRevision,
                 backendElevated = session.BackendElevated,
                 adminCompatible,
                 clientVersion = Volatile.Read(ref client.Version),

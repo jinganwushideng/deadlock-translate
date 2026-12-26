@@ -23,6 +23,8 @@ public static class ApiConfigurationDiagnostics
         var checks=new List<ApiFieldCheck>();
         void Add(string field,string level,string code,string text)=>checks.Add(new(field,level,code,text));
         var provider=input.Provider??"";
+        if(store.ApiOnly && provider=="azure")
+            return new(new(provider,false,null,null,"missing",[new("provider","error","provider-disabled",ConfigStore.DisabledTranslator)]),"","");
         if(provider is not ("llm" or "azure"))return new(new(provider,false,null,null,"missing",[new("provider","error","provider-invalid","请选择大模型或 Azure API。")]),"","");
         var current=store.Current;
         var maximumTokens=input.MaxTokens??current.LlmMaxTokens;

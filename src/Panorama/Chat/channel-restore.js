@@ -10,9 +10,36 @@ function captureVersionedHotkeys(events) {
             continue;
         }
         state.pendingHotkey = {seq:event.seq, at:event.at, language:event.language};
+        // A delayed Enter may cross an IME commit, switch or a manual submission.
+        // Never take a new line on behalf of an earlier key.
+        state.pendingHotkey.guarded = event.guarded === true;
+        if (state.config.outgoingHotkey === 'Enter' && !state.pendingHotkey.guarded) {
+            hotkeyOutcome('backend-outdated-key'); continue;
+        }
+        state.pendingHotkey.precise = event.precise === true;
         var selected = null;
         for (var n = state.drafts.length - 1; n >= 0; n--) {
             if (state.drafts[n].at <= event.at) { selected = state.drafts[n]; break; }
+        }
+        if (event.guarded === true) {
+            var age = Date.now() - event.at, why = '';
+            if (!isFinite(age) || age < -100 || age > 1500) why = 'stale-key';
+            else if (!inputOpen() || settingsVisible()) why = 'input-not-open';
+            else if (selected && selected.used) why = 'repeat-key';
+            else if (!selected || !selected.value || selected !== state.liveDraft || selected.input !== state.input ||
+                     selected.epoch !== state.chatTarget.epoch || text(state.input).trim() !== selected.value) why = 'draft-changed';
+            else {
+                var nativeTarget = nativeChannel(), visibleTarget = labelChannel();
+                if (!nativeTarget || state.chatTarget.conflict || nativeTarget !== selected.channel ||
+                    (visibleTarget && visibleTarget !== nativeTarget)) why = 'unsupported-channel';
+            }
+            if (why) {
+                state.metrics.hotkeyDrops++; hotkeyOutcome(why);
+                if (why !== 'repeat-key' && why !== 'input-not-open')
+                    showLocalToast(why === 'unsupported-channel' ? '频道未确认，未发送' :
+                        why === 'stale-key' ? '快捷键已过期，未发送' : '草稿已变化，确认选词后再按 Enter', false);
+                continue;
+            }
         }
         if (!selected || selected.used || !selected.value || !selected.channel || selected !== state.liveDraft && event.at-selected.at>=5500) {
             state.metrics.hotkeyDrops++; hotkeyOutcome('input-not-open');

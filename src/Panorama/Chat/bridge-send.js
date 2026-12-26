@@ -161,7 +161,7 @@ function bridgeTick() {
     var forceUpdate = state.forcePoll;
     state.forcePoll = false;
     var messages = state.outbox.slice(0, 8);
-    var payload = { clientVersion: CLIENT_VERSION, clientBuildId: BUILD_ID, multipartSupported: true, displayPreviewSupported: true, settingsBackgroundSupported: true, session: state.session, seq: ++state.seq, messages: messages, poll: ids,
+    var payload = { localChatRevision: 1, clientVersion: CLIENT_VERSION, clientBuildId: BUILD_ID, multipartSupported: true, displayPreviewSupported: true, settingsBackgroundSupported: true, session: state.session, seq: ++state.seq, messages: messages, poll: ids,
         openSettings: state.openSettings, metrics: wantMetrics ? state.metrics : null,
         chatOpen: chatOpen, chatChannel: nativeChannel(), settingsOpen: settingsOpen, hotkeySeen: state.hotkeySeen, deepSeekNoticeSeen: state.deepSeekSeen || 0, outgoing: state.outgoingQueue.slice(0, 3),
         outgoingSent: state.outgoingSent.slice(0, 12), outgoingPartAcks: state.outgoingPartAcks.slice(0, 12), outgoingWaiting: waiting.slice(0, 12),

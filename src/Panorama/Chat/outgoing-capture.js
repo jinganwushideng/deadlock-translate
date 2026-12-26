@@ -83,6 +83,12 @@ function captureOutgoing(draft) {
     state.outgoingKnown[id] = { id: id, channel: channel, capture: captured, timeoutSeconds: state.config.outgoingTimeoutSeconds, ordinal: ++state.outgoingOrdinal, channelProof: draft ? draft.proof : capturedChannelProof(channel), created: Date.now(), attempted: false, done: false, waiting: false, retargets: 0,
         heroCorrectionToken: channel === 'party' ? null : draft ? draft.heroCorrectionToken : captureCorrectionToken(),
         retryAt: 0, before: '', restored: false, original: value, displayMode: mode };
+    if (held && held.guarded) {
+        var active = state.outgoingKnown[id];
+        active.guarded = true;
+        active.until = held.at + (held.precise ? Math.min(90, Number(active.timeoutSeconds) || 18) * 1000 : 5000);
+        state.latestGuarded = id;
+    }
     // New backends register the retained source immediately, but may not start
     // translation until the close gate releases it. Legacy backends keep the
     // snapshot locally until that gate, without receiving an unknown feature.

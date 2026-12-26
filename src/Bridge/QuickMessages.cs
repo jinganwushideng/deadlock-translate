@@ -7,7 +7,7 @@ public static class QuickMessages {
         var items = settings.QuickMessages;
         if (items == null || items.Length > 10 || items.Select(q => q?.Id).Distinct().Count() != items.Length)
             throw new ArgumentException("快捷短语最多 10 条，编号不能重复");
-        var chords = new List<HotkeyChord> {HotkeyChord.Parse(settings.OutgoingHotkey)};
+        var chords = new List<HotkeyChord> {HotkeyChord.ParseSend(settings.OutgoingHotkey)};
         foreach (var q in items) {
             if (q == null || string.IsNullOrWhiteSpace(q.Id) || q.Id.Length > 40 || q.Id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-') ||
                 string.IsNullOrWhiteSpace(q.Text) || q.Text.Length > 1024 || q.Channel is not ("current" or "team" or "all" or "party"))

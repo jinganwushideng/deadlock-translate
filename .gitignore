@@ -21,6 +21,7 @@ install-manifest.json
 # Generated from the builder's Valve installation.
 /mod/panorama/layout/chat.xml
 /src/Bridge/data/terms.json
+/src/Bridge/data/term-icons.json
 /src/Bridge/wwwroot/app.js
 
 /mod/panorama/layout/citadel_hud_top_bar_chat.xml

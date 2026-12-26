@@ -77,7 +77,7 @@ quality=await translators.Quality("take urn now",[],legacy,CancellationToken.Non
 foreach(var language in new[]{"en","ru","ja","zh-Hant"}){
     var c=legacy with{IncomingTargetLanguage=language};Check(await translators.Fast("神鞭",c,CancellationToken.None)=="Lash","legacy Chinese display does not force Chinese into target "+language);
 }
-Check(await translators.TranslateOutgoing("神鞭和复仇女巫残血",legacy,false,CancellationToken.None)=="Lash和Vindicta残血","legacy input and display preference never send old Chinese names instead of canonical English");
+Check(await translators.TranslateOutgoing("神鞭和复仇女巫残血",legacy,false,CancellationToken.None)=="Lash and Vindicta are low","legacy input and display preference never send old Chinese names instead of canonical English");
 
 var queueConfig=new ConfigStore(Path.Combine(temp,"queue"));queueConfig.Save(queueConfig.Current with{Mode="fast"});var probe=new NameProbe();await using(var engine=new JobEngine(queueConfig,probe)){
     engine.Exchange("s",[new("one","same")],[]);await Done(engine,"one");
@@ -96,6 +96,7 @@ sealed class Fixture:HttpMessageHandler {
         if(request.RequestUri!.AbsolutePath.EndsWith("chat/completions")){
             LlmCalls++;LastInput=body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString();using var input=JsonDocument.Parse(LastInput!);var text=input.RootElement.GetProperty("current").GetString();
             if(text=="take urn now")text="现在拿灵瓮";
+        if(text=="Lash和Vindicta残血")text="Lash and Vindicta are low";
             return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{finish_reason="stop",message=new{content=text}}}})};
         }
         AzureCalls++;return new(HttpStatusCode.OK){Content=JsonContent.Create(new[]{new{translations=new[]{new{text=body.RootElement[0].GetProperty("text").GetString()}}}})};

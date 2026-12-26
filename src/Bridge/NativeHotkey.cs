@@ -55,6 +55,7 @@ public sealed class NativeHotkey : IDisposable {
     private readonly ConfigStore config;private readonly DiagnosticLog? log;
     private readonly Thread thread;private readonly HookProc callback;private readonly Timer foregroundTimer;
     private readonly HotkeyState keys=new();
+    private ImeCandidateGuard? ime;
     private readonly QuickMessageHotkeys quick=new();
     public OutgoingLanguageHotkeys Languages {get;}=new();
     internal VoiceDictation? Dictation { get; }
@@ -68,7 +69,7 @@ public sealed class NativeHotkey : IDisposable {
     private long lastTestUtcTicks;private string? lastRejection;
     public bool Available=>Volatile.Read(ref hook)!=IntPtr.Zero&&thread.IsAlive;
     public NativeHotkey(ConfigStore config,DiagnosticLog? log=null){
-        this.config=config;this.log=log;binding=HotkeyChord.Parse(config.Current.OutgoingHotkey);outgoingEnabled=config.Current.OutgoingEnabled;backendElevated=Elevated((uint)Environment.ProcessId);
+        this.config=config;this.log=log;binding=HotkeyChord.ParseSend(config.Current.OutgoingHotkey);outgoingEnabled=config.Current.OutgoingEnabled;backendElevated=Elevated((uint)Environment.ProcessId);
         recorder=new(view=>log?.Record("hotkey",LogKind.HotkeyRecordingFinished,new(Stage:"recording",Reason:view.State=="expired"?LogReason.Timeout:view.State=="failed"?LogReason.Other:LogReason.None,Binding:view.State=="completed"?view.Binding:null,Flag:view.State=="completed")));
         if(!BuildInfo.IsLite)Dictation = new(() => Languages.Current);
         Dictation?.Configure(config.Current);
@@ -79,7 +80,7 @@ public sealed class NativeHotkey : IDisposable {
     private readonly object configurationGate=new();
     private void Configure(){lock(configurationGate){var settings=config.Current;var old=registeredSettings;Hints.Configure(settings);Languages.Configure(settings);Dictation?.Configure(settings);
         if(old!=null&&old.OutgoingHotkey==settings.OutgoingHotkey&&old.OutgoingEnabled==settings.OutgoingEnabled&&old.QuickMessages.SequenceEqual(settings.QuickMessages))return;
-        registeredSettings=settings;Volatile.Write(ref binding,HotkeyChord.Parse(settings.OutgoingHotkey));outgoingEnabled=settings.OutgoingEnabled;quick.Configure(settings);Reinitialize();}}
+        registeredSettings=settings;Volatile.Write(ref binding,HotkeyChord.ParseSend(settings.OutgoingHotkey));outgoingEnabled=settings.OutgoingEnabled;quick.Configure(settings);Reinitialize();}}
     public void UpdateQuickSession(string session,bool compatible,string channel){quick.Session(session,compatible,channel);Languages.Session(session);versionedCapture=compatible;}
     public QuickMessage[] TakeQuickMessages(string session)=>quick.Take(session,Environment.TickCount64);
     public void UpdateFocus(bool open){var previous=chatOpen;chatOpen=open;Interlocked.Exchange(ref lastSeen,Environment.TickCount64);if(open&&!previous)Reinitialize();}
@@ -152,8 +153,8 @@ public sealed class NativeHotkey : IDisposable {
             if(Dictation?.Process(key,flags,down,up,keys.Held,game&&!settings&&!test&&keys.SwallowedKey==0)==true)return (IntPtr)1;
             if(Languages.Process(key,flags,down,up,keys.Held,versionedCapture&&keys.SwallowedKey==0&&!quick.HasSuppressedKey&&outgoingEnabled&&game&&!settings&&!test&&AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen))))return (IntPtr)1;
             if(quick.Process(key,scan,flags,down,up,now,outgoingEnabled&&game&&!chatOpen&&!settings&&!test&&AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen))))return (IntPtr)1;
-            var decision=keys.Process(b,key,scan,flags,down,up,new(outgoingEnabled,chatOpen,AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen)),game&&!settings,testAllowed,test));
-            if(decision.Action==HotkeyAction.Trigger){if(!versionedCapture)chatOpen=false;Interlocked.Exchange(ref triggerAt,now);var seq=Interlocked.Increment(ref eventSequence);Interlocked.Exchange(ref sequence,seq);Languages.Capture(seq,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());log?.Record("hotkey",LogKind.HotkeyTriggered,new(Binding:b.Canonical));return (IntPtr)1;}
+            var decision=keys.Process(b,key,scan,flags,down,up,new(outgoingEnabled,chatOpen,AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen)),game&&!settings,testAllowed,test,game && key==13 && ime?.Active(foregroundWindow,now)==true));
+            if(decision.Action==HotkeyAction.Trigger){if(!versionedCapture)chatOpen=false;Interlocked.Exchange(ref triggerAt,now);var seq=Interlocked.Increment(ref eventSequence);Interlocked.Exchange(ref sequence,seq);Languages.Capture(seq,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),preciseSend:decision.Codex,guarded:b.Canonical=="Enter");log?.Record("hotkey",LogKind.HotkeyTriggered,new(Binding:decision.Codex?"Ctrl+Enter":b.Canonical));return (IntPtr)1;}
             if(decision.Action==HotkeyAction.Test){Interlocked.Increment(ref testDetected);Interlocked.Exchange(ref lastTestUtcTicks,DateTime.UtcNow.Ticks);log?.Record("hotkey",LogKind.HotkeyTest,new(Binding:b.Canonical));return (IntPtr)1;}
             if(decision.Action==HotkeyAction.Suppress)return (IntPtr)1;
             if(game&&down&&key==b.VirtualKey&&HotkeyNoiseSummary.IsNoise(decision.Reason,keys.Held,chatOpen))noise.Observe(decision.Reason,now);
@@ -168,10 +169,16 @@ public sealed class NativeHotkey : IDisposable {
         log?.Record("hotkey",hook==IntPtr.Zero?LogKind.HotkeyInstallFailed:LogKind.HotkeyInstalled,new(Win32Error:installError,Binding:Volatile.Read(ref binding).Canonical));
     }
     private void Run(){
-        PeekMessage(out _,IntPtr.Zero,0,0,0);threadId=GetCurrentThreadId();Install();SetTimer(IntPtr.Zero,(UIntPtr)1,1000,IntPtr.Zero);
+        PeekMessage(out _,IntPtr.Zero,0,0,0);threadId=GetCurrentThreadId();
+        using var watchIme = new ImeCandidateGuard(()=>foregroundGame && chatOpen && gameSameUser!=false ? foregroundPid : 0u);
+        ime=watchIme;
+        log?.Record("hotkey",LogKind.HotkeyImeMonitor,new(Flag:watchIme.Available));
+        Install();SetTimer(IntPtr.Zero,(UIntPtr)1,1000,IntPtr.Zero);
         try{while(!stopping&&GetMessage(out var msg,IntPtr.Zero,0,0)>0){
             if(msg.Id is 0x8001 or 0x8002 or 0x113){
                 FlushNoise(Environment.TickCount64);
+                if(!chatOpen || !foregroundGame) ime?.Reset();
+                keys.RecoverEnter((GetAsyncKeyState(13)&0x8000)!=0);
                 quick.RecoverRelease(key=>(GetAsyncKeyState(key)&0x8000)!=0);
                 Hints.RecoverRelease(key=>(GetAsyncKeyState(key)&0x8000)!=0);
                 Languages.RecoverRelease(key=>(GetAsyncKeyState(key)&0x8000)!=0);

@@ -169,6 +169,7 @@ function saveLiteTerms(retry = false) {
 }
 
 const fields = [
+    'modelOnly', 'quickNoThinking', 'codexEnabled', 'codexModel',
     'enabled', 'incomingTargetLanguage', 'incomingSkipChinese', 'incomingCustomLanguage', 'incomingCustomLanguageCode', 'mode',
     'incomingTone', 'incomingCustomTone', 'outgoingTone', 'outgoingCustomTone',
     'outgoingEnabled','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier', 'outgoingTargetLanguage', 'outgoingCustomLanguage', 'outgoingCustomLanguageCode',
@@ -208,6 +209,7 @@ function displaySendKey() {
 function stageSendKey(binding: string) {
     input('outgoingHotkey').value = binding;
     syncSendOptions(binding);
+    refreshChatProfile();
     markConfigDraft();
     displaySendKey();
 }
@@ -275,6 +277,7 @@ bind('recordSendKey', async () => {
         throw error;
     }
 });
+setupChatProfile(stageSendKey, refreshVisibility);
 bind('resetSendKey', async () => { await stopRecording(); stageSendKey('LAlt+Space'); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) void stopRecording(); });
 window.addEventListener('pagehide', () => void stopRecording());
@@ -286,8 +289,9 @@ function refreshVisibility() {
         $(direction + 'CustomToneFields').hidden = !customTone;
         $<HTMLTextAreaElement>(direction + 'CustomTone').disabled = !customTone;
     }
-    const quality = activePage === 'incoming' ? input('mode').value === 'quality'
-        : activePage === 'outgoing' && input('outgoingMode').value === 'quality';
+    refreshChatProfile();
+    const quality = activePage === 'incoming' ? input('modelOnly').checked || input('mode').value === 'quality'
+        : activePage === 'outgoing' && (input('modelOnly').checked || input('outgoingMode').value === 'quality');
     $('providerCard').hidden = !quality;
     const override = current.llmIndependentProfiles && current[activePage + 'Model'];
     const modelHint = $('providerModelHint');
@@ -626,7 +630,7 @@ for (const button of pages) button.addEventListener('click', async () => {
 
 function loadConfigFields(settings: {settings: Record<string, unknown>; revision: string; hasLlmKey: boolean}) {
     loadSourcePreferences(settings.settings.disabledTermSources);
-    current = {outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection: true, ...settings.settings};
+    current = {modelOnly:false,quickNoThinking:true,codexEnabled:false,codexModel:'',outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection: true, ...settings.settings};
     settingsRevision = settings.revision;
     for (const key of fields) {
         const element = input(key);

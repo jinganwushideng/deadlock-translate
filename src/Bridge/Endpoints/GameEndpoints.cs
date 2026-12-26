@@ -84,12 +84,17 @@ internal static class GameEndpoints
                 if (req.ClientBuildId != null && req.ClientBuildId != Volatile.Read(ref client.BuildId) && req.ClientBuildId != BuildInfo.Id)
                     audit.Record("backend", LogKind.ClientVersionMismatch, new(Version: req.ClientVersion, BuildId: req.ClientBuildId));
                 Volatile.Write(ref client.BuildId, req.ClientBuildId);
+                var previousRevision=Interlocked.Exchange(ref client.PeerChatRevision,req.LocalChatRevision);
+                if(req.LocalChatRevision!=BridgeClientState.LocalChatRevision && previousRevision!=req.LocalChatRevision && packetSettings.OutgoingHotkey=="Enter")
+                    audit.Record("backend",LogKind.ClientVersionMismatch,new(Reason:LogReason.ClientOld));
+                var guardMismatch=packetSettings.OutgoingHotkey=="Enter" &&
+                    (req.LocalChatRevision!=BridgeClientState.LocalChatRevision || req.ClientBuildId!=BuildInfo.Id || !req.MultipartSupported);
                 hotkey?.UpdateQuickSession(req.Session, req.ClientBuildId == BuildInfo.Id && req.MultipartSupported, req.ChatChannel ?? "");
                 Volatile.Write(ref client.PreviewReady, req.DisplayPreviewSupported ? 1 : 0);
                 Volatile.Write(ref client.BackgroundReady, req.SettingsBackgroundSupported ? 1 : 0);
                 if (client.MarkConnected()) audit.Record("backend", LogKind.ClientConnected, new(Version: req.ClientVersion));
                 var logAck = gameLogs.Accept(req.Session, req.Logs ?? []);
-                hotkey?.UpdateFocus((req.ServerId == null || req.ServerId == audit.RunId) && req.ChatOpen);
+                hotkey?.UpdateFocus(!guardMismatch && (req.ServerId == null || req.ServerId == audit.RunId) && req.ChatOpen);
                 hotkey?.UpdateSettings((req.ServerId == null || req.ServerId == audit.RunId) && req.SettingsOpen == true);
                 var staleServer = !string.IsNullOrEmpty(req.ServerId) && req.ServerId != audit.RunId;
                 if (staleServer && req.Outgoing is { Length: > 0 })
@@ -99,7 +104,7 @@ internal static class GameEndpoints
                 var dictation = BuildInfo.IsLite ? null : hotkey?.Dictation;
                 var outgoingResults = outgoing.Exchange(
                     req.Session,
-                    staleServer ? [] : req.Outgoing ?? [],
+                    staleServer || guardMismatch ? [] : req.Outgoing ?? [],
                     staleServer ? [] : req.OutgoingSent ?? [],
                     staleServer ? [] : req.OutgoingWaiting ?? [],
                     staleServer ? [] : req.OutgoingRefused ?? [],
@@ -144,22 +149,23 @@ internal static class GameEndpoints
                     serverId = audit.RunId,
                     version = BuildInfo.Version,
                     buildId = BuildInfo.Id,
+                    localChatRevision = BridgeClientState.LocalChatRevision,
                     buildTextConfig = view.BuildText,
                     voice = voiceState,
                     dictation = dictation?.View(req.Session),
                     logAck,
                     nativeEditor = nativeEditorResult,
                     displayPreview = displayPreview.Snapshot(),
-                    results = result,
+                    results = result.Select(item=>item.ForGame()),
                     outgoing = outgoingResults,
                     translationProgress = translators.Telemetry.Summary,
                     sendHotkeys = req.ClientBuildId == BuildInfo.Id
-                        ? (req.ServerId == audit.RunId ? hotkey?.Languages.Pending(req.Session, req.HotkeySeen, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ?? [] : [])
+                        ? (!guardMismatch && req.ServerId == audit.RunId ? hotkey?.Languages.Pending(req.Session, req.HotkeySeen, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) ?? [] : [])
                         : null,
                     sendLanguage = hotkey?.Languages.Current,
                     deepSeekNotice = !BuildInfo.IsLite && req.ServerId == audit.RunId && req.ClientBuildId == BuildInfo.Id ? translators.Spend.GameNotice(req.DeepSeekNoticeSeen) : null,
-                    hotkey = hotkey?.PendingSequence(req.ServerId == audit.RunId ? req.HotkeySeen : 0) ?? 0,
-                    hotkeyAvailable = hotkey?.Available ?? false,
+                    hotkey = guardMismatch ? 0 : hotkey?.PendingSequence(req.ServerId == audit.RunId ? req.HotkeySeen : 0) ?? 0,
+                    hotkeyAvailable = !guardMismatch && (hotkey?.Available ?? false),
                     capabilities = rosterDecision.Advertise ? gameCapabilitiesWithHeroRoster : gameCapabilities,
                     draftHints,
                     configStamp = view.Stamp,

@@ -5,8 +5,17 @@ public sealed record HotkeyChord(int VirtualKey,KeyModifiers Control,KeyModifier
     public const string Default="LAlt+Space";
     public static readonly Dictionary<string,int> Keys=MakeKeys();
     private static Dictionary<string,int> MakeKeys(){var keys=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase){{"Space",32},{"Enter",13},{"Tab",9}};for(var i=0;i<26;i++)keys[((char)('A'+i)).ToString()]=65+i;for(var i=0;i<10;i++)keys[i.ToString()]=48+i;for(var i=1;i<=12;i++)keys["F"+i]=111+i;return keys;}
+    // A bare Enter is valid only for the send key inside an open chat.
+    public static bool TryParseSend(string? value,out HotkeyChord? result){
+        if(string.Equals(value?.Trim(),"Enter",StringComparison.OrdinalIgnoreCase)){
+            result=new(13,0,0,0,"Enter","Enter");return true;
+        }
+        return TryParse(value,out result);
+    }
+    public static HotkeyChord ParseSend(string value)=>TryParseSend(value,out var chord)?chord!:throw new ArgumentException("无效发送键，请使用 Enter、F1–F12 或组合键");
     public static bool TryParse(string? value,out HotkeyChord? result){
         result=null;if(string.IsNullOrWhiteSpace(value)||value.Length>64)return false;
+        if(value.Trim().Equals("NumEnter",StringComparison.OrdinalIgnoreCase)){result=new(13,0,0,0,"NumEnter","小键盘 Enter");return true;}
         var pieces=value.Split('+',StringSplitOptions.TrimEntries);if(pieces.Length is <1 or >4||pieces.Any(string.IsNullOrEmpty))return false;
         KeyModifiers ctrl=0,alt=0,shift=0;var normalized=new List<string>();
         foreach(var p in pieces[..^1]){

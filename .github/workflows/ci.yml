@@ -122,6 +122,8 @@ jobs:
           node node_modules/typescript/bin/tsc -p tsconfig.lite.json --outFile (Join-Path $env:RUNNER_TEMP 'dlt-lite-settings.js')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
+      - name: Offline chat profiles, local aliases and guarded sending
+        run: python scripts/check_chat.py
       - name: Build backend
         run: dotnet build src/Bridge -c Release
       - name: Settings navigation, native input, scene composition and isolated sending
@@ -130,7 +132,7 @@ jobs:
           npm ci --ignore-scripts --prefix tests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:DLT_UPDATE_TEST_LITE_JS = Join-Path $env:RUNNER_TEMP 'dlt-lite-settings.js'
-          foreach ($test in @('update-routing-ui.test.cjs', 'deepseek-preset-ui.test.cjs', 'client-version.test.cjs', 'runtime-alert-ui.test.cjs', 'settings-reload.test.cjs', 'game-window.test.cjs', 'native-editor-window.test.cjs', 'native-scene-background.test.cjs', 'send-isolation.test.cjs', 'settings-reload-ui.test.cjs', 'native-editor-ui.test.cjs', 'input-recovery-ui.test.cjs', 'secret-clipboard-ui.test.cjs', 'settings-surface-alpha.test.cjs', 'steam-account-ui.test.cjs')) {
+          foreach ($test in @('chat-profile-ui.test.cjs', 'update-routing-ui.test.cjs', 'deepseek-preset-ui.test.cjs', 'client-version.test.cjs', 'runtime-alert-ui.test.cjs', 'settings-reload.test.cjs', 'game-window.test.cjs', 'native-editor-window.test.cjs', 'native-scene-background.test.cjs', 'send-isolation.test.cjs', 'settings-reload-ui.test.cjs', 'native-editor-ui.test.cjs', 'input-recovery-ui.test.cjs', 'secret-clipboard-ui.test.cjs', 'settings-surface-alpha.test.cjs', 'steam-account-ui.test.cjs')) {
             node (Join-Path tests $test)
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }

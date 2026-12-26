@@ -37,4 +37,18 @@
     <Content Remove="wwwroot/voice-settings.js;wwwroot/voice-benchmark.json" />
   </ItemGroup>
   <ItemGroup><Content Update="data\**;wwwroot\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../artifacts/chat/MessageTerms.tsv"
+                      Condition="Exists('../../artifacts/chat/MessageTerms.tsv')"
+                      LogicalName="Local.MessageTerms.tsv" />
+    <EmbeddedResource Include="../../artifacts/chat/MessageTerms.community.tsv"
+                      Condition="!Exists('../../artifacts/chat/MessageTerms.tsv') And Exists('../../artifacts/chat/MessageTerms.community.tsv')"
+                      LogicalName="Local.MessageTerms.tsv" />
+    <InternalsVisibleTo Include="LexiconTests" />
+    <InternalsVisibleTo Include="IntentTests" />
+    <EmbeddedResource Include="Tactics.tsv" LogicalName="Local.Tactics.tsv" />
+    <InternalsVisibleTo Include="TacticalChatTests" />
+    <InternalsVisibleTo Include="ApiOnlyTests" />
+    <InternalsVisibleTo Include="GuardTests" />
+  </ItemGroup>
 </Project>

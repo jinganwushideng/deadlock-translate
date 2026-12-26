@@ -132,6 +132,7 @@ public static class StartupCompatibility {
         StartupFault {Code:"instance-mismatch" or "version-mismatch"}=>LogReason.InstanceMismatch,
         StartupFault {Code:"scope-mismatch"}=>LogReason.ScopeMismatch,
         StartupFault {Code:"port-busy"}=>LogReason.PortBusy,
+        StartupFault {Code:"local-settings"}=>LogReason.InvalidData,
         StartupFault {Code:"port-timeout"}=>LogReason.PortTimeout,
         StartupFault {Code:"different-user" or "steam-user-mismatch"}=>LogReason.DifferentUser,
         StartupFault {Code:"steam-permission-mismatch"}=>LogReason.SteamPermissionMismatch,

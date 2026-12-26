@@ -140,6 +140,7 @@ internal sealed class BuildTextCache {
 
 public sealed partial class Translators {
     internal async Task<string[]> TranslateBuildFast(string[] texts, Settings settings, CancellationToken ct) {
+        if(store.UseModelOnly(settings))throw new InvalidOperationException(ConfigStore.DisabledTranslator);
         if(!TranslationLanguages.Incoming(settings).ChineseGlossary||!texts.Any(BuildRankNames.Contains))
             return await TranslateBuildFastCore(texts,settings,ct);
         var prepared=texts.Select(text=>BuildRankNames.Protect(new(text,[],[]))).ToArray();
@@ -181,7 +182,8 @@ public sealed partial class Translators {
         var items=prepared.Select((value,index)=>new{
             id=index,kind=BuildTextLanguage.FieldKind(texts[index],buildTitle,fields,titlesOnly),text=protectNames?value.Text:Terms.Restore(value.Text,value.Map),
             requiredNames=protectNames?value.Map.Keys: value.Map.Values.Distinct(),
-            glossary=value.Hints.Select(term=>new{term.Source,term.Target,term.Ambiguous}),
+            glossary=(store.UseModelOnly(settings)?terms.MessageHints(value.Text,value.Hints,settings,!language.ChineseGlossary,build:true):value.Hints)
+                .Select(term=>new{term.Source,term.Target,term.Ambiguous}),
             buildTerminology=language.ChineseGlossary?BuildTextLanguage.Hints(texts[index]):[],
             abbreviationHints=BuildTextAbbreviations.Match(texts[index],terms,settings.BilingualNames,language.ChineseGlossary)
         });

@@ -39,6 +39,8 @@ internal static class TranslationEndpoints
         {
             if (req.Text.Length is < 1 or > 1024 || (req.Provider != "fast" && req.Provider != "quality") || req.Direction is not ("incoming" or "outgoing"))
                 return Results.BadRequest(new { error = "测试输入无效" });
+            if (config.ApiOnly && req.Provider=="fast")
+                return Results.Conflict(new { error=ConfigStore.DisabledTranslator });
             var (c, revision) = config.Snapshot();
             if (ctx.Request.Headers.TryGetValue(FirstSetupSession.Header, out var guided))
             {

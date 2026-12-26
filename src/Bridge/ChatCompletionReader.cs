@@ -29,13 +29,16 @@ public static class ChatCompletionReader {
             if(!answer.Done||!answer.Finished)throw new IOException("Incomplete streaming response");
         }else{
             using var json=await JsonDocument.ParseAsync(limited,cancellationToken:ct);var root=json.RootElement;
+            if(root.TryGetProperty("error",out _))throw new InvalidDataException("API error in completion");
             Usage(root,trace,answer);var choice=root.GetProperty("choices")[0];var message=choice.GetProperty("message");
             answer.Reasoning|=HasText(message,"reasoning_content");answer.Add(message.GetProperty("content").GetString(),trace);
             if(choice.TryGetProperty("finish_reason",out var reason)&&reason.ValueKind==JsonValueKind.String){answer.Finish=SafeFinish(reason.GetString());trace.Usage(null,null,null,answer.Finish);}
         }
         if(answer.Finish=="length")throw new TranslationOutputException(answer.Reasoning&&answer.Text.Length==0?TranslationOutputFailure.ReasoningBudget:TranslationOutputFailure.Truncated);
-        if(answer.Finish is "content_filter" or "tool_calls" or "function_call")throw new InvalidDataException("No complete translation");
-        if(answer.Text.Length==0){if(answer.Reasoning)throw new TranslationOutputException(TranslationOutputFailure.ReasoningOnly);throw new JsonException("No usable text");}
+        // [DONE] only closes the transport. Unknown, absent and error finish
+        // reasons cannot authorize a send or enter the success cache.
+        if(answer.Finish!="stop")throw new InvalidDataException("No complete translation");
+        if(string.IsNullOrWhiteSpace(answer.Text.ToString())){if(answer.Reasoning)throw new TranslationOutputException(TranslationOutputFailure.ReasoningOnly);throw new JsonException("No usable text");}
         trace.Stage("validating");return answer.Text.ToString().Trim();
     }
     private static void Consume(string data,Answer answer,LlmTelemetry.Trace trace){
@@ -49,7 +52,10 @@ public static class ChatCompletionReader {
                 if(HasText(delta,"reasoning_content")){if(answer.Finished)throw new InvalidDataException("Delta after completion");answer.Reasoning=true;if(answer.Text.Length==0)trace.Stage("thinking");}
                 if(delta.TryGetProperty("content",out var content)&&content.ValueKind==JsonValueKind.String)answer.Add(content.GetString(),trace);
             }
-            if(choice.TryGetProperty("finish_reason",out var finish)&&finish.ValueKind==JsonValueKind.String){answer.Finish=SafeFinish(finish.GetString());answer.Finished=true;trace.Usage(null,null,null,answer.Finish);}
+            if(choice.TryGetProperty("finish_reason",out var finish)&&finish.ValueKind==JsonValueKind.String){
+                if(answer.Finished)throw new InvalidDataException("Duplicate finish");
+                answer.Finish=SafeFinish(finish.GetString());answer.Finished=true;trace.Usage(null,null,null,answer.Finish);
+            }
         }
     }
     public static string SafeFinish(string? reason)=>reason is "stop" or "length" or "content_filter" or "tool_calls" or "function_call"?reason:"other";

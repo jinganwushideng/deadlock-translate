@@ -32,7 +32,13 @@ foreach(var source in cases){
     for(var i=0;i<200;i++){var timer=Stopwatch.StartNew();var p=terms.ProtectOutgoing(source);Terms.Restore(p.Text,p.Map);timings.Add(timer.Elapsed.TotalMilliseconds);}
     timings.Sort();var result=await translator.TranslateOutgoing(source,store.Current,false,CancellationToken.None);
     using var payload=JsonDocument.Parse(fixture.LastInput!);var input=payload.RootElement;
-    Check(result==input.GetProperty("current").GetString(),"mock translation retains canonical names, negation and numbers");
+    var prepared=terms.PrepareOutgoingNames(source);
+    var canonical=Terms.Restore(prepared.Text,prepared.Map);
+    Check(input.GetProperty("current").GetString()==canonical,"model input preserves canonical names, negation and numbers");
+    var required=input.GetProperty("requiredNames").EnumerateArray().Select(v=>v.GetString()!).ToArray();
+    Check(required.SequenceEqual(prepared.Map.Values.Distinct(StringComparer.Ordinal)) && required.All(v=>result.Contains(v,StringComparison.Ordinal)) &&
+          result.Contains(source.Contains("15秒")?"15 seconds":"10 seconds") &&
+          result.Contains("do not engage")==(source.Contains("别打")||source.Contains("不要")),"English response preserves required names, negation and numbers");
     metrics.Add(new{sourceCharacters=source.Length,protectedOccurrences=terms.ProtectOutgoing(source).Map.Count,prepareP50Ms=timings[100],prepareP95Ms=timings[190],modelInputCharacters=fixture.LastInput!.Length,glossaryEntries=input.GetProperty("glossary").GetArrayLength(),requiredNames=input.GetProperty("requiredNames").GetArrayLength(),systemCharacters=fixture.SystemCharacters});
 }
 if(!baseline){
@@ -93,6 +99,11 @@ sealed class Fixture:HttpMessageHandler{
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){
         var call=Interlocked.Increment(ref Calls);if(HoldFirst&&call==1){Entered.TrySetResult();await Release.Task.WaitAsync(ct);}using var body=JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));var messages=body.RootElement.GetProperty("messages");
         SystemCharacters=messages[0].GetProperty("content").GetString()!.Length;LastInput=messages[1].GetProperty("content").GetString();
-        using var input=JsonDocument.Parse(LastInput!);return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{finish_reason="stop",message=new{content=input.RootElement.GetProperty("current").GetString()}}}})};
+        using var input=JsonDocument.Parse(LastInput!);
+        var current=input.RootElement.GetProperty("current").GetString()!;
+        var names=string.Join(", ",input.RootElement.GetProperty("requiredNames").EnumerateArray().Select(t=>t.GetString()));
+        var wait=current.Contains("15秒")?"15 seconds":current.Contains("10秒")?"10 seconds":"a moment";
+        var reply=(names.Length>0?names+", ":"")+(current.Contains("别打")||current.Contains("不要")?"do not engage, ":"")+"wait "+wait;
+        return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{finish_reason="stop",message=new{content=reply}}}})};
     }
 }

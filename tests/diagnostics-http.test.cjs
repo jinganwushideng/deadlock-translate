@@ -4,6 +4,11 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
  function check(value,name){assert(value,name);passed++;}
  const session=await(await fetch(base+'/control/'+key+'/session',{method:'POST'})).json();const login=await fetch(session.url,{redirect:'manual'});const cookie=login.headers.get('set-cookie').split(';')[0];
  const headers={Cookie:cookie,Origin:base,'X-DLT-Request':'1','Content-Type':'application/json'};
+ const revision=JSON.parse(fs.readFileSync(path.join(root,'version.json'),'utf8')).featureRevision;
+ const health=await (await fetch(base+'/health')).json();
+ const info=await (await fetch(base+'/api/diagnostics',{headers})).json();
+ check(revision && health.featureRevision===revision && info.featureRevision===revision,
+       'health and diagnostics identify the feature revision packaged by the installer');
  check((await fetch(base+'/api/diagnostics/export',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:'{}'})).status===401,'export requires authenticated session');
  check((await fetch(base+'/api/diagnostics/export',{method:'POST',headers:{...headers,Origin:'https://evil.example'},body:'{}'})).status===403,'export validates origin');
  const before=await(await fetch(base+'/api/config',{headers})).json();check(before.settings.outgoingHotkey==='LAlt+Space','old settings get default hotkey');

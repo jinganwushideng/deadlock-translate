@@ -3,7 +3,7 @@
 // Separately maintained DeadlockTranslate implementation.
 // Independent Panorama adapter. No OCR, process memory access or console-based chat sending.
 // Pairing value is generated locally by the build; it is not a provider API key.
-var BUILD_ID = '0.7.8.1-0cb2e840c63d';
+var BUILD_ID = '0.7.8.1-1d6a99a6af2e';
 var LITE = false;
 var CLIENT_VERSION = BUILD_ID.split('-')[0];
 var DLTOpenSettings = function () {};
@@ -49,7 +49,7 @@ var DLTChatInputChanged = function () {};
         if (state.logs.length >= 64) { state.logs.shift(); state.metrics.gameLogDrops++; }
         var event = { seq: ++state.logSeq, code: code };
         if (job) event.job = job;
-        if (channel === 'team' || channel === 'all' || channel === 'party') event.channel = channel;
+        if (channel === 'team' || channel === 'all' || channel === 'party' || channel === 'hud' || channel === 'lobby' || channel === 'unknown') event.channel = channel;
         if (reason) event.reason = reason;
         if (typeof countValue === 'number') event.count = countValue;
         if (layout) event.layout = layout;
@@ -115,11 +115,34 @@ var DLTChatInputChanged = function () {};
         }
         return normalized(result.join(' '));
     }
+    var localChannelNames = null;
     function channelOf(value) {
         value = normalized(value).toLowerCase();
-        if (/\bparty\b|队伍|隊伍|小队|小隊|组队|組隊|группа/.test(value)) return 'party';
-        if (/allies|\bally\b|\bteam\b|友军|友軍|盟友|команда|союзник/.test(value)) return 'team';
-        if (/\ball\b|全部|所有人|全体/.test(value)) return 'all';
+        if (!value) return '';
+        // The native placeholder and history prefix are localized separately.
+        // Never infer a channel from a substring of another label or player name.
+        if (!localChannelNames) {
+            localChannelNames = {};
+            if (typeof $.Localize === 'function') {
+                var labels = [['#citadel_chat_allies','team'],['#citadel_chat_placeholder_team','team'],
+                    ['#citadel_chat_all','all'],['#citadel_chat_placeholder','all'],['#citadel_chat_placeholder_party','party']];
+                for (var i = 0; i < labels.length; i++) {
+                    try {
+                        var key = labels[i][0], name = normalized($.Localize(key)).toLowerCase();
+                        if (!name || name.charAt(0) === '#' || name === key.slice(1)) continue;
+                        var prior = localChannelNames['@' + name];
+                        localChannelNames['@' + name] = prior && prior !== labels[i][1] ? 'conflict' : labels[i][1];
+                    } catch (_) {}
+                }
+            }
+        }
+        var localized = localChannelNames['@' + value];
+        if (localized) return localized === 'conflict' ? '' : localized;
+        value = value.replace(/^(?:对|對|发给|發給|to\b)\s*/, '').replace(/\s*[:：]$/, '');
+        if (/^(?:\[.*\]|【.*】|（.*）|\(.*\))$/.test(value)) value = value.slice(1,-1).trim();
+        if (/^(?:party|队伍|隊伍|小队|小隊|组队|組隊|группа)$/.test(value)) return 'party';
+        if (/^(?:allies|ally|team|友方|队友|隊友|友军|友軍|盟友|команда|союзник|союзникам)$/.test(value)) return 'team';
+        if (/^(?:all|全部|所有人|全体|全體|всем)$/.test(value)) return 'all';
         return '';
     }
     function stockSubmit() {
@@ -530,9 +553,36 @@ var DLTChatInputChanged = function () {};
                 continue;
             }
             state.pendingHotkey = {seq:event.seq, at:event.at, language:event.language};
+            // A delayed Enter may cross an IME commit, switch or a manual submission.
+            // Never take a new line on behalf of an earlier key.
+            state.pendingHotkey.guarded = event.guarded === true;
+            if (state.config.outgoingHotkey === 'Enter' && !state.pendingHotkey.guarded) {
+                hotkeyOutcome('backend-outdated-key'); continue;
+            }
+            state.pendingHotkey.precise = event.precise === true;
             var selected = null;
             for (var n = state.drafts.length - 1; n >= 0; n--) {
                 if (state.drafts[n].at <= event.at) { selected = state.drafts[n]; break; }
+            }
+            if (event.guarded === true) {
+                var age = Date.now() - event.at, why = '';
+                if (!isFinite(age) || age < -100 || age > 1500) why = 'stale-key';
+                else if (!inputOpen() || settingsVisible()) why = 'input-not-open';
+                else if (selected && selected.used) why = 'repeat-key';
+                else if (!selected || !selected.value || selected !== state.liveDraft || selected.input !== state.input ||
+                         selected.epoch !== state.chatTarget.epoch || text(state.input).trim() !== selected.value) why = 'draft-changed';
+                else {
+                    var nativeTarget = nativeChannel(), visibleTarget = labelChannel();
+                    if (!nativeTarget || state.chatTarget.conflict || nativeTarget !== selected.channel ||
+                        (visibleTarget && visibleTarget !== nativeTarget)) why = 'unsupported-channel';
+                }
+                if (why) {
+                    state.metrics.hotkeyDrops++; hotkeyOutcome(why);
+                    if (why !== 'repeat-key' && why !== 'input-not-open')
+                        showLocalToast(why === 'unsupported-channel' ? '频道未确认，未发送' :
+                            why === 'stale-key' ? '快捷键已过期，未发送' : '草稿已变化，确认选词后再按 Enter', false);
+                    continue;
+                }
             }
             if (!selected || selected.used || !selected.value || !selected.channel || selected !== state.liveDraft && event.at-selected.at>=5500) {
                 state.metrics.hotkeyDrops++; hotkeyOutcome('input-not-open');
@@ -810,6 +860,12 @@ var DLTChatInputChanged = function () {};
         state.outgoingKnown[id] = { id: id, channel: channel, capture: captured, timeoutSeconds: state.config.outgoingTimeoutSeconds, ordinal: ++state.outgoingOrdinal, channelProof: draft ? draft.proof : capturedChannelProof(channel), created: Date.now(), attempted: false, done: false, waiting: false, retargets: 0,
             heroCorrectionToken: channel === 'party' ? null : draft ? draft.heroCorrectionToken : captureCorrectionToken(),
             retryAt: 0, before: '', restored: false, original: value, displayMode: mode };
+        if (held && held.guarded) {
+            var active = state.outgoingKnown[id];
+            active.guarded = true;
+            active.until = held.at + (held.precise ? Math.min(90, Number(active.timeoutSeconds) || 18) * 1000 : 5000);
+            state.latestGuarded = id;
+        }
         // New backends register the retained source immediately, but may not start
         // translation until the close gate releases it. Legacy backends keep the
         // snapshot locally until that gate, without receiving an unknown feature.
@@ -930,6 +986,14 @@ var DLTChatInputChanged = function () {};
         for (var i = 0; i < keys.length; i++) {
             var job = state.outgoingKnown[keys[i]], result = job.result;
             if (job.done) continue;
+            if (job.guarded && !job.nextPart && now >= job.until) {
+                refuseOutgoing(job.id, job, 'timeout'); job.result = null;
+                audit('send-failed', job.id, job.channel, 'timeout'); continue;
+            }
+            if (job.guarded && !job.reported && now - job.created > 750) {
+                job.reported = true;
+                if (state.latestGuarded === job.id) showLocalToast(!result || result.state === 'queued' || result.state === 'translating' ? '正在翻译…' : '译文就绪，等待安全提交', false);
+            }
             if (now - job.created > ((job.timeoutSeconds || state.config.outgoingTimeoutSeconds) + 5) * 1000) { queueCaptured(job); refuseOutgoing(job.id, job, 'timeout'); job.result = null; audit('send-failed', job.id, job.channel, 'timeout'); continue; }
             // A user reopen cancels automatic closing, not the captured task.
             if (job.capture && idle && now >= state.nativeSettleUntil && now - state.nativeClosedAt >= 250 && (!state.closeWatch || state.closeWatch.confirmed && state.closeWatch.confirmedTurn < state.turn)) { queueCaptured(job); continue; }
@@ -941,7 +1005,13 @@ var DLTChatInputChanged = function () {};
             if (parts < 1 || parts > 8 || part < 0 || part >= parts || part % 1 || parts % 1) continue;
             if (job && part !== (job.nextPart || 0)) continue;
             if (!job || job.done) continue;
-            if (result.state === 'failed') { job.done = true; audit('send-failed', result.id, result.channel); continue; }
+            if (result.channel !== job.channel) {
+                audit('send-failed', job.id, job.channel, 'channel-mismatch');
+                refuseOutgoing(job.id, job, 'channel-fault'); continue;
+            }
+            if (result.state === 'failed') { job.done = true; audit('send-failed', result.id, result.channel);
+                if (job.guarded) showLocalToast('发送失败，请到最近发送查看原文', false);
+                continue; }
             if (!state.config.outgoingEnabled) { refuseOutgoing(result.id, job, 'disabled'); continue; }
             if ((['ready','waiting_channel','waiting_input'].indexOf(result.state) < 0) || job.attempted || Date.now() < state.nextSendAt) continue;
             if (result.channel !== 'team' && result.channel !== 'all' && result.channel !== 'party') { job.done = true; continue; }
@@ -1002,6 +1072,8 @@ var DLTChatInputChanged = function () {};
                     if (parts > 1) state.outgoingPartAcks.push({ id: result.id, part: part }); else state.outgoingSent.push(result.id);
                     job.nextPart = part + 1;
                     audit('send-submitted', result.id, result.channel, null, part);
+                    if (job.guarded && state.latestGuarded === job.id && part + 1 >= parts)
+                        showLocalToast((job.channel === 'team' ? '友军' : job.channel === 'party' ? '小队' : '全体') + ' · 已提交，等待本地回显', false);
                     outgoingStatus(job, part, 'dispatched');
                     state.echoes.push({ id: result.id, part: part, text: normalized(payload.value), channel: result.channel, at: Date.now(), checked: false });
                     while (state.echoes.length > 32) finishEcho(state.echoes.shift(), 'echo_unobserved', 'capacity');
@@ -1025,7 +1097,11 @@ var DLTChatInputChanged = function () {};
         echo.checked = true;
         var job = state.outgoingKnown[echo.id];
         if (job) outgoingStatus(job, echo.part, status, reason);
-        audit(status === 'echo_observed' ? 'send-echo-observed' : 'send-echo-unobserved', echo.id, echo.channel, null, echo.part);
+        audit(status === 'echo_observed' ? 'send-echo-observed' : 'send-echo-unobserved', echo.id, echo.channel, reason, echo.part, null, null, Math.max(0, Date.now() - echo.at));
+        if (state.latestGuarded === echo.id && job && job.guarded && !settingsVisible()) {
+            if (reason === 'channel-mismatch') showLocalToast('回显频道不同，已暂停发送', false);
+            else if (job.done && !inputOpen()) showLocalToast(status === 'echo_observed' ? '已看到自己的消息' : '已提交，未确认回显，勿重复发送', false);
+        }
     }
     function expireEchoes() {
         var now = Date.now();
@@ -1035,7 +1111,18 @@ var DLTChatInputChanged = function () {};
     // A local row is observation only. Repeated identical bodies cannot identify
     // a unique task/part, including duplicate chat/HUD views of the same row.
     function checkEcho(value, channel, role, freshText) {
-        if (!freshText || role !== 'self' || ['team','all','party'].indexOf(channel) < 0) return;
+        if (!freshText || role !== 'self') return;
+        if (['team','all','party'].indexOf(channel) < 0) {
+            var hints = state.echoes.filter(function (x) { return !x.checked && Date.now() - x.at < 8000 && x.text === value; });
+            if (hints.length === 1) {
+                var hint = hints[0], key = channel === 'hud' ? 'echo-hud-only' : 'echo-label-unknown';
+                if (!hint[key]) {
+                    hint[key] = true;
+                    audit(key, hint.id, hint.channel, null, hint.part, null, null, Math.max(0, Date.now() - hint.at));
+                }
+            }
+            return;
+        }
         var matches = state.echoes.filter(function (x) { return Date.now() - x.at < 8000 && x.text === value; });
         if (matches.length !== 1) {
             for (var i = 0; i < matches.length; i++) finishEcho(matches[i], 'echo_unobserved', 'ambiguous');
@@ -1050,6 +1137,9 @@ var DLTChatInputChanged = function () {};
     }
     function refuseOutgoing(id, job, reason) {
         if (job.refused) return;
+        if (job.guarded) showLocalToast(reason === 'timeout' ? '消息已过期，已停止发送' :
+            reason === 'channel-fault' ? '频道不一致，已停止发送' :
+            reason === 'submit-error' ? '提交结果未知，请先检查聊天记录' : '发送中止，请查看最近发送', false);
         job.refused = true; job.done = true;
         state.outgoingRefused.push({ id: id, reason: reason });
         while (state.outgoingRefused.length > 12) state.outgoingRefused.shift();
@@ -1120,9 +1210,32 @@ var DLTChatInputChanged = function () {};
         // The native roster's LocalPlayer marker also identifies server-returned
         // history/HUD rows that lack the local-only SenderLocalClient snippet.
         if (identity && identity.local === true) role = 'self';
-        var freshText = value !== row.__dltEchoObservedText;
+        var freshText = value !== row.__dltEchoObservedText ||
+            (nativeId && row.__dltEchoNativeId && nativeId !== row.__dltEchoNativeId);
         row.__dltEchoObservedText = value;
-        checkEcho(value, channel, role, freshText);
+        if (nativeId || freshText) row.__dltEchoNativeId = nativeId;
+        if (freshText && value && !quick) audit('row-' + role, null, channel || 'unknown');
+        // Some native rows paint the message before ChannelName or the local identity.
+        // Arm a retry only against the exact outstanding part present at first sight.
+        // A later submission with the same text must never revive an older row.
+        if (freshText) {
+            row.__dltEchoPending = null;
+            if (!quick && value && kind !== 'hud' && (role !== 'self' || !channel) && state.echoes.length) {
+                var pending = state.echoes.filter(function (e) { return !e.checked && e.text === value && Date.now() - e.at < 8000; });
+                if (pending.length === 1) row.__dltEchoPending = { id:pending[0].id, part:pending[0].part, at:pending[0].at, session:state.session };
+            }
+        }
+        var retryEcho = false, ticket = row.__dltEchoPending;
+        if (!freshText && ticket) {
+            if (ticket.session !== state.session || Date.now() - ticket.at >= 8000 || quick) row.__dltEchoPending = null;
+            else if (role === 'self' && (channel === 'team' || channel === 'party' || channel === 'all')) {
+                retryEcho = state.echoes.some(function (e) {
+                    return !e.checked && e.id === ticket.id && e.part === ticket.part && e.at === ticket.at && e.text === value;
+                });
+                row.__dltEchoPending = null;
+            }
+        }
+        checkEcho(value, channel, role, !quick && (freshText || retryEcho));
         var scope = state.config.incomingScope === 'teammates' ? 'teammates' : 'all_players';
         var receiveTarget = state.config.incomingTargetLanguage || 'zh-Hans';
         var targetKey = receiveTarget === 'custom' ? [receiveTarget, state.config.incomingCustomLanguage || '', state.config.incomingCustomLanguageCode || ''].join('|') : receiveTarget;
@@ -1202,6 +1315,7 @@ var DLTChatInputChanged = function () {};
                 created: Date.now(), nativeId: nativeId, targetKey: targetKey, wantsTranslation: translateWanted, revision: 0, done: !translateWanted, translation: '', stage: '', views: [],
                 heroCorrectionToken: correctionToken };
             state.records.push(record); state.recordsById[record.id] = record;
+            if (translateWanted) audit('receive-queued', record.id, channel || 'unknown');
             state.outbox.push({ id: record.id, text: value, sender: sender, channel: channel, contextOnly: !translateWanted });
         }
         if (!record.nativeId && nativeId) record.nativeId = nativeId;
@@ -2745,6 +2859,10 @@ var DLTChatInputChanged = function () {};
             var translated = nativeLabelText(record);
             var layoutChanged = text(label) !== translated || label.visible === false;
             updateLabel(label, translated); label.visible = true; label.style.opacity = String(appearance().opacity / 100);
+            if (layoutChanged && !record.historyWritten) {
+                record.historyWritten = true;
+                audit('chat-written', record.id, record.channel || 'unknown', null, null, null, null, Math.max(0, Date.now() - record.created));
+            }
             if (layoutChanged && view.kind === 'regular') revealLatestTranslation(row, label);
         }
         state.metrics.rendered++;
@@ -2876,7 +2994,12 @@ var DLTChatInputChanged = function () {};
                 showLocalToast('发送语言已切换为 '+payload.sendLanguage.label, false);
             state.sendLanguageRevision = revision;
         }
-        if (Array.isArray(payload.sendHotkeys)) captureVersionedHotkeys(payload.sendHotkeys);
+        if (state.config.outgoingHotkey === 'Enter' && payload.localChatRevision !== 1) {
+            if (!state.p0Mismatch) showLocalToast('同频后台版本不匹配，已暂停翻译发送', false);
+            state.p0Mismatch = true; state.pendingHotkey = null;
+            state.hotkeySeen = Math.max(state.hotkeySeen, payload.hotkey || 0);
+        }
+        else if (Array.isArray(payload.sendHotkeys)) captureVersionedHotkeys(payload.sendHotkeys);
         else if (payload.hotkey && payload.hotkey > state.hotkeySeen) {
             // Do not mark the chord as seen yet: captureOutgoing retries while the sendable
             // outcome is still unknown, and only then advances hotkeySeen.
@@ -2892,6 +3015,8 @@ var DLTChatInputChanged = function () {};
             var result = results[i];
             var record = state.recordsById[result.id];
             if (!record) continue;
+            if (!record.done && result.done) audit(result.text || record.translation ? 'receive-result' : 'receive-empty',
+                record.id, record.channel || 'unknown', null, null, null, null, Math.max(0, Date.now() - record.created));
             record.done = record.done || result.done;
             if (result.revision > record.revision && result.text) {
                 record.revision = result.revision; record.translation = result.text; record.stage = result.stage; queueRender(record);
@@ -3068,7 +3193,7 @@ var DLTChatInputChanged = function () {};
         var forceUpdate = state.forcePoll;
         state.forcePoll = false;
         var messages = state.outbox.slice(0, 8);
-        var payload = { clientVersion: CLIENT_VERSION, clientBuildId: BUILD_ID, multipartSupported: true, displayPreviewSupported: true, settingsBackgroundSupported: true, session: state.session, seq: ++state.seq, messages: messages, poll: ids,
+        var payload = { localChatRevision: 1, clientVersion: CLIENT_VERSION, clientBuildId: BUILD_ID, multipartSupported: true, displayPreviewSupported: true, settingsBackgroundSupported: true, session: state.session, seq: ++state.seq, messages: messages, poll: ids,
             openSettings: state.openSettings, metrics: wantMetrics ? state.metrics : null,
             chatOpen: chatOpen, chatChannel: nativeChannel(), settingsOpen: settingsOpen, hotkeySeen: state.hotkeySeen, deepSeekNoticeSeen: state.deepSeekSeen || 0, outgoing: state.outgoingQueue.slice(0, 3),
             outgoingSent: state.outgoingSent.slice(0, 12), outgoingPartAcks: state.outgoingPartAcks.slice(0, 12), outgoingWaiting: waiting.slice(0, 12),

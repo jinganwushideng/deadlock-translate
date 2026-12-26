@@ -98,6 +98,14 @@ function processOutgoing() {
     for (var i = 0; i < keys.length; i++) {
         var job = state.outgoingKnown[keys[i]], result = job.result;
         if (job.done) continue;
+        if (job.guarded && !job.nextPart && now >= job.until) {
+            refuseOutgoing(job.id, job, 'timeout'); job.result = null;
+            audit('send-failed', job.id, job.channel, 'timeout'); continue;
+        }
+        if (job.guarded && !job.reported && now - job.created > 750) {
+            job.reported = true;
+            if (state.latestGuarded === job.id) showLocalToast(!result || result.state === 'queued' || result.state === 'translating' ? '正在翻译…' : '译文就绪，等待安全提交', false);
+        }
         if (now - job.created > ((job.timeoutSeconds || state.config.outgoingTimeoutSeconds) + 5) * 1000) { queueCaptured(job); refuseOutgoing(job.id, job, 'timeout'); job.result = null; audit('send-failed', job.id, job.channel, 'timeout'); continue; }
         // A user reopen cancels automatic closing, not the captured task.
         if (job.capture && idle && now >= state.nativeSettleUntil && now - state.nativeClosedAt >= 250 && (!state.closeWatch || state.closeWatch.confirmed && state.closeWatch.confirmedTurn < state.turn)) { queueCaptured(job); continue; }
@@ -109,7 +117,13 @@ function processOutgoing() {
         if (parts < 1 || parts > 8 || part < 0 || part >= parts || part % 1 || parts % 1) continue;
         if (job && part !== (job.nextPart || 0)) continue;
         if (!job || job.done) continue;
-        if (result.state === 'failed') { job.done = true; audit('send-failed', result.id, result.channel); continue; }
+        if (result.channel !== job.channel) {
+            audit('send-failed', job.id, job.channel, 'channel-mismatch');
+            refuseOutgoing(job.id, job, 'channel-fault'); continue;
+        }
+        if (result.state === 'failed') { job.done = true; audit('send-failed', result.id, result.channel);
+            if (job.guarded) showLocalToast('发送失败，请到最近发送查看原文', false);
+            continue; }
         if (!state.config.outgoingEnabled) { refuseOutgoing(result.id, job, 'disabled'); continue; }
         if ((['ready','waiting_channel','waiting_input'].indexOf(result.state) < 0) || job.attempted || Date.now() < state.nextSendAt) continue;
         if (result.channel !== 'team' && result.channel !== 'all' && result.channel !== 'party') { job.done = true; continue; }
@@ -170,6 +184,8 @@ function processOutgoing() {
                 if (parts > 1) state.outgoingPartAcks.push({ id: result.id, part: part }); else state.outgoingSent.push(result.id);
                 job.nextPart = part + 1;
                 audit('send-submitted', result.id, result.channel, null, part);
+                if (job.guarded && state.latestGuarded === job.id && part + 1 >= parts)
+                    showLocalToast((job.channel === 'team' ? '友军' : job.channel === 'party' ? '小队' : '全体') + ' · 已提交，等待本地回显', false);
                 outgoingStatus(job, part, 'dispatched');
                 state.echoes.push({ id: result.id, part: part, text: normalized(payload.value), channel: result.channel, at: Date.now(), checked: false });
                 while (state.echoes.length > 32) finishEcho(state.echoes.shift(), 'echo_unobserved', 'capacity');
@@ -193,7 +209,11 @@ function finishEcho(echo, status, reason) {
     echo.checked = true;
     var job = state.outgoingKnown[echo.id];
     if (job) outgoingStatus(job, echo.part, status, reason);
-    audit(status === 'echo_observed' ? 'send-echo-observed' : 'send-echo-unobserved', echo.id, echo.channel, null, echo.part);
+    audit(status === 'echo_observed' ? 'send-echo-observed' : 'send-echo-unobserved', echo.id, echo.channel, reason, echo.part, null, null, Math.max(0, Date.now() - echo.at));
+    if (state.latestGuarded === echo.id && job && job.guarded && !settingsVisible()) {
+        if (reason === 'channel-mismatch') showLocalToast('回显频道不同，已暂停发送', false);
+        else if (job.done && !inputOpen()) showLocalToast(status === 'echo_observed' ? '已看到自己的消息' : '已提交，未确认回显，勿重复发送', false);
+    }
 }
 function expireEchoes() {
     var now = Date.now();
@@ -203,7 +223,18 @@ function expireEchoes() {
 // A local row is observation only. Repeated identical bodies cannot identify
 // a unique task/part, including duplicate chat/HUD views of the same row.
 function checkEcho(value, channel, role, freshText) {
-    if (!freshText || role !== 'self' || ['team','all','party'].indexOf(channel) < 0) return;
+    if (!freshText || role !== 'self') return;
+    if (['team','all','party'].indexOf(channel) < 0) {
+        var hints = state.echoes.filter(function (x) { return !x.checked && Date.now() - x.at < 8000 && x.text === value; });
+        if (hints.length === 1) {
+            var hint = hints[0], key = channel === 'hud' ? 'echo-hud-only' : 'echo-label-unknown';
+            if (!hint[key]) {
+                hint[key] = true;
+                audit(key, hint.id, hint.channel, null, hint.part, null, null, Math.max(0, Date.now() - hint.at));
+            }
+        }
+        return;
+    }
     var matches = state.echoes.filter(function (x) { return Date.now() - x.at < 8000 && x.text === value; });
     if (matches.length !== 1) {
         for (var i = 0; i < matches.length; i++) finishEcho(matches[i], 'echo_unobserved', 'ambiguous');
@@ -218,6 +249,9 @@ function checkEcho(value, channel, role, freshText) {
 }
 function refuseOutgoing(id, job, reason) {
     if (job.refused) return;
+    if (job.guarded) showLocalToast(reason === 'timeout' ? '消息已过期，已停止发送' :
+        reason === 'channel-fault' ? '频道不一致，已停止发送' :
+        reason === 'submit-error' ? '提交结果未知，请先检查聊天记录' : '发送中止，请查看最近发送', false);
     job.refused = true; job.done = true;
     state.outgoingRefused.push({ id: id, reason: reason });
     while (state.outgoingRefused.length > 12) state.outgoingRefused.shift();

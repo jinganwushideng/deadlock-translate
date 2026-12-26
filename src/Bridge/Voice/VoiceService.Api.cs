@@ -183,7 +183,7 @@ internal sealed partial class VoiceService
                         bool enoughForDraft = !profile.Realtime || text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length >= 3 ||
                             text.Count(c => c is >= '\u3400' and <= '\u9fff' or >= '\u3040' and <= '\u30ff' or >= '\uac00' and <= '\ud7a3') >= 5;
                         AcceptTranscript(text, language, part, !final, false, turn.Utterance,
-                            generation, selected.Translation == "none" ? selected with { Translation = "fast" } : selected,
+                            generation, !config.ApiOnly && selected.Translation == "none" ? selected with { Translation = "fast" } : selected,
                             new VoiceTrace(Utterance: turn.Utterance, Language: language),
                             workerToken, null, cloud: true, allowDraftTranslation: enoughForDraft);
                     }

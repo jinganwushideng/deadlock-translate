@@ -4,14 +4,22 @@ using System.Text.Json;
 using System.Threading.Channels;
 
 namespace DeadlockTranslate;
-public record Incoming(string Id, string Text, string Sender = "", string Channel = "",bool ContextOnly=false);
-public record JobView(string Id,string Text,string Stage,int Revision,bool Done,string? Error,double ElapsedMs);
+public record Incoming(string Id, string Text, string Sender = "", string Channel = "",bool ContextOnly=false,bool IsSelf=false);
+public record JobView(string Id,string Text,string Stage,int Revision,bool Done,string? Error,double ElapsedMs)
+{
+    // The paired v1 client renders only non-empty revisions. Send a fixed
+    // status there while leaving the job, memo, history and logs free of it.
+    internal JobView ForGame()=>Done && Stage=="failed" && Text.Length==0
+        ? this with {Text="〔同频 · 翻译失败〕",Revision=Math.Max(1,Revision),Error="翻译失败"}
+        : this;
+}
 public record ReceiveScheduling(int Threshold,int Unfinished,bool Burst,int FastLimit,int QualityLimit);
 public sealed class JobState(Incoming input, long created) {
     public Incoming Input { get; } = input;
     public long Created { get; } = created;
     public JobView View { get; set; } = new(input.Id,"","pending",0,false,null,0);
     public int Remaining { get; set; }
+    internal bool CanEscalate {get;set;}
     public string[] Context { get; set; } = [];
     public Settings Config { get; set; } = new();
     public CancellationToken SessionToken { get; set; }
@@ -83,7 +91,7 @@ public sealed class JobEngine : IAsyncDisposable {
                 var now = Environment.TickCount64;
                 var channel = input.Channel is "team" or "all" or "party" ? input.Channel : "";
                 var context = history.Recent(currentSession,channel,6,60);
-                var job = new JobState(input, now) {Config=packetSettings??config.Current, SessionToken=session.Token, Context=context};
+                var job = new JobState(input, now) {Config=config.Routes(packetSettings??config.Current), SessionToken=session.Token, Context=context};
                 jobs.Add(job);
                 history.Add(currentSession,channel,input.Text);
                 if(input.ContextOnly||!job.Config.Enabled||TranslationLanguages.SkipChineseIncoming(input.Text,job.Config)) { job.View=job.View with{Done=true,Stage="skipped"}; continue; }
@@ -103,8 +111,17 @@ public sealed class JobEngine : IAsyncDisposable {
                     continue;
                 }
                 var wantFast = job.Config.Mode != "quality"; var wantQuality = job.Config.Mode != "fast";
+                if(job.Config.Mode=="smart"){
+                    var shortCall=TacticalChat.Simple(input.Text);
+                    var hasModel=config.Secret("llm").Length>0;
+                    var canFast=TranslationLanguages.Incoming(job.Config).ServiceCode!=null;
+                    wantFast=canFast;
+                    wantQuality=!canFast || (!shortCall && hasModel);
+                    job.CanEscalate=shortCall && hasModel && canFast;
+                    log?.Record("translation",LogKind.TacticalRoute,new(Stage:shortCall?"smart-short":"smart-complex",Flag:wantQuality));
+                }
                 if(wantFast) job.FastChat=translator.PrepareIncomingRosterChat(input.Text,job.Config,namesOnly:false,roster);
-                if(wantQuality) job.QualityChat=qualityChat;
+                if(wantQuality || job.CanEscalate) job.QualityChat=qualityChat;
                 if(job.FastChat!=null||job.QualityChat!=null)job.RosterSettingsRevision=packetRevision??config.Snapshot().Revision;
                 job.Remaining=(wantFast?1:0)+(wantQuality?1:0);
                 unfinishedReceive++;
@@ -136,6 +153,8 @@ public sealed class JobEngine : IAsyncDisposable {
                     var (currentSettings,currentRevision)=config.Snapshot();
                     var settings=!currentSettings.HeroNameCorrection&&job.Config.HeroNameCorrection
                         ?job.Config with{HeroNameCorrection=false}:job.Config;
+                    if(!isQuality && (currentSettings.ModelOnly || settings.ModelOnly))
+                        throw new InvalidOperationException(ConfigStore.DisabledTranslator);
                     var packetChat=isQuality?job.QualityChat:job.FastChat;
                     if(isQuality)job.QualityChat=null;else job.FastChat=null;
                     var termRevision=translator.TermRevision;
@@ -145,7 +164,10 @@ public sealed class JobEngine : IAsyncDisposable {
                     var cacheKey = new FastCacheKey(Interlocked.Read(ref cacheEpoch),termRevision,settings.HeroNameCorrection,
                         settings.FastProvider,settings.BilingualNames,settings.ChineseNameStyle,
                         TranslationLanguages.Incoming(settings),job.Input.Text,preparedInput);
-                    if(!isQuality && fastCache.TryGetValue(cacheKey,out var hit) && hit.Until>Environment.TickCount64) result=hit.Value;
+                    if(!isQuality && fastCache.TryGetValue(cacheKey,out var hit) && hit.Until>Environment.TickCount64) {
+                        result=hit.Value;
+                        if(settings.Mode=="smart")log?.Record("translation",LogKind.TacticalRoute,new(Stage:"smart-cached"));
+                    }
                     else {
                         var request=isQuality
                             ? translator.Quality(job.Input.Text,job.Context,settings,ct.Token,packetChat)
@@ -173,17 +195,42 @@ public sealed class JobEngine : IAsyncDisposable {
             }
         } catch(OperationCanceledException) { }
     }
+    private static bool Unchanged(string source,string translated)
+    {
+        // Ignore cosmetic sentence endings only. Keep the interior intact
+        // (lane coordinates, timers, bilingual names and player mentions).
+        static string Key(string s)=>OutgoingService.NormalizeLine(s).TrimEnd(' ','.','。','!','！','?','？','…','~','～');
+        return string.Equals(Key(source),Key(translated),StringComparison.OrdinalIgnoreCase);
+    }
     private void Complete(JobState job,bool isQuality,string? text,string? error,HttpRequestException? httpFailure=null,string? failureType=null,LogReason? outputReason=null) {
         var providerFailure=httpFailure as ProviderRequestException;
         var reason=error==null?LogReason.None:providerFailure?.Reason??outputReason??(error.Contains("超时")?LogReason.Timeout:httpFailure?.StatusCode==System.Net.HttpStatusCode.TooManyRequests?LogReason.RateLimit:httpFailure?.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden?LogReason.Unauthorized:httpFailure!=null?LogReason.Network:LogReason.Other);
         lock(gate) {
             if(job.SessionToken.IsCancellationRequested || !jobs.TryGetValue(job.Input.Id,out var current) || !ReferenceEquals(current,job) || job.Remaining==0) return;
             log?.Record("translation",error==null?LogKind.TranslationCompleted:LogKind.TranslationFailed,new(Reason:reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Provider:isQuality?"quality":job.Config.FastProvider,Stage:(httpFailure as ProviderNetworkException)?.Stage??providerFailure?.Stage??(isQuality?"quality":"fast"),HttpStatus:(int?)httpFailure?.StatusCode,FailureType:failureType,ElapsedMs:Environment.TickCount64-job.Created,NetworkError:httpFailure==null?null:ProviderNetworkFailure.Code(httpFailure),SocketError:httpFailure==null?null:(int?)ProviderNetworkFailure.SocketCode(httpFailure)));
+            // One fallback, only for short smart calls. Never retry chargeable work.
+            if(!isQuality && job.CanEscalate && error!=null && !shutdown.IsCancellationRequested) {
+                job.CanEscalate=false;
+                if(config.Current.Mode=="smart" && config.Secret("llm").Length>0 && quality.Writer.TryWrite(job)){
+                    log?.Record("translation",LogKind.TacticalRoute,new(Stage:"smart-fallback"));
+                    return;
+                }
+            }
             var v=job.View; job.Remaining=Math.Max(0,job.Remaining-1);
-            if(text != null && (isQuality || v.Stage != "quality")) v=v with{Text=text,Stage=isQuality?"quality":"fast",Revision=v.Revision+1,Error=null};
+            if(job.Config.Mode=="smart" && v.Text.Length!=0) {
+                // Do not replace a readable fast line long after the fight has moved on.
+                if(isQuality && Environment.TickCount64-job.Created>6000)text=null;
+                if(error!=null)error=null;
+            }
+            if(text != null && (isQuality || v.Stage != "quality")) {
+                bool duplicate=Unchanged(job.Input.Text,text);
+                if(!duplicate)v=v with{Text=text,Stage=isQuality?"quality":"fast",Revision=v.Revision+1,Error=null};
+                else if(v.Text.Length==0)v=v with{Stage="skipped",Error=null};
+            }
             if(error != null && v.Stage != "quality") v=v with{Error=error};
+            if(job.Remaining==0 && v.Text.Length==0 && v.Error!=null) v=v with{Stage="failed"};
             job.View=v with{Done=job.Remaining==0,ElapsedMs=Environment.TickCount64-job.Created};
-            if(job.Remaining==0) { unfinishedReceive--; completed++; if(job.View.Text.Length==0) failed++;ApplyReceiveLimits(); }
+            if(job.Remaining==0) { unfinishedReceive--; completed++; if(job.View.Text.Length==0 && job.View.Stage!="skipped") failed++;ApplyReceiveLimits(); }
         }
     }
     public async ValueTask DisposeAsync() { config.Changed-=UpdateLimits;shutdown.Cancel(); session.Cancel(); await Task.WhenAll(workers); shutdown.Dispose(); session.Dispose(); }
