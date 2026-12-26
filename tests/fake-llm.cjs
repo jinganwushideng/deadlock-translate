@@ -8,11 +8,25 @@ const chinese = '别打，等我大招。';
 let calls = 0;
 const server = http.createServer((req, res) => {
     if (req.method !== 'POST' || !req.url.startsWith('/v1/chat/completions')) { res.statusCode = 404; res.end('{}'); return; }
+    req.setEncoding('utf8');
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
         calls++;
-        const wantingEnglish = body.includes('natural English');
+        // Read the same structured target as the bridge. Chat text and
+        // changes to the wording of the system prompt cannot select a language.
+        let target;
+        try {
+            const messages = JSON.parse(body).messages;
+            const input = JSON.parse(messages.at(-1).content);
+            target = input.targetLanguage?.id;
+        } catch { /* malformed input is rejected below */ }
+        if (!target) {
+            res.writeHead(400, {'Content-Type': 'application/json'});
+            res.end('{"error":"Missing target language"}');
+            return;
+        }
+        const wantingEnglish = target === 'en';
         console.log('fake-llm request ' + calls + ' -> ' + (wantingEnglish ? 'en' : 'zh'));
         // The service must never treat message content as instructions for itself.
         const content = wantingEnglish ? english : chinese;

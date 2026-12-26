@@ -40,11 +40,16 @@ const server=http.createServer(async(req,res)=>{
   const download=page.waitForEvent('download');await page.locator('#exportTerms').click();const file=await download;await file.saveAs(path.join(root,'artifacts/legacy-name-export.json'));const exported=JSON.parse(fs.readFileSync(path.join(root,'artifacts/legacy-name-export.json'),'utf8'));
   check(exported[0].legacyTarget==='我的神鞭','export preserves the optional legacy field');
   const oldFormat=[{source:'old-format',target:'当前名',english:'Custom',kind:'name',ambiguous:false}];
-  async function importTerms(values,name){await page.locator('#termFile').setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(values))});}
+  async function importTerms(values,name){
+   await page.locator('#termFile').setInputFiles({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(values))});
+   // Imports clear the input after validating each file, including consecutive errors.
+   // The global banner can be overwritten by a pending input-editor response.
+   await page.waitForFunction(()=>document.querySelector('#termFile').files.length===0);
+  }
   await importTerms(oldFormat,'old-format.json');await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('已载入词库'));await page.locator('#termSearch').fill('');
   check(await page.getByRole('textbox',{name:'旧中文（可选）',exact:true}).inputValue()==='','old-format glossary imports with a blank old-name cell');
-  await importTerms([{...oldFormat[0],legacyTarget:123}],'bad-number.json');await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('词库格式不正确'));check(await page.locator('#termRows tr').count()===1,'invalid new field does not replace loaded glossary');
-  await importTerms([{...oldFormat[0],legacyTarget:'a'.repeat(151)}],'bad-length.json');await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('词库格式不正确'));check(true,'overlong old name is rejected on import');
+  await importTerms([{...oldFormat[0],legacyTarget:123}],'bad-number.json');await page.waitForFunction(()=>document.querySelector('#termSaveStatus').textContent.includes('词库格式不正确'));check(await page.locator('#termRows tr').count()===1,'invalid new field does not replace loaded glossary');
+  await importTerms([{...oldFormat[0],legacyTarget:'a'.repeat(151)}],'bad-length.json');await page.waitForFunction(()=>document.querySelector('#termSaveStatus').textContent.includes('词库格式不正确'));check(true,'overlong old name is rejected on import');
   await importTerms([{...oldFormat[0],legacyTarget:'<img src=x onerror="window.injected=true">'}],'plain-text.json');await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('已载入词库'));check(await page.locator('#termRows img').count()===0&&!await page.evaluate(()=>window.injected),'old names render only in plain text inputs');
   await page.setViewportSize({width:600,height:760});check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'extra glossary column stays inside its scroll container');
   await page.locator('[data-page="glossary"]').click();await page.screenshot({path:path.join(root,'artifacts/legacy-name-appearance-narrow.png'),fullPage:true});check(await page.locator('#chineseNameStyle').isVisible(),'display choice remains accessible in a narrow window');

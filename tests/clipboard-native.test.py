@@ -3,7 +3,7 @@ import ctypes as c,json,pathlib,subprocess,uuid
 from ctypes import wintypes as w
 root=pathlib.Path(__file__).resolve().parents[1]
 output=root/'artifacts'/('clipboard-native-'+uuid.uuid4().hex[:8]);output.mkdir(parents=True)
-subprocess.run(['dotnet','build',str(root/'tests/BuildCatalogTests'),'-c','Release','--no-restore'],check=True)
+subprocess.run(['dotnet','build',str(root/'tests/BuildCatalogTests'),'-c','Release'],check=True)
 user=c.WinDLL('user32',use_last_error=True);kernel=c.WinDLL('kernel32',use_last_error=True)
 user.GetProcessWindowStation.restype=w.HANDLE
 user.CreateWindowStationW.argtypes=[w.LPCWSTR,w.DWORD,w.DWORD,c.c_void_p];user.CreateWindowStationW.restype=w.HANDLE
@@ -40,7 +40,13 @@ try:
  command=c.create_unicode_buffer(subprocess.list2cmdline([str(executable),'--clipboard-child',str(output),name]))
  if not kernel.CreateProcessW(str(executable),command,None,None,False,0x08000000,None,str(root),c.byref(startup),c.byref(process)):raise c.WinError(c.get_last_error())
  try:
-  if kernel.WaitForSingleObject(process.process,45000)!=0:raise TimeoutError('Private clipboard test did not finish')
+  if kernel.WaitForSingleObject(process.process,45000)!=0:
+   # Only the child created above can hold this handle. Do not leave its
+   # private clipboard station alive if the test times out.
+   kernel.TerminateProcess.argtypes=[w.HANDLE,w.UINT]
+   if not kernel.TerminateProcess(process.process,1):raise c.WinError(c.get_last_error())
+   kernel.WaitForSingleObject(process.process,3000)
+   raise TimeoutError('Private clipboard test did not finish')
   code=w.DWORD();kernel.GetExitCodeProcess(process.process,c.byref(code))
   if code.value:raise RuntimeError(f'Private clipboard child exited {code.value:#x}; evidence: {output}')
  finally:kernel.CloseHandle(process.thread);kernel.CloseHandle(process.process)
