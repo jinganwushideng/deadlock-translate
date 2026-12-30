@@ -42,6 +42,9 @@ public sealed partial class Terms
         @"(?:[a-z][a-z0-9+.-]*://|www\.)[^\s，。！？、；]+|[@#][\p{L}\p{N}_]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
 
+    private bool IsPersonal(Snapshot snapshot, Term term) =>
+        snapshot.Exact.TryGetValue(term.Source, out var exact) && exact != defaultTerms.GetValueOrDefault(term.Source);
+
     public OutgoingTermHint[] DetectOutgoingHints(string text, Settings settings, TermIcons icons, int limit = 6)
     {
         if (!settings.Enabled || !settings.OutgoingEnabled || !settings.OutgoingTermHints ||
@@ -50,6 +53,7 @@ public sealed partial class Terms
         var snapshot = ForSettings(settings);
         var matches = new List<(int Start, int Length, Term Term, bool Personal)>();
         var identifiers = DraftIdentifiers.Matches(text);
+        var inputDevices = IsInputDeviceChat(text);
         bool IsIdentifier(int start, int length) => identifiers.Any(m => start < m.Index + m.Length && m.Index < start + length);
         Span<char> initials = stackalloc char[text.Length];
         int initialsUsed = 0;
@@ -61,8 +65,8 @@ public sealed partial class Terms
             foreach (var term in snapshot.DraftCandidates[key])
             {
                 if (!text.Contains(term.Source, StringComparison.OrdinalIgnoreCase)) continue;
-                var personal = snapshot.Exact.TryGetValue(term.Source, out var exact) &&
-                    exact != defaultTerms.GetValueOrDefault(term.Source);
+                if (ControllerAlias(term, inputDevices)) continue;
+                var personal = IsPersonal(snapshot, term);
                 foreach (var match in snapshot.Matcher(term.Source).EnumerateMatches(text))
                 {
                     if (IsIdentifier(match.Index, match.Length)) continue;
@@ -70,9 +74,7 @@ public sealed partial class Terms
                     {
                         if (!ItemCallout(snapshot, text, match.Index, match.Length, true)) continue;
                     }
-                    else if (term.Ambiguous && (!IsStandalone(term, text, match.Index, match.Length) &&
-                        !HasGameContextAt(text, match.Index, match.Length) &&
-                        !(term.OutgoingStandalone && HeroNameCorrection.HasLoadoutContext(text.AsSpan(match.Index + match.Length), snapshot.Protection, true))))
+                    else if (!ResolvesAmbiguity(snapshot, term, text, match.Index, match.Length, outgoing: true, draft: true))
                         continue;
                     matches.Add((match.Index, match.Length, term, personal));
                 }

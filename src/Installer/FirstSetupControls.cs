@@ -4,20 +4,20 @@ namespace DeadlockTranslate.Setup;
 
 internal static class FirstSetupColors
 {
-    internal static readonly Color Shell = Color.FromArgb(27, 27, 27);
-    internal static readonly Color Sidebar = Color.FromArgb(23, 26, 28);
-    internal static readonly Color Card = Color.FromArgb(41, 40, 39);
-    internal static readonly Color Inset = Color.FromArgb(53, 52, 52);
-    internal static readonly Color Field = Color.FromArgb(25, 25, 25);
-    internal static readonly Color Border = Color.FromArgb(115, 111, 105);
-    internal static readonly Color Ink = Color.FromArgb(247, 239, 222);
-    internal static readonly Color Soft = Color.FromArgb(205, 198, 182);
-    internal static readonly Color Slate = Color.FromArgb(68, 80, 87);
-    internal static readonly Color SlateLine = Color.FromArgb(144, 162, 170);
-    internal static readonly Color Primary = Color.FromArgb(234, 224, 203);
-    internal static readonly Color PrimaryHover = Color.FromArgb(254, 243, 222);
-    internal static readonly Color Brass = Color.FromArgb(209, 175, 116);
-    internal static readonly Color Error = Color.FromArgb(255, 177, 155);
+    internal static readonly Color Shell = Color.FromArgb(28, 27, 32);
+    internal static readonly Color Sidebar = Color.FromArgb(19, 18, 22);
+    internal static readonly Color Card = Color.FromArgb(41, 39, 44);
+    internal static readonly Color Inset = Color.FromArgb(64, 59, 62);
+    internal static readonly Color Field = Color.FromArgb(22, 21, 25);
+    internal static readonly Color Border = Color.FromArgb(101, 89, 79);
+    internal static readonly Color Ink = Color.FromArgb(255, 242, 217);
+    internal static readonly Color Soft = Color.FromArgb(211, 201, 187);
+    internal static readonly Color Slate = Color.FromArgb(82, 55, 49);
+    internal static readonly Color SlateLine = Color.FromArgb(220, 152, 103);
+    internal static readonly Color Primary = Color.FromArgb(255, 180, 103);
+    internal static readonly Color PrimaryHover = Color.FromArgb(255, 211, 153);
+    internal static readonly Color Brass = Color.FromArgb(237, 172, 112);
+    internal static readonly Color Error = Color.FromArgb(255, 175, 160);
 }
 
 internal static class InstallerTrim
@@ -94,7 +94,14 @@ internal sealed class FirstSetupFlow : FlowLayoutPanel
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         base.OnPaintBackground(e);
-        if (surface) InstallerTrim.DrawPanel(e.Graphics, ClientRectangle, FirstSetupColors.Border);
+        if (surface && Width>3 && Height>3)
+        {
+            e.Graphics.Clear(Parent?.BackColor ?? FirstSetupColors.Shell);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var plate = InstallerColors.Rounded(new Rectangle(0,0,Width-1,Height-1),LogicalToDeviceUnits(10));
+            using var fill = new SolidBrush(BackColor);
+            e.Graphics.FillPath(fill,plate);
+        }
     }
 
     internal void FitWidth(int width)
@@ -117,6 +124,9 @@ internal sealed class FirstSetupFlow : FlowLayoutPanel
                         break;
                     case FirstSetupGrid grid:
                         grid.FitWidth(inner);
+                        break;
+                    case DecisionRow decision:
+                        decision.FitWidth(inner);
                         break;
                     case FirstSetupRadio:
                         child.Width = inner;
@@ -218,55 +228,42 @@ internal sealed class FirstSetupRule : Control
     }
 }
 
+
 internal sealed class FirstSetupRadio : RadioButton
 {
+    internal bool Caution;
+    bool hover;
+
     internal FirstSetupRadio(int height)
     {
         Height = height;
         AutoSize = false;
+        Appearance = Appearance.Button;
         Cursor = Cursors.Hand;
         SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
     }
 
+    protected override void OnMouseEnter(EventArgs e) { hover=true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover=false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnPaint(PaintEventArgs e)
     {
-        var bounds = new Rectangle(0, 0, Width - 1, Height - 1);
-        if (bounds.Width < 2 || bounds.Height < 2) return;
-        var selected = Checked;
-        using var outline = InstallerTrim.Ticket(bounds, LogicalToDeviceUnits(5));
-        using var fill = new SolidBrush(selected ? Enabled ? FirstSetupColors.Slate : FirstSetupColors.Inset : FirstSetupColors.Field);
-        using var border = new Pen(selected ? FirstSetupColors.SlateLine : FirstSetupColors.Border);
-        e.Graphics.FillPath(fill, outline);
-        e.Graphics.DrawPath(border, outline);
-        var text = Enabled ? FirstSetupColors.Ink : FirstSetupColors.Soft;
-        var glyphX = LogicalToDeviceUnits(17);
-        var radius = LogicalToDeviceUnits(6);
-        var y = Height / 2;
-        using var pen = new Pen(selected ? FirstSetupColors.Brass : FirstSetupColors.Border);
-        Point[] diamond = [new(glyphX - radius, y), new(glyphX, y - radius), new(glyphX + radius, y), new(glyphX, y + radius)];
-        e.Graphics.DrawPolygon(pen, diamond);
-        if (selected)
-        {
-            using var mark = new SolidBrush(FirstSetupColors.Brass);
-            e.Graphics.FillPolygon(mark, diamond);
-        }
-        var offset = LogicalToDeviceUnits(30);
-        using var emphasis = selected ? new Font(Font, FontStyle.Bold) : null;
-        TextRenderer.DrawText(e.Graphics, Text, emphasis ?? Font, new Rectangle(offset, 0, Math.Max(1, Width - offset - radius), Height),
-            text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(bounds, -3, -3), text, fill.Color);
-    }
-}
-
-internal sealed class FirstSetupCheck : CheckBox
-{
-    internal FirstSetupCheck()
-    {
-        AutoSize = true;
-        FlatStyle = FlatStyle.Flat;
-        FlatAppearance.CheckedBackColor = FirstSetupColors.Card;
-        ForeColor = FirstSetupColors.Ink;
-        Cursor = Cursors.Hand;
+        if (Width < 6 || Height < 6) return;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent?.BackColor ?? FirstSetupColors.Card);
+        var bounds = new Rectangle(1, 1, Width - 3, Height - 3);
+        bool active = Checked && Enabled;
+        var color = active ? FirstSetupColors.Field : FirstSetupColors.Soft;
+        var surface = Checked ? !Enabled ? FirstSetupColors.Inset : Caution ? FirstSetupColors.Error :
+            hover ? FirstSetupColors.PrimaryHover : FirstSetupColors.Primary :
+            hover && Enabled ? FirstSetupColors.Inset : FirstSetupColors.Field;
+        using var outline = InstallerColors.Rounded(bounds, LogicalToDeviceUnits(6));
+        using var fill = new SolidBrush(surface);
+        g.FillPath(fill, outline);
+        using var emphasis = Checked ? new Font(Font, FontStyle.Bold) : null;
+        TextRenderer.DrawText(g, Text, emphasis ?? Font, bounds, color, TextFormatFlags.VerticalCenter |
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(bounds, -3, -3), color, fill.Color);
     }
 }
 
@@ -302,16 +299,8 @@ internal sealed class FirstSetupProgress : Control
             var active = i == current;
             var font = active ? activeFont : Font;
             var color = active ? FirstSetupColors.Ink : FirstSetupColors.Soft;
-            using var fill = new SolidBrush(active ? FirstSetupColors.Slate : i < current ? FirstSetupColors.Card : FirstSetupColors.Shell);
-            using var border = new Pen(active ? FirstSetupColors.SlateLine : FirstSetupColors.Border);
-            using var ticket = InstallerTrim.Ticket(bounds, LogicalToDeviceUnits(5));
-            e.Graphics.FillPath(fill, ticket);
-            e.Graphics.DrawPath(border, ticket);
-            if (active)
-            {
-                using var brass = new Pen(FirstSetupColors.Brass, LogicalToDeviceUnits(2));
-                e.Graphics.DrawLine(brass, bounds.Left + gap, bounds.Bottom - 3, bounds.Right - gap, bounds.Bottom - 3);
-            }
+            using var rule = new Pen(active ? FirstSetupColors.Primary : FirstSetupColors.Inset, LogicalToDeviceUnits(active ? 3 : 1));
+            e.Graphics.DrawLine(rule, bounds.Left, bounds.Bottom - 2, bounds.Right, bounds.Bottom - 2);
             var text = TextRenderer.MeasureText(e.Graphics, Labels[i], font).Width + gap < bounds.Width ? Labels[i] : ShortLabels[i];
             TextRenderer.DrawText(e.Graphics, text, font, Rectangle.Inflate(bounds, -2, -2), color, flags);
         }

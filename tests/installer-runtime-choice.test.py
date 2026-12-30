@@ -82,7 +82,7 @@ class RuntimeChoiceTests(unittest.TestCase):
         vdf=self.f.account(1,old_wrapper)
         self.f.q['configureSteam']=True
         approval,plan=self.approve_current()
-        self.assertTrue(plan['launch'].endswith(' -novid'),plan['launch'])
+        self.assertTrue(plan['launch'].endswith(' -novid -condebug'),plan['launch'])
         self.assertFalse(self.target.exists())
         result=self.apply(plan,**approval)
         self.assertTrue(result['ok'] and result['data']['steamDone'],result)

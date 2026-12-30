@@ -111,7 +111,11 @@ var beforeMissing=mock.Calls;
 try{await service.TranslateOutgoing(source+"。",cfg.Current,false,CancellationToken.None);throw new Exception("expected name failure");}catch(TranslationOutputException ex){Check(ex.Reason==LogReason.NameMismatch,"required-name rejection stays distinct from output exhaustion");}
 Check(mock.Calls==beforeMissing+2,"persistent missing names stop after one repair attempt");
 
-var aliasCases=new[]{(Nickname:"女巫",English:"Vindicta")};
+var aliasCases=new (string Nickname, string English)[]{
+    ("女巫","Vindicta"), ("佩吉","Paige"), ("peggy","Paige"), ("书虫","Paige"), ("奶妈","Paige"),
+    ("阿紫","Violet"), ("啊紫","Violet"), ("婆婆","Baba"), ("护士","Nurse Harrow"),
+    ("鼠王","Rat King"), ("丹尼","Deadman Danny"), ("棋手","Solomon"), ("海魇","Fathom")
+};
 mock.MissingName=false;
 foreach(var (nickname,english) in aliasCases){
     var beforeAlias=mock.Calls;
@@ -127,6 +131,23 @@ foreach(var (nickname,english) in aliasCases){
             "nickname and negation survive the outgoing provider path: "+nickname+" fast="+forceFast);
     }
 }
+var experimentalHeroAliases = new[]
+{
+    (Input: "阿紫大招", English: "Violet"),
+    (Input: "婆婆大招", English: "Baba"),
+    (Input: "护士没大", English: "Nurse Harrow"),
+    (Input: "骇瑞护士没大", English: "Nurse Harrow"),
+    (Input: "鼠鼠残血", English: "Rat King"),
+    (Input: "老鼠大招", English: "Rat King"),
+};
+foreach (var (input, english) in experimentalHeroAliases)
+    Check(terms.PrepareOutgoingNames(input).Map.Values.Contains(english),
+        "experimental hero alias resolves in game context: " + input);
+Check(terms.PrepareOutgoingNames("我婆婆今天来家里").Map.Count == 0,
+    "ordinary family sentence does not force the ambiguous Baba alias");
+Check(terms.Match("Violet Baba Yaga Harrow Ratking").Select(t => t.English).ToHashSet(StringComparer.OrdinalIgnoreCase)
+    .SetEquals(new[] { "Violet", "Baba", "Nurse Harrow", "Rat King" }),
+    "English experimental hero aliases resolve in incoming glossary");
 Check(!terms.All.Any(t=>t.Source=="黑子"),"the optional Haze nickname is absent from defaults");
 foreach(var ordinary in new[]{"这个故事里有个女巫","他是个黑子","女巫没大变化","黑子没大"}){
     Check(terms.PrepareOutgoingNames(ordinary).Map.Count==0,"ordinary words aren't protected as heroes: "+ordinary);

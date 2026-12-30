@@ -80,6 +80,15 @@ Check("Catalog rejects missing and repeated names",
 Check("Shipped glossary has no disputed alias", stock.All(t => t.Source != "黑子"));
 VerifyCorrection("蓝梦没大", "岚梦没大");
 VerifyCorrection("微妲", "薇妲");
+var heroCatalog = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(Path.GetDirectoryName(args[0])!, "hero-correction.json"))).RootElement;
+bool HasHeroForm(string english, string source, bool contextOnly) => heroCatalog.GetProperty("heroes").EnumerateArray()
+    .First(hero => hero.GetProperty("english").GetString() == english)
+    .GetProperty("forms").EnumerateArray()
+    .Any(form => form.GetProperty("source").GetString() == source && form.GetProperty("contextOnly").GetBoolean() == contextOnly);
+Check("experimental hero correction catalog includes 阿紫", HasHeroForm("Violet", "阿紫", true));
+Check("experimental hero correction catalog includes 婆婆", HasHeroForm("Baba", "婆婆", true));
+Check("experimental hero correction catalog includes 护士", HasHeroForm("Nurse Harrow", "护士", true));
+Check("experimental hero correction catalog includes 鼠王", HasHeroForm("Rat King", "鼠王", true));
 VerifyCorrection("微妲 出一个天谴圣物","薇妲 出一个天谴圣物");
 VerifyCorrection("微妲出个天谴圣物","薇妲出个天谴圣物");
 VerifyCorrection("蓝梦 请先买一件铜皮铁骨","岚梦 请先买一件铜皮铁骨");

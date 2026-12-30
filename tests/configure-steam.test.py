@@ -50,7 +50,52 @@ class SteamConfigTests(unittest.TestCase):
         return json.loads(self.result.read_text(encoding='utf-8-sig'))
 
     def expected(self, args=''):
-        return '"' + str(self.runtime / 'DeadlockTranslate.exe') + '" --steam-game %command%' + (' ' + args if args else '')
+        return '"' + str(self.runtime / 'DeadlockTranslate.exe') + '" --steam-game %command%' + (' ' + args if args else '') + ' -condebug'
+
+    def test_condebug_is_an_individual_game_argument(self):
+        for params in ('-CONDEBUG -novid', '-novid "-ConDebug"', '-novid -condebug'):
+            with self.subTest(params=params):
+                self.fixture(params)
+                self.assertEqual(self.run_script('-Apply'), 0, self.output)
+                self.assertEqual(self.saved()['actual'], self.expected().removesuffix('-condebug')+params)
+                self.assertEqual(self.run_script('-Apply','-RemoveTranslator'), 0, self.output)
+                self.assertEqual(self.saved()['actual'],params)
+        for params in ('-condebugfoo', '+name "test -condebug here"', r'+name "test \" -condebug \""'):
+            with self.subTest(params=params):
+                self.fixture(params)
+                self.assertEqual(self.run_script(),0,self.output)
+                self.assertEqual(self.saved()['after'],self.expected(params))
+
+    def test_old_wrapper_gets_one_flag_then_uninstall_restores_original_options(self):
+        for params in ('','-novid -language schinese'):
+            with self.subTest(params=params):
+                self.fixture(self.expected(params).removesuffix(' -condebug'))
+                self.assertEqual(self.run_script('-Apply'),0,self.output)
+                self.assertEqual(self.saved()['actual'],self.expected(params))
+                self.assertEqual(self.run_script('-Apply'),0,self.output)
+                self.assertTrue(self.saved()['alreadyConfigured'])
+                self.assertEqual(self.run_script('-Apply','-RemoveTranslator'),0,self.output)
+                self.assertEqual(self.saved()['actual'],params)
+
+    def test_modified_launch_options_are_kept_when_removing_wrapper(self):
+        self.fixture('-novid')
+        self.assertEqual(self.run_script('-Apply'),0,self.output)
+        self.fixture(self.expected('-novid -console'))
+        self.assertEqual(self.run_script('-Apply','-RemoveTranslator'),0,self.output)
+        self.assertEqual(self.saved()['actual'],'-novid -console -condebug')
+
+    def test_unclosed_quotes_do_not_swallow_new_argument(self):
+        before=self.fixture('+name "bad argument')
+        self.assertNotEqual(self.run_script('-Apply'),0)
+        self.assertEqual(self.file.read_bytes(),before)
+
+    def test_final_write_still_requires_the_latest_full_file_hash(self):
+        before=self.fixture('-novid')
+        self.assertEqual(self.run_script(),0,self.output)
+        changed=before+b' '
+        self.file.write_bytes(changed)
+        self.assertNotEqual(self.run_script('-Apply','-ExpectedReviewHash',self.saved()['beforeHash']),0)
+        self.assertEqual(self.file.read_bytes(),changed)
 
     def test_missing_field_inserted_and_backup_exact(self):
         before = self.fixture()
@@ -106,7 +151,7 @@ class SteamConfigTests(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(), before)
 
     def test_remove_only_matching_wrapper_keeps_game_arguments(self):
-        self.fixture(self.expected('-novid -console').replace(' --steam-game',' --admin-compatible --steam-game'))
+        self.fixture(self.expected('-novid -console').removesuffix(' -condebug').replace(' --steam-game',' --admin-compatible --steam-game'))
         self.assertEqual(self.run_script('-Apply', '-RemoveTranslator'), 0, self.output)
         self.assertEqual(self.saved()['actual'], '-novid -console')
 
@@ -117,7 +162,7 @@ class SteamConfigTests(unittest.TestCase):
             self.assertEqual(self.file.read_bytes(), before)
 
     def test_remove_works_even_when_runtime_executable_was_deleted(self):
-        self.fixture(self.expected('-novid'))
+        self.fixture(self.expected('-novid').removesuffix(' -condebug'))
         (self.runtime / 'DeadlockTranslate.exe').unlink()
         self.assertEqual(self.run_script('-Apply', '-RemoveTranslator'), 0, self.output)
         self.assertEqual(self.saved()['actual'], '-novid')
@@ -137,9 +182,10 @@ class SteamConfigTests(unittest.TestCase):
         self.assertNotIn(b'\r\n', raw)
 
     def test_unrelated_wrapper_rejected(self):
-        before = self.fixture('"D:\\other.exe" %command%')
-        self.assertNotEqual(self.run_script('-Apply'), 0)
-        self.assertEqual(self.file.read_bytes(), before)
+        for launch in ('"D:\\other.exe" %command%', '"D:\\OtherDeadlockTranslate.exe" --steam-game %command%'):
+            before = self.fixture(launch)
+            self.assertNotEqual(self.run_script('-Apply'), 0)
+            self.assertEqual(self.file.read_bytes(), before)
 
     def test_multiple_command_placeholders_rejected(self):
         before = self.fixture('"D:\\Old\\DeadlockTranslate.exe" --steam-game %command% %command%')

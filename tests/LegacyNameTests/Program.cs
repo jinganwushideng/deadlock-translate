@@ -62,8 +62,12 @@ Check(blankPreference.RenderChineseStyle("基地卫士（Base Guardians）","基
 
 using var fixture=new Fixture();using var http=new HttpClient(fixture);using var translators=new Translators(store,terms,http);
 var currentSettings=store.Current with{ChineseNameStyle="current"};var legacy=store.Current;
-Check(await translators.Fast("神鞭",currentSettings,CancellationToken.None)=="劳什（Lash）","current exact result stays canonical");
-Check(await translators.Fast("神鞭",legacy,CancellationToken.None)=="神鞭（Lash）","legacy exact result needs no cloud request");
+Check(await translators.Fast("神鞭",currentSettings,CancellationToken.None)=="神鞭" &&
+      await translators.Fast("神鞭",legacy,CancellationToken.None)=="神鞭","pure Chinese already matches the target");
+Check(await translators.Fast("Lash",currentSettings,CancellationToken.None)=="劳什（Lash）" &&
+      translators.LocalIncoming("神鞭",currentSettings)=="劳什（Lash）","current exact result stays canonical");
+Check(await translators.Fast("Lash",legacy,CancellationToken.None)=="神鞭（Lash）" &&
+      translators.LocalIncoming("神鞭",legacy)=="神鞭（Lash）" && fixture.AzureCalls==0,"legacy exact result needs no cloud request");
 Check(await translators.Fast("take urn",currentSettings,CancellationToken.None)=="拿灵瓮","current exact objective phrase");
 Check(await translators.Fast("take urn",legacy,CancellationToken.None)=="拿灵魂坛","legacy style applies inside exact phrases");
 var line="Lash has no ult, Vindicta is low";
@@ -75,7 +79,9 @@ Check(quality.Contains("劳什（Lash）")&&fixture.LlmCalls==calls+1,"opposite 
 await translators.Quality(line,[],legacy,CancellationToken.None);Check(fixture.LlmCalls==calls+1,"same style still reuses its own quality cache");
 quality=await translators.Quality("take urn now",[],legacy,CancellationToken.None);Check(quality=="现在拿灵魂坛","legacy rendering handles a reordered objective phrase");
 foreach(var language in new[]{"en","ru","ja","zh-Hant"}){
-    var c=legacy with{IncomingTargetLanguage=language};Check(await translators.Fast("神鞭",c,CancellationToken.None)=="Lash","legacy Chinese display does not force Chinese into target "+language);
+    var c=legacy with{IncomingTargetLanguage=language};
+    Check(await translators.Fast("神鞭",c,CancellationToken.None)==(language=="zh-Hant" ? "神鞭" : "Lash") &&
+        await translators.Fast("Lash",c,CancellationToken.None)=="Lash","target-aware legacy display and Chinese skip "+language);
 }
 Check(await translators.TranslateOutgoing("神鞭和复仇女巫残血",legacy,false,CancellationToken.None)=="Lash and Vindicta are low","legacy input and display preference never send old Chinese names instead of canonical English");
 

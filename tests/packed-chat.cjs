@@ -74,7 +74,21 @@ async function run() {
     }
     w.open();
     await step(50);
+    for (const [input, expected] of [
+        ['佩吉', ['Paige']], ['Paige', ['Paige']], ['peggy', ['Paige']], ['书虫', ['Paige']],
+        ['婆婆在右边', ['Baba']], ['啊紫来了', ['Violet']], ['护士没大', ['Nurse Harrow']],
+        ['我婆婆今天来家里', []], ['护士今天上夜班', []],
+        ['佩吉、婆婆、护士、阿紫、鼠王、蓝牛、薇妲', ['Paige','Baba','Nurse Harrow','Violet','Rat King','Abrams']]
+    ]) assert.deepEqual((await type(input)).map(row => row[1]), expected, input);
+    await save({heroNameCorrection:false});
+    assert.deepEqual((await type('佩吉')).map(row => row[1]), ['Paige']);
+    await save({disabledTermSources:['佩吉']});
+    assert.deepEqual(labels(), []);
+    assert.deepEqual((await type('peggy')).map(row => row[1]), ['Paige']);
+    await save({heroNameCorrection:true, disabledTermSources:[]});
     for (const [text, names] of [
+        ['佩吉在右边', ['Paige']],
+        ['佩吉 出一个天谴圣物', ['Paige','Cursed Relic']],
         ['来一个天谴行不行', ['Cursed Relic']],
         ['飞天狙出个法反防止天谴', ['Vindicta','Counterspell','Cursed Relic']],
         ['飞天狙出驱散、防止天锤', ['Vindicta','Dispel Magic','Knockdown']],

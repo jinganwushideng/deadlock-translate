@@ -14,7 +14,7 @@ public sealed partial class Terms
         var snapshot = ForSettings(settings);
         var (correction, prepared) = PrepareHeroChat(input.Text, input.HeroNameCorrection ?? settings.HeroNameCorrection, chinese, input.Bilingual,
             input.Provider == "quality", null, snapshot, preview: true);
-        var exact = outgoing ? null : Exact(input.Text, input.Bilingual, chinese, snapshot);
+        var exact = outgoing ? null : Exact(input.Text, input.Bilingual, chinese, snapshot, heroCallout: true);
         string Render(string value) => RenderChineseStyle(value, correction.Text, chinese && input.NameStyle == "legacy", snapshot);
         return new
         {

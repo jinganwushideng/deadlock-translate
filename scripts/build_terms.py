@@ -71,7 +71,7 @@ for canonical,sources in ALIASES.items():
     if not original:skipped_aliases.append(canonical);continue
     for source in sources:
         add(source,original['target'],original['english'],'name',source in AMBIGUOUS_ALIASES,'chat_aliases')
-        if (source in STANDALONE_HERO_ALIASES or source in STANDALONE_ITEM_ALIASES) and categories.get(source.casefold()) == 'chat_aliases':
+        if source in STANDALONE_ITEM_ALIASES and categories.get(source.casefold()) == 'chat_aliases':
             terms[source.casefold()]['outgoingStandalone']=True
 for source,target in PHRASES.items():add(source,target,ambiguous=source in AMBIGUOUS_PHRASES,category='chat_phrases',replace=True)
 for source,english in BILINGUAL_PHRASES.items():
@@ -103,7 +103,15 @@ for canonical,spellings in LEGACY_ENGLISH_NAMES.items():
     original=terms.get(canonical.casefold())
     if not original:skipped_aliases.append('legacy-english:'+canonical);continue
     for source in spellings:add(source,original['target'],original['english'],'name',source.casefold() in ambiguous or source.casefold() in AMBIGUOUS_ALIASES,'legacy_english_names')
-for term in terms.values():
+hero_keys={name.casefold() for name in official_heroes}
+standalone_heroes={s.casefold() for s in STANDALONE_HERO_ALIASES}
+for key,term in terms.items():
+    # Apply after collision resolution, including legacy spellings and official
+    # Russian names. English and Chinese canonical forms are recognized by the
+    # runtime even in profiles saved before isolated hero callouts were added.
+    if (term['kind']=='name' and term['english'].casefold() in hero_keys and
+            (key in standalone_heroes or categories.get(key)=='official_russian' and term['ambiguous'])):
+        term['outgoingStandalone']=True
     # Emit the optional field even when blank. API saves serialize blank defaults
     # too, so future three-way updates must not mistake that for a player edit.
     term['legacyTarget']=legacy_by_english.get(term['english'].casefold(),'') if term['kind']=='name' else ''
@@ -117,5 +125,5 @@ for key in terms:categories.setdefault(key,'legacy_chat')
 alias_keys={k.casefold() for k in ALIASES}
 missing_hero_aliases=sorted({h for h in official_heroes if h.casefold() not in alias_keys})
 short_non_ambiguous_ascii=sorted(t['source'] for t in terms.values() if t['kind']=='name' and not t['ambiguous'] and t['source'].isascii() and ' ' not in t['source'] and len(t['source'])<=4)
-(root/'artifacts/term-expansion.json').write_text(json.dumps({'total':len(terms),'categories':{c:sum(v==c for v in categories.values()) for c in sorted(set(categories.values()))},'skippedAliases':skipped_aliases,'missingHeroAliases':missing_hero_aliases,'shortNonAmbiguousAscii':short_non_ambiguous_ascii},ensure_ascii=False,indent=2),encoding='utf-8')
+(root/'artifacts/term-expansion.json').write_text(json.dumps({'total':len(terms),'categories':{c:sum(v==c for v in categories.values()) for c in sorted(set(categories.values()))},'skippedAliases':skipped_aliases,'missingHeroAliases':missing_hero_aliases,'shortNonAmbiguousAscii':short_non_ambiguous_ascii,'localizedHeroes':official_heroes},ensure_ascii=False,indent=2),encoding='utf-8')
 print(f'TERMS={len(terms)}')

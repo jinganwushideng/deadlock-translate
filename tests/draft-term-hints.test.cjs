@@ -8,6 +8,7 @@ const urls = {
     abrams: 'file://{images}/heroes/bull_sm.psd',
     skin: 's2r://panorama/images/items/vitality/metal_skin.vtex',
     vindicta: 'file://{images}/heroes/hornet_sm.png',
+    paige: 'file://{images}/heroes/bookworm_sm.psd',
 };
 const raw = fs.readFileSync(path.resolve(__dirname, '../mod/panorama/scripts/dlt_chat.js'), 'utf8')
     .replace('var draftIcons = {}; // __DLT_DRAFT_ICONS__', 'var draftIcons = {"vindicta":"heroes/hornet_sm.png"};');
@@ -29,6 +30,9 @@ function prepare(lite, transport = 'fragment') {
             w.hints.push(packet.draftText);
             const s = packet.draftText;
             const items = [];
+            const hero = s.match(/佩吉|paige|peggy/i);
+            if (hero) items.push({matched:hero[0], zh:'佩吉', en:'Paige', icon:urls.paige, kind:'hero'});
+            if (s.includes('盾男')) items.push({matched:'盾男', zh:'盾男', en:'Shield Guy', icon:'', kind:'term'});
             if (s.includes('蓝牛')) items.push({
                 matched: '蓝牛', zh: w.config.hintRevision.endsWith(':legacy') ? '蓝牛' : '亚伯兰',
                 en: 'Abrams', icon: urls.abrams, kind: 'hero',
@@ -50,6 +54,20 @@ function prepare(lite, transport = 'fragment') {
 const abrams = [['蓝牛 → 亚伯兰', 'Abrams'], urls.abrams];
 const skin = [['铜皮铁骨', 'Metal Skin'], urls.skin];
 for (const lite of [false, true]) {
+    const hero = prepare(lite);
+    hero.open();
+    for (const draft of ['佩吉', 'peggy', 'Paige', '佩吉在右边', '佩吉、盾男']) {
+        hero.changeInput(draft);
+        hero.step(14, 50);
+        const expected = [[[draft === 'peggy' ? 'peggy → 佩吉' : '佩吉', 'Paige'], urls.paige]];
+        if (draft.includes('盾男')) expected.push([['盾男', 'Shield Guy'], '词']);
+        assert.deepEqual(shown(hero), expected, draft);
+        assert.equal(hero.input.text, draft);
+    }
+    hero.changeInput('佩'); hero.step(12, 50);
+    assert.deepEqual(shown(hero), []);
+    assert(hero.packets.every(p=>!p.outgoing.length && !p.messages.length));
+    console.log('PASS', lite ? 'Lite' : 'Full', 'Paige, alternate spelling, multiple heroes, text fallback, partial IME input');
     const keys = prepare(lite);
     keys.ctx.FindChildTraverse('ChatTargetLabel').text = '[ALLIES]';
     const orig = keys.reply;

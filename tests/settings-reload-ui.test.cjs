@@ -11,6 +11,17 @@ const w=mod.exports,checks=[];function check(value,name){assert(value,name);chec
  // the complete Settings record. Normalize once before asserting no-op writes.
  Object.assign(w.settings,await page.evaluate(()=>readSettingsDraft()));await page.reload();await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:')&&document.title.endsWith(':load:1'));
  check(true,'the actual page echoes its native navigation generation');
+ const stableReadyTitle=await page.title();await page.waitForTimeout(1300);check(await page.title()===stableReadyTitle,'steady settings heartbeats do not rewrite the Panorama title');
+ await page.locator('nav [data-page="providers"]').click();await page.locator('#model').click();
+ await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:edit:'));
+ const editing=await page.title();
+ await page.evaluate(()=>{for(let n=0;n<100;n++)publishSettingsState('ready');});
+ check(await page.title()===editing,'unchanged editor geometry does not churn on status refresh');
+ await page.locator('#cancelNativeInput').click();
+ await page.waitForFunction(()=>/^DLTSETTINGS:ready:\d+:background:static:save:clean:load:1$/.test(document.title));
+ const restored=await page.title();
+ await page.evaluate(()=>{for(let n=0;n<500;n++)publishSettingsState('ready');});
+ check(restored!==stableReadyTitle&&await page.title()===restored,'cancelling the editor restores ready once with no heartbeat churn');
  const saves=w.saves;await page.locator('#reloadSettings').click();await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:reload:'));
  const first=await page.title();check(first.endsWith(':background:static:save:clean:load:1'),'reload carries clean saved state and document generation');
  check(await page.locator('#reloadSettings').isDisabled(),'reload button stays disabled while the old document awaits replacement');

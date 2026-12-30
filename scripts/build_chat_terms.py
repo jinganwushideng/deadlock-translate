@@ -1000,9 +1000,13 @@ def add_repository_names(put):
     # already maintained in the repository, without synthesizing Valve labels.
     from term_extensions import ALIASES
 
-    for hero in ljson(BRIDGE / "data/hero-correction.json")["heroes"]:
+    catalog = ljson(BRIDGE / "data/hero-correction.json")
+    for hero in catalog["heroes"]:
         name = hero["english"]
         put("Deadlock", "英雄", name, hero["chinese"], aliases=ALIASES.get(name, []), flag="需语境")
+    # These are exact vocabulary entries, never candidates for roster correction.
+    for name, chinese in catalog.get("localizedOnly", {}).items():
+        put("Deadlock", "英雄", name, chinese, aliases=ALIASES.get(name, []), flag="需语境")
 
 
 def add_tactics(put):
@@ -1149,29 +1153,12 @@ def refine_terms(results, tokens):
             extra(
                 r,
             )
+        # Hero aliases come from term_extensions in both full and offline builds.
         if cat == "英雄" and r["term"] in (
-            "Baba",
-            "Violet",
-            "Nurse Harrow",
-            "Deadman Danny",
-            "Rat King",
-            "Solomon",
+            "Abrams", "Baba", "Violet", "Nurse Harrow", "Deadman Danny", "Rat King",
+            "Solomon", "Viscous", "Ivy",
         ):
-            short = {
-                "Baba": ["奶奶", "Baba Yaga"],
-                "Violet": ["阿紫"],
-                "Nurse Harrow": ["Harrow", "护士"],
-                "Deadman Danny": ["Danny", "丹尼", "飞行员"],
-                "Rat King": ["Ratking", "鼠鼠", "老鼠"],
-                "Solomon": ["棋手", "下棋哥"],
-            }
-            extra(r, short[r["term"]])
-        if cat == "英雄" and r["term"] == "Abrams":
-            extra(
-                r,
-            )
-        if cat == "英雄" and r["term"] == "Viscous":
-            extra(r, ["黏液人", "粘液人", "绿球", "绿泥"])
+            extra(r)
         if t == "bruh" and cat == "对局短语":
             r["zh"] = "哥们，你认真的？"
             r["flag"] = "需语境"
@@ -1186,8 +1173,6 @@ def refine_terms(results, tokens):
             extra(
                 r,
             )
-        if cat == "英雄" and r["term"] == "Ivy":
-            extra(r, ["石像鬼妹"])
         if t == "ss" and cat == "游戏通用":
             r["english"] = "missing enemy call"
 
@@ -1695,7 +1680,32 @@ def emit(game):
         finally:
             temp.unlink(missing_ok=True)
     origin = "community+client" if game else "community"
-    print(f"CHAT_TERMS={len(rows)} keys={keys} source={origin} sha256={hashlib.sha256(blob).hexdigest()}")
+    provenance_name = "MessageTerms.provenance.json" if game else "MessageTerms.community.provenance.json"
+    provenance_sources = {
+        "scripts/term_extensions.py": hashlib.sha256(
+            (ROOT / "scripts" / "term_extensions.py").read_bytes()
+        ).hexdigest(),
+        "src/Bridge/data/hero-correction.json": hashlib.sha256(
+            (BRIDGE / "data" / "hero-correction.json").read_bytes()
+        ).hexdigest(),
+    }
+    terms_path = BRIDGE / "data" / "terms.json"
+    if terms_path.is_file():
+        provenance_sources["src/Bridge/data/terms.json"] = hashlib.sha256(terms_path.read_bytes()).hexdigest()
+    provenance = {
+        "schema": "chat-terms-provenance-v1",
+        "output": dest.name,
+        "outputSha256": hashlib.sha256(blob).hexdigest(),
+        "outputBytes": len(blob),
+        "mode": origin,
+        "rows": len(rows),
+        "keys": keys,
+        "sources": provenance_sources,
+    }
+    (OUTPUT / provenance_name).write_text(
+        json.dumps(provenance, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"CHAT_TERMS={len(rows)} keys={keys} source={origin} sha256={provenance['outputSha256']}")
 
 
 def main():

@@ -1,6 +1,6 @@
 ## 队聊翻译预设
 
-开发分支的 [Enter 快译、Ctrl＋Enter 精翻与纯 API 设置](CHAT-TRANSLATION.md) 支持完整版和精简版，已有用户可以保留标准快捷键。
+[发送翻译与 Codex CLI 设置](CHAT-TRANSLATION.md) 适用于完整版和精简版。Codex CLI 默认关闭，升级后可继续使用原来的快捷键。
 
 ## 设置界面背景
 
@@ -319,10 +319,10 @@ I will join you after clearing this wave.
 5. 按下面格式填写启动选项：
 
 ```text
-"D:\DeadlockTranslate\DeadlockTranslate.exe" --steam-game %command%
+"D:\DeadlockTranslate\DeadlockTranslate.exe" --steam-game %command% -condebug
 ```
 
-6. 关闭属性窗口，再点击 Steam 的“开始”。
+6. 关闭属性窗口，再点击 Steam 的“开始”。-condebug 让游戏在本地生成控制台日志，已有此参数时不要重复添加。旧用户也可以在安装器的「启动项管理」中更新所选账号。
 
 注意四点：
 
@@ -594,10 +594,10 @@ http://127.0.0.1:17865/health
 3. 在设置页点击“复制 Steam 启动项”，退出游戏后粘贴到 Steam → Deadlock 属性 → 启动选项。格式如下，路径必须替换为自己的真实程序路径：
 
 ```text
-"D:\DeadlockTranslate\DeadlockTranslate.exe" --steam-game %command%
+"D:\DeadlockTranslate\DeadlockTranslate.exe" --steam-game %command% -condebug
 ```
 
-原来的 `-novid` 等参数放在 `%command%` 后面。普通与管理员游戏共用这条启动项。旧的管理员标记可通过安装器「启动项管理」更新。
+原来的 `-novid` 等参数放在 `%command%` 后面。-condebug 保留一份即可。普通与管理员游戏共用这条启动项。旧的管理员标记可通过安装器「启动项管理」更新。
 
 必须使用安装时同一个 Windows 用户。UAC 若要求输入另一个管理员账户，请取消；本程序会拒绝跨账户接管，避免 DPAPI 密钥、证书信任和安装记录错位。后台已具有管理员权限时，不会再次请求 UAC。程序不关闭 UAC、不修改安全策略、不自动提权、不安装 watcher。
 

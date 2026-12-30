@@ -48,6 +48,12 @@ function Read-DltChildFailure([string]$File,$Child){
         rollback=@($parsed.rollback | Where-Object {$_ -is [string]});backup=if($parsed.backup -is [string]){$parsed.backup};
         backendConsent=if($parsed.backendConsent -cmatch '^[a-f0-9]{64}\z'){$parsed.backendConsent};childProcess=$Child}
 }
+function Get-DltChatPriority {
+    # Automatic updates and maintenance without a reviewed choice preserve the current order.
+    if($q.queuePreviousVersion -or $q.mode -eq 'uninstall' -or $q.preferTongpinChat -isnot [bool]){return 'preserve'}
+    if($q.preferTongpinChat){return 'tongpin'}
+    return 'ysb'
+}
 function Run([string]$script,[string[]]$arguments,[string]$stage,[switch]$Probe,[string]$SteamResultFile){
     if(-not $stage){$stage='script-'+$script.Replace('.ps1','')}
     $temporaryRoot=[IO.Path]::GetDirectoryName($ResultFile)
@@ -62,6 +68,8 @@ function Run([string]$script,[string[]]$arguments,[string]$stage,[switch]$Probe,
     elseif($script -in @('Manage-Mod.ps1','Update-Mod.ps1')){
         $arguments+=@('-TraceFile',$script:DltTraceFile)
         if($q.allowReadOnlyGameinfo){$arguments+='-AllowReadOnlyGameinfo'}
+        $priority=Get-DltChatPriority
+        if($priority -ne 'preserve' -and ($script -eq 'Update-Mod.ps1' -or $arguments -contains 'Install')){$arguments+=@('-ChatPriority',$priority)}
     }
     $process=[Diagnostics.Process]::new()
     $timer=[Diagnostics.Stopwatch]::StartNew()
@@ -185,7 +193,7 @@ function New-DltFirstInstallDirectory([string]$Directory,[string]$Runtime,[Colle
 function Readiness([string]$game,[string]$runtime,$install,[switch]$Apply){
     NoLinks $state
     $gi=Join-Path $game 'game\citadel\gameinfo.gi';$checks=@()
-    try{$change=if($q.mode -eq 'uninstall'){$install -and $install.gameinfoChanged -and (Test-Path -LiteralPath $gi) -and (Hash $gi) -eq $install.gameinfoAfterHash.ToLowerInvariant()}else{(Get-DltSearchPathsPlan ([IO.File]::ReadAllBytes($gi)) -EnsureAddons).Changed}}catch{$ex=[IO.IOException]::new('无法读取游戏配置。',$_.Exception);$ex.Data['dltFault']=Get-DltFault $_ 'gameinfo-preflight' $gi;throw $ex}
+    try{$change=if($q.mode -eq 'uninstall'){$install -and $install.gameinfoChanged -and (Test-Path -LiteralPath $gi) -and (Hash $gi) -eq $install.gameinfoAfterHash.ToLowerInvariant()}else{(Get-DltInstallPathsPlan ([IO.File]::ReadAllBytes($gi)) $game (Get-DltChatPriority)).Changed}}catch{$ex=[IO.IOException]::new('无法读取游戏配置。',$_.Exception);$ex.Data['dltFault']=Get-DltFault $_ 'gameinfo-preflight' $gi;throw $ex}
     if($change){$checks+=Get-DltFileCheck $gi 'gameinfo' -AllowReadOnly}else{$checks+=@{path=$gi;stage='gameinfo';code='preserved';message='配置已满足要求，保留原文件';blocking=$false;requiresReadOnlyConsent=$false}}
     $checks+=Get-DltFileCheck (Join-Path $state 'install-manifest.json') 'installation-record'
     if($install){$taskVpkState=Get-DltGameVpkState $install (Join-Path $game 'game\citadel\addons') $runtime
@@ -203,7 +211,17 @@ function Readiness([string]$game,[string]$runtime,$install,[switch]$Apply){
             $fault=Get-DltFault $_ 'directory-preflight' $folder;$checks+=@{path=$folder;stage=$fault.stage;code=$fault.code;message=$fault.message;remedy=$fault.remedy;blocking=$true;requiresReadOnlyConsent=$false;nativeError=$fault.nativeError;hresult=$fault.hresult;attributes=$fault.attributes;rollback=@()}
         }
     }
-    if($q.configureSteam -and $q.mode -ne 'uninstall'){
+    if($Apply){foreach($check in $checks){
+        if($check.blocking){Throw-DltCheck $check}
+        if($check.requiresReadOnlyConsent -and -not $q.allowReadOnlyGameinfo){Throw-DltFault 'read-only' $check.stage $check.path '游戏配置为只读；尚未复制程序或停用冲突包。' $check.remedy}
+    }}
+    return @($checks)
+}
+function Get-SteamReadiness([string]$runtime){
+    $checks=@()
+    if($q.configureSteam -and $q.mode -eq 'uninstall'){
+        $script:DltSteamPlans=@(Get-SteamRemovalPlans $runtime)
+    }elseif($q.configureSteam){
         try{
             $steamPlans=@(Get-SteamBatchPreview $runtime)
             $script:DltSteamPlans=$steamPlans
@@ -224,10 +242,6 @@ function Readiness([string]$game,[string]$runtime,$install,[switch]$Apply){
             $script:DltSteamUnavailable=$fault;$checks+=@{path=$fault.path;stage='steam-preflight';code='steam-manual-fallback';message='自动配置 Steam 暂不可用，核心安装可以继续；完成页会提供完整启动项。';remedy=$fault.message;blocking=$false;requiresReadOnlyConsent=$false;nativeError=$fault.nativeError;hresult=$fault.hresult;attributes=$fault.attributes;rollback=@();childProcess=$fault.childProcess}
         }
     }
-    if($Apply){foreach($check in $checks){
-        if($check.blocking){Throw-DltCheck $check}
-        if($check.requiresReadOnlyConsent -and -not $q.allowReadOnlyGameinfo){Throw-DltFault 'read-only' $check.stage $check.path '游戏配置为只读；尚未复制程序或停用冲突包。' $check.remedy}
-    }}
     return @($checks)
 }
 function ReadInstall { $f=Join-Path $state 'install-manifest.json';if(Test-Path -LiteralPath $f){$record=Get-Content -LiteralPath $f -Raw -Encoding UTF8|ConvertFrom-Json;if(-not $record.target -or $record.vpkHash -notmatch '^[a-fA-F0-9]{64}$'){throw '安装记录缺失关键字段，将按重新安装流程备份恢复。'};$null=Get-DltRecordedGame $record;return $record} }
@@ -420,7 +434,9 @@ function VpkPaths([string]$file){
         if($ver -eq 2){$null=$r.BaseStream.Seek(16,1)}elseif($ver -ne 1){throw 'VPK 版本不支持'}
         $end=$r.BaseStream.Position+$size;if($size -gt 134217728 -or $end -gt $r.BaseStream.Length){throw 'VPK 目录无效'}
         function Str { $b=[Collections.Generic.List[byte]]::new();while($r.BaseStream.Position -lt $end){$v=$r.ReadByte();if($v -eq 0){return [Text.Encoding]::UTF8.GetString($b.ToArray())};if($b.Count -gt 4096){throw 'VPK 名称过长'};$b.Add($v)};throw 'VPK 目录截断' }
-        while(($ext=Str) -ne ''){while(($dir=Str) -ne ''){while(($name=Str) -ne ''){$null=$r.ReadUInt32();$pre=$r.ReadUInt16();$null=$r.BaseStream.Seek(12+$pre,1);if($r.BaseStream.Position -gt $end){throw 'VPK 目录越界'};"$dir/$name.$ext"}}}
+        # Some valid Source 2 directory archives end exactly at the final empty directory string.
+        # Stop at the declared tree boundary instead of treating that terminator as truncated.
+        while($r.BaseStream.Position -lt $end -and ($ext=Str) -ne ''){while($r.BaseStream.Position -lt $end -and ($dir=Str) -ne ''){while($r.BaseStream.Position -lt $end -and ($name=Str) -ne ''){$null=$r.ReadUInt32();$pre=$r.ReadUInt16();$null=$r.BaseStream.Seek(12+$pre,1);if($r.BaseStream.Position -gt $end){throw 'VPK 目录越界'};"$dir/$name.$ext"}}}
     }finally{$r.Dispose()}
 }
 function Inspect {
@@ -446,17 +462,21 @@ function Inspect {
     if($q.mode -ne 'uninstall' -and -not (Normalize-DeadlockPath $game) -and $games.Count -eq 1){$game=$games[0]}
     @{games=@($games);game=$game;runtime=$runtime;recordError=$recordError;installedVersion=if($install){$install.version}else{''};installed=[bool]$install;steam=$steam;users=@($users);activeUser=[string]$active;certificate=(CertStatus);gameRunning=[bool](Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue);steamRunning=[bool](Get-Process -Name steam -ErrorAction SilentlyContinue)}
 }
-function Get-ReviewedFingerprint([string]$Game,[string]$Runtime,[string]$Target){
+function Get-ReviewedFingerprint([string]$Game,[string]$Runtime,[string]$Target,[object[]]$Conflicts){
     $paths=@((Join-Path $Game 'game\citadel\gameinfo.gi'),(Join-Path $state 'install-manifest.json'),(Join-Path $Runtime 'package-manifest.json'))
     if($Target){$paths+=$Target}
-    if($q.configureSteam -and $q.steam){
-        foreach($id in @(Get-SelectedSteamUsers|Sort-Object)){
-            $paths+=[IO.Path]::Combine((Full $q.steam),('userdata\'+$id+'\config\localconfig.vdf'))
-        }
-    }
     $facts=@($paths|ForEach-Object {
         try{(Full $_)+'|'+(Get-DltJournalHash $_)}catch{(Full $_)+'|unavailable'}
     })
+    $facts+='mode|'+$q.mode
+    $facts+='ysb|'+[bool](Test-Path -LiteralPath (Join-Path $Game 'game\citadel\yisuobang\pak01_dir.vpk') -PathType Leaf)
+    foreach($conflict in @($Conflicts|Sort-Object {$_.file})){
+        $facts+='conflict|'+$conflict.file+'|'+$conflict.kind+'|'+$conflict.hash
+    }
+    if($q.configureSteam){
+        $facts+='steam|'+(Get-SteamReviewToken $Runtime $script:DltSteamPlans)
+        $facts+='availability|'+$script:DltSteamUnavailable.code
+    }
     return Get-DltBytesHash ([Text.Encoding]::UTF8.GetBytes(($facts -join [char]10)))
 }
 function Get-MaintenanceHealth {
@@ -548,13 +568,25 @@ function Get-MaintenanceHealth {
 }
 function Conflicts([string]$game,$KnownInstall=$null){
     $own=@(VpkPaths (Join-Path $payload 'dlt_translate_dir.vpk'));$install=$KnownInstall;if(-not $install){try{$install=ReadInstall}catch{$install=$null}};$result=@()
-    foreach($f in @(Get-ChildItem -LiteralPath (Join-Path $game 'game\citadel\addons') -Filter '*.vpk' -File -ErrorAction SilentlyContinue)){
+    # Source 2 split chunks such as *_000.vpk contain payload data only.  The
+    # *_dir.vpk file is the directory archive that can be inspected safely.
+    foreach($f in @(Get-ChildItem -LiteralPath (Join-Path $game 'game\citadel\addons') -Filter '*_dir.vpk' -File -ErrorAction SilentlyContinue)){
         NoLinks $f.FullName
         if($install -and $f.Name -match '^pak\d{2,3}_dir\.vpk$' -and (Hash $f.FullName) -eq $install.vpkHash.ToLowerInvariant()){continue}
         try{$paths=@(VpkPaths $f.FullName);if(Test-DltQolPackage $paths){Write-DltInstallTrace 'conflict-scan' $f.FullName 'qol-ignored';continue};$exact=@($paths|Where-Object {$_ -in $own});$related=@($paths|Where-Object {$_ -match 'chattranslat|chat_translat|top_bar_chat\.vcss'})
             if($exact.Count -or $related.Count){$result+=@{file=$f.Name;hash=(Hash $f.FullName);kind=if($exact.Count){'exact'}else{'related'};resources=@($exact+$related|Select-Object -Unique);existingTranslator=(Test-DltIndependentResources $paths)}}
         }catch{$result+=@{file=$f.Name;hash=(Hash $f.FullName);kind='unreadable';resources=@('无法检查该资源包')}}
     };return @($result)
+}
+# Legacy records only. New installs restore the single combined SearchPaths snapshot.
+function Restore-DltYsbChatPriority([string]$game,$install){
+    if(-not $install -or $install.ysbChatOrderChanged -ne $true -or $install.ysbChatOrderBefore -isnot [string]){return $false}
+    $gi=Join-Path $game 'game\citadel\gameinfo.gi';if(-not(Test-Path -LiteralPath $gi -PathType Leaf)){return $false}
+    $after=[string]$install.ysbChatOrderAfterHash
+    if($after -notmatch '^[a-fA-F0-9]{64}$' -or (Hash $gi) -ine $after){return $false}
+    $bytes=[Convert]::FromBase64String($install.ysbChatOrderBefore)
+    Write-DltAtomic $gi $bytes -ExpectedHash $after -Backup ($gi+'.dlt-before-ysb-restore-'+[Guid]::NewGuid().ToString('N')+'.bak') -Stage 'uninstall-ysb-chat-order'
+    return $true
 }
 function Test-DltBackendListener([int]$ProcessId){
     $listeners=@(Get-NetTCPConnection -LocalAddress '127.0.0.1','::1','0.0.0.0','::' -State Listen -LocalPort 17865 -ErrorAction Stop)
@@ -662,8 +694,19 @@ function ConvertTo-SteamPreviewSummary([object[]]$plans){
     foreach($plan in $plans){@{id=[string]$plan.userId;file=$plan.file;alreadyConfigured=[bool]$plan.alreadyConfigured;skipped=[bool]$plan.skipped;reason=$plan.reason;error=$plan.error;code=$plan.code}}
 }
 function Get-SteamReviewToken([string]$runtime,[object[]]$plans){
-    $facts=@((Full $q.steam),$runtime)+@($plans|Sort-Object userId|ForEach-Object {([string]$_.userId)+'|'+$_.code+'|'+$_.beforeHash})
-    Get-DltBytesHash ([Text.Encoding]::UTF8.GetBytes(($facts -join [char]10)))
+    # Steam routinely rewrites unrelated VDF fields while a preview is open.
+    # Bind consent to the selected accounts and exact Deadlock edits. Never log the values.
+    $selected=@()
+    if($q.mode -ne 'uninstall'){$selected=@(Get-SelectedSteamUsers|Sort-Object)}
+    $facts=[ordered]@{
+        steam=if($q.steam){Full $q.steam}else{''}
+        runtime=(Full $runtime)
+        selected=$selected
+        accounts=@($plans|Sort-Object userId|ForEach-Object {
+            [ordered]@{id=[string]$_.userId;code=[string]$_.code;skipped=[bool]$_.skipped;failed=[bool]$_.error;before=[string]$_.before;after=[string]$_.after}
+        })
+    }
+    Get-DltBytesHash ([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject $facts -Depth 5 -Compress)))
 }
 function Test-SelectedSteamRunning {
     $exe=Join-Path (Full $q.steam) 'Steam.exe'
@@ -691,9 +734,10 @@ function Invoke-SteamBatchApply([string]$runtime,[object[]]$plans){
         # A previously skipped account stays out of the write set, even if Steam created its record during shutdown.
         $eligibleIds=@($plans|ForEach-Object {[string]$_.userId})
         $fresh=@(Get-SteamBatchPreview $runtime -AccountIds $eligibleIds)
+        if($fresh.Count -ne $plans.Count){throw '未能重新确认所有所选 Steam 账号，未写入启动项。'}
         foreach($account in $fresh){
             $before=@($plans|Where-Object userId -eq $account.userId)[0]
-            if($account.skipped -or $account.error -or $account.before -cne $before.before -or $account.after -cne $before.after){throw ('账号 '+$account.userId+' 的启动项在预览后变化，请重新检查。')}
+            if(-not $before -or $account.skipped -or $account.error -or $account.before -cne $before.before -or $account.after -cne $before.after){throw ('账号 '+$account.userId+' 的启动项在预览后变化，请重新检查。')}
         }
         foreach($account in @($fresh|Where-Object {-not $_.alreadyConfigured})){
             Test-DltStop
@@ -714,27 +758,33 @@ function Invoke-SteamBatchApply([string]$runtime,[object[]]$plans){
         throw $failure
     }finally{if($stopped -and -not(Test-SelectedSteamRunning)){RestartSteam @{stopped=$true}}}
 }
-function RemoveSteamPrefixes([string]$runtime,[string]$backup){
+function Get-SteamRemovalPlans([string]$runtime){
     if(-not $q.steam){throw '请选择 Steam 目录。'}
     $userData=Join-Path $q.steam 'userdata'
     NoLinks $userData
     if(-not(Test-Path -LiteralPath $userData)){
         if(-not(Test-Path -LiteralPath (Join-Path $q.steam 'Steam.exe') -PathType Leaf)){throw '所选位置不是 Steam 目录。'}
-        return @{changes=@();stopped=$false}
+        return
     }
-    $plans=@();$committed=@();$stopped=$false
     foreach($dir in @(Get-ChildItem -LiteralPath $userData -Directory)){
         if($dir.Name -notmatch '^\d+$' -or -not(Test-Path -LiteralPath (Join-Path $dir.FullName 'config\localconfig.vdf'))){continue}
-        $result=Join-Path $backup ('steam-'+$dir.Name+'.json')
+        Test-DltStop
+        $result=Join-Path ([IO.Path]::GetDirectoryName($ResultFile)) ('steam-remove-'+[Guid]::NewGuid().ToString('N')+'.json')
         try{$p=Run 'Configure-Steam.ps1' @('-RuntimeFolder',$runtime,'-SteamPath',$q.steam,'-UserId',$dir.Name,'-RemoveTranslator') 'steam-uninstall-preview' -SteamResultFile $result}
         catch{if((Get-DltFault $_).code -eq 'steam-no-game-record'){continue};throw}
-        if($p.before -cne $p.after){$plans+=@{id=$dir.Name;result=$result}}
+        finally{if([IO.File]::Exists($result)){[IO.File]::Delete($result)}}
+        if($p.before -cne $p.after){$p}
     }
+}
+function RemoveSteamPrefixes([string]$runtime,[string]$backup){
+    $plans=$script:DltSteamPlans
+    $committed=@();$stopped=$false
     try{
         foreach($plan in $plans){
-            $a=@('-RuntimeFolder',$runtime,'-SteamPath',$q.steam,'-UserId',$plan.id,'-RemoveTranslator','-Apply')
+            $launchHash=Get-DltBytesHash ([Text.Encoding]::UTF8.GetBytes($plan.before+[char]0+$plan.after))
+            $a=@('-RuntimeFolder',$runtime,'-SteamPath',$q.steam,'-UserId',([string]$plan.userId),'-RemoveTranslator','-Apply','-ExpectedLaunchHash',$launchHash)
             if($q.stopSteam){$a+='-StopSteam'}
-            $applyResult=Join-Path $backup ('steam-'+$plan.id+'-applied.json')
+            $applyResult=Join-Path $backup ('steam-'+$plan.userId+'-applied.json')
             $p=Run 'Configure-Steam.ps1' $a 'steam-uninstall' -SteamResultFile $applyResult
             $stopped=$stopped -or $p.steamStoppedNormally
             if($p.changed){$committed+=@{file=$p.file;backup=$p.backup;hash=(Hash $p.file)}}
@@ -780,7 +830,7 @@ function RemoveOwnedRuntime([string]$runtime,[string]$backup){
         if($parts[-1].ToLowerInvariant() -in @('settings.json','secrets.dpapi','install-manifest.json','localhost-certificate.cer','localhost-certificate.dpapi') -or [IO.Path]::GetExtension($parts[-1]).ToLowerInvariant() -in @('.pfx','.cer','.dpapi')){$kept++;continue}
         if($parts.Count -gt 1 -and $parts[0] -notin @('data','wwwroot','LICENSES','source','voice')){$kept++;continue}
         if($parts[0] -eq 'voice' -and ($parts -join '/') -notmatch '^voice/(DeadlockVoiceWorker\.exe|runtimes/(?:cuda/|vulkan/)?win-x64/(?:whisper|ggml(?:-(?:base|cpu|cuda|vulkan))?-whisper)\.dll)$'){$kept++;continue}
-        if($parts.Count -eq 1 -and $parts[0] -notmatch '^(DeadlockTranslate\.(exe|pdb|staticwebassets\.endpoints\.json)|dlt_translate_dir\.vpk|pairing\.key|package-manifest\.json|build-info\.json|Install\.cmd|Uninstall\.cmd|Launch(?:-Admin)?\.cmd|Settings\.cmd|打开浏览器设置\.cmd|导出游戏日志\.cmd|Manage-Mod\.ps1|Find-Deadlock\.ps1|Game-SearchPaths\.ps1|Install-Safety\.ps1|Installer-(?:Transaction|Workflow)\.ps1|Vpk-Recovery\.ps1|Configure-Steam\.ps1|Backup-Maintenance\.(ps1|md)|UPDATE-\d+\.\d+\.\d+(?:\.\d+)?\.md|Export-Diagnostics\.cmd|Repair-GameConfig\.cmd|Trust-Local-Https\.(ps1|cmd)|Renew-Local-Https\.cmd|LICENSE|NOTICE|SOURCE\.txt|web\.config|README\.md|GUI-INSTALLER\.md|USER-GUIDE\.md|AI-INSTALL-GUIDE\.md|TEST-REPORT\.md|VALIDATION\.md|CHANGELOG\.md|THIRD-PARTY-NOTICES\.md|Steam-Launch-Options\.txt|使用说明-先读我\.txt|AI安装说明书\.txt)$'){$kept++;continue}
+        if($parts.Count -eq 1 -and $parts[0] -notmatch '^(DeadlockTranslate\.(exe|pdb|staticwebassets\.endpoints\.json)|dlt_translate_dir\.vpk|pairing\.key|package-manifest\.json|build-info\.json|Install\.cmd|Uninstall\.cmd|Launch(?:-Admin)?\.cmd|Settings\.cmd|打开浏览器设置\.cmd|导出游戏日志\.cmd|Manage-Mod\.ps1|Find-Deadlock\.ps1|Game-SearchPaths\.ps1|Install-Safety\.ps1|Installer-(?:Transaction|Workflow)\.ps1|Vpk-Recovery\.ps1|Configure-Steam\.ps1|Backup-Maintenance\.(ps1|md)|UPDATE-\d+\.\d+\.\d+(?:\.\d+)?\.md|Export-Diagnostics\.cmd|Repair-GameConfig\.cmd|Trust-Local-Https\.(ps1|cmd)|Renew-Local-Https\.cmd|LICENSE|NOTICE|SOURCE\.txt|web\.config|README\.md|GUI-INSTALLER\.md|CHAT-TRANSLATION\.md|USER-GUIDE\.md|AI-INSTALL-GUIDE\.md|TEST-REPORT\.md|VALIDATION\.md|CHANGELOG\.md|THIRD-PARTY-NOTICES\.md|Steam-Launch-Options\.txt|使用说明-先读我\.txt|AI安装说明书\.txt)$'){$kept++;continue}
         $path=Full (Join-Path $runtime ($parts -join '\'));if(-not $path.StartsWith($runtime+'\',[StringComparison]::OrdinalIgnoreCase)){throw '清理目标超出程序目录。'};NoLinks $path
         if(Test-Path -LiteralPath $path -PathType Leaf){
             if((Hash $path) -ne $entry.sha256.ToLowerInvariant()){$kept++;continue}
@@ -875,7 +925,7 @@ try{
             $plans=@(Get-SteamBatchPreview (Full $q.runtime))
             if(@($plans|Where-Object {$_.error}).Count){throw '至少一个 Steam 账号无法配置，请重新预览。'}
             $token=Get-SteamReviewToken (Full $q.runtime) $plans
-            if($q.reviewedSteamToken -cne $token -and -not ($plans.Count -eq 1 -and $q.reviewedSteamHash -and $q.reviewedSteamHash -ceq $plans[0].beforeHash)){
+            if($q.reviewedSteamToken -cne $token -and -not (-not $q.reviewedSteamToken -and $plans.Count -eq 1 -and $q.reviewedSteamHash -and $q.reviewedSteamHash -ceq $plans[0].beforeHash)){
                 throw 'Steam 账号选择或启动项在预览后变化，请重新预览。'
             }
             $eligible=@($plans|Where-Object {-not $_.skipped})
@@ -917,15 +967,16 @@ try{
             ValidateTargets $game $runtime $install -NewRuntime:([bool]$decision.runtimeMove)
             if(-not $install -and $q.mode -eq 'install' -and (Test-Path -LiteralPath $runtime) -and @(Get-ChildItem -LiteralPath $runtime -Force).Count){throw '首次安装目录必须为空。若这是旧程序，请先使用“恢复安装记录”。'}
             $conflicts=Conflicts $game $install
+            $externalChat=Get-DltYsbChatState $game
             $vpkState=if($install){Get-DltGameVpkState $install (Join-Path $game 'game\citadel\addons') $runtime}else{$null}
             $integrity=if($install){Get-DltRuntimeIntegrity $runtime $install}else{$null}
-            $launch='"'+(Join-Path $runtime 'DeadlockTranslate.exe')+'" --steam-game %command%'
+            $launch='"'+(Join-Path $runtime 'DeadlockTranslate.exe')+'" --steam-game %command% -condebug'
             $needsRepair=$install -and (-not(Test-Path -LiteralPath (Join-Path $runtime 'DeadlockTranslate.exe')) -or -not(Test-Path -LiteralPath (Join-Path $runtime 'data\terms.json')) -or -not(Test-Path -LiteralPath (Join-Path $runtime 'dlt_translate_dir.vpk')))
             if($install -and (Test-Path -LiteralPath (Join-Path $runtime 'dlt_translate_dir.vpk')) -and (Hash (Join-Path $runtime 'dlt_translate_dir.vpk')) -ne $install.vpkHash.ToLowerInvariant()){$needsRepair=$true}
             $needsRepair=$needsRepair -or ($integrity -and $integrity.requiresRepair)
             if(($decision.reinstall -or $decision.migration -or $decision.runtimeMove) -and $install){$needsRepair=$true}
             $reinstallInfo=if($decision.reinstall){@{kind=$decision.reinstall.kind;originalRuntime=$decision.reinstall.originalRuntime;runtime=$runtime;message=$decision.reinstall.message;recordState=$decision.recordState}}else{$null}
-            $result=@{reinstallSuggested=[bool]($q.mode -eq 'uninstall' -and -not $install);reinstall=$reinstallInfo;fullRepair=[bool]($q.mode -eq 'repair' -and ($install -or $decision.reinstall));gameVpk=$vpkState;runtimeIntegrity=$integrity;needsGameRepair=[bool]($vpkState -and $vpkState.requiresRepair);game=$game;runtime=$runtime;installed=[bool]$install;needsRepair=[bool]$needsRepair;version=if($install){$install.version}else{''};conflicts=@($conflicts);launch=$launch;gameRunning=[bool](Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue);certificate=(CertStatus)}
+            $result=@{reinstallSuggested=[bool]($q.mode -eq 'uninstall' -and -not $install);reinstall=$reinstallInfo;fullRepair=[bool]($q.mode -eq 'repair' -and ($install -or $decision.reinstall));gameVpk=$vpkState;runtimeIntegrity=$integrity;needsGameRepair=[bool]($vpkState -and $vpkState.requiresRepair);game=$game;runtime=$runtime;installed=[bool]$install;needsRepair=[bool]$needsRepair;version=if($install){$install.version}else{''};conflicts=@($conflicts);externalChat=$externalChat;launch=$launch;gameRunning=[bool](Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue);certificate=(CertStatus)}
             $result.installedEdition=if($install -and (Get-DltInstalledEditionInfo $install $runtime).edition -eq 'lite'){'lite'}else{'full'}
             $result.migration=if($decision.migration){@{oldGame=$decision.migration.oldGame;newGame=$game;oldState=$decision.migration.oldState;message=$decision.migration.message}}else{$null}
             $result.gameCorrection=$script:DltGameCorrection
@@ -933,8 +984,8 @@ try{
             $result.runtimeDefaulted=$decision.defaulted
             $result.firstSetup=(Test-DltFirstSetup $decision) -and -not @($conflicts|Where-Object {$_.existingTranslator}).Count
             $result.recordHash=$decision.recordHash
-            $result.reviewFingerprint=Get-ReviewedFingerprint $game $runtime $(if($vpkState){$vpkState.target}else{''})
-            $checks=@(Readiness $game $runtime $install)
+            $checks=@(Readiness $game $runtime $install)+@(Get-SteamReadiness $runtime)
+            $result.reviewFingerprint=Get-ReviewedFingerprint $game $runtime $(if($vpkState){$vpkState.target}else{''}) $conflicts
             try{Test-DltCoreChild $decision $game}catch{
                 $fault=[pscustomobject](Get-DltFault $_ 'core-preflight')
                 if($fault.code -eq 'cancelled'){throw}
@@ -988,9 +1039,13 @@ try{
                     Throw-DltFault 'queued-update-review' 'queued-update' '' '检测到文件变动或资源冲突，请在安装器中检查并确认。'
                 }
             }
+            Test-DltStop
+            if($q.configureSteam){Emit '正在核对所选 Steam 账号的 Deadlock 启动项…'}
+            $null=Get-SteamReadiness $runtime
             if($q.reviewFingerprint){
                 $currentTarget=if($install){(Get-DltGameVpkState $install (Join-Path $game 'game\citadel\addons') $runtime).target}else{''}
-                if((Get-ReviewedFingerprint $game $runtime $currentTarget) -ne $q.reviewFingerprint){
+                $currentConflicts=@(Conflicts $game $install)
+                if((Get-ReviewedFingerprint $game $runtime $currentTarget $currentConflicts) -ne $q.reviewFingerprint){
                     Throw-DltFault 'file-changed' 'review' '' '游戏文件、程序清单或 Steam 配置在预览后发生变化，请重新检查。'
                 }
             }
@@ -1086,7 +1141,7 @@ try{
                             if((Hash $recordFile) -ne $decision.recordHash){throw '安装记录在检查后变化。'};Move-DltTrackedFile $recordFile (Join-Path $backup 'uninstalled-install-manifest.json') 'uninstall-orphan-record'
                         }catch{foreach($item in $removedGame){Write-DltAtomic $item.source ([IO.File]::ReadAllBytes($item.saved)) -ExpectedHash '-' -Stage 'rollback-uninstall-vpk'};throw}
                         $warnings+='旧游戏已移除或不完整，未改写其游戏配置；个人数据保留，可直接重新安装。'
-                    }else{Emit '正在卸载本程序 VPK…';Run 'Manage-Mod.ps1' @('-Action','Uninstall','-PackageFolder',$runtime,'-GamePath',$game,'-StateDirectory',$state,'-NonInteractive')};$coreDone=$true
+                    }else{Emit '正在卸载本程序 VPK…';Run 'Manage-Mod.ps1' @('-Action','Uninstall','-PackageFolder',$runtime,'-GamePath',$game,'-StateDirectory',$state,'-NonInteractive');try{if(Restore-DltYsbChatPriority $game $install){Emit '已恢复安装前的异锁帮搜索顺序。'}}catch{$warnings+='异锁帮搜索顺序未自动恢复，当前游戏文件已保留，请手动核对 gameinfo.gi。'}};$coreDone=$true
                     if($q.restoreConflicts){foreach($c in @($install.disabledConflicts|Where-Object {$_})){
                         if((Full (Split-Path $c.original -Parent)) -ine (Full (Join-Path $game 'game\citadel\addons')) -or (Full (Split-Path $c.disabled -Parent)) -ine (Full (Split-Path $c.original -Parent)) -or -not $c.disabled.StartsWith($c.original+'.dlt-disabled-',[StringComparison]::OrdinalIgnoreCase)){$warnings+='旧冲突备份路径不属于当前游戏，已保留。';continue}
                         NoLinks $c.original;NoLinks $c.disabled
@@ -1109,8 +1164,7 @@ try{
                         $eligible=@($script:DltSteamPlans|Where-Object {-not $_.skipped})
                         if(@($eligible|Where-Object {-not $_.alreadyConfigured}).Count){
                             Emit '正在备份并配置有 Deadlock 记录的所选 Steam 账号…'
-                            if(@($script:DltSteamPlans).Count -gt 1){Invoke-SteamBatchApply $runtime $script:DltSteamPlans}
-                            else{Run 'Configure-Steam.ps1' (SteamArgs $runtime -Apply) 'steam-configuration'}
+                            Invoke-SteamBatchApply $runtime $script:DltSteamPlans
                         }
                         $steamDone=[bool]$eligible.Count;$steamHandled=$true
                     }catch{$optionalFailures+=Get-DltFault $_ 'steam-configuration';$warnings+='程序操作已完成，但 Steam 启动项未配置。请复制界面给出的启动项手动设置，或重试。'}

@@ -12,7 +12,8 @@ function check(value,label){assert(value,label);passed++;console.log('PASS '+lab
 (async()=>{
  assert.equal(await health(),null,'fixture port must be free');fs.mkdirSync(dir,{recursive:true});
  fs.copyFileSync(path.join(process.env.SystemRoot,'System32','PING.EXE'),game);
- const args=['--port','17869','--data-dir',dir,'--game-exe',game,'--no-hotkey','--no-shell'];
+ // Reserve 17870 for the release gate's separate offline chat provider.
+ const args=['--port','17869','--https-port','17919','--data-dir',dir,'--game-exe',game,'--no-hotkey','--no-shell'];
  let fixture=start(game,['-t','127.0.0.1']);
  const backend=start(exe,['--follow-game',...args]);
  let h=await until(health);check(h.followingGame&&h.version===version,'packaged backend runs with linked exit');

@@ -20,7 +20,7 @@ internal sealed class BuildSourceCapture : IDisposable {
 
     internal enum ClipboardKind { Unsupported, Internal, Memory, Bitmap }
     private sealed record ClipboardFormat(uint Format,IntPtr Data,ClipboardKind Kind);
-    private sealed record Session(string Token,uint Sequence,List<ClipboardFormat> Original,string Title,uint? Id,uint? Version,DateTime Expires,bool Manual);
+    private sealed record Session(string Token,uint Sequence,List<ClipboardFormat> Original,string Title,uint? Id,uint? Version,DateTime Expires,bool Manual,DateTime ProbeAfter);
     private IntPtr window;
     internal BuildSourceCapture(string state) {
         directory=Path.Combine(state,"build-sources-v2");
@@ -60,7 +60,8 @@ internal sealed class BuildSourceCapture : IDisposable {
         try { original=CaptureOriginal(); }
         catch(InvalidOperationException) { original=[]; manual=true; }
         var token=Guid.NewGuid().ToString("N");
-        session=new(token,GetClipboardSequenceNumber(),original,title,id,version,DateTime.UtcNow.AddSeconds(manual?120:30),manual);
+        session=new(token,GetClipboardSequenceNumber(),original,title,id,version,DateTime.UtcNow.AddSeconds(manual?120:30),manual,
+            manual?DateTime.UtcNow.AddMilliseconds(500):DateTime.MaxValue);
         return new{capture=true,token,manual};
     });
     internal Task<object> Read(string token) => Invoke(()=>ReadCore(token));
@@ -68,6 +69,30 @@ internal sealed class BuildSourceCapture : IDisposable {
         if(session is not Session current||current.Token!=token)return new{error="capture-expired"};
         if(DateTime.UtcNow>current.Expires){ReleaseSession(false);return new{error="capture-expired"};}
         var sequence=GetClipboardSequenceNumber();
+        // A transient clipboard owner can make the first snapshot fail. The old
+        // behavior permanently downgraded that session to manual export, which
+        // left the in-game progress card waiting forever when the clipboard was
+        // free again a moment later. Probe periodically and promote the same
+        // token back to automatic capture as soon as the original clipboard can
+        // be retained safely. A user copy still wins immediately because its
+        // sequence number changes and follows the normal manual path below.
+        if(current.Manual&&sequence==current.Sequence&&DateTime.UtcNow>=current.ProbeAfter){
+            var nextProbe=DateTime.UtcNow.AddMilliseconds(750);
+            session=current with{ProbeAfter=nextProbe};
+            try{
+                var original=CaptureOriginal();
+                if(GetClipboardSequenceNumber()==current.Sequence){
+                    session=current with{Original=original,Manual=false,Expires=DateTime.UtcNow.AddSeconds(30),ProbeAfter=DateTime.MaxValue};
+                    return new{token=current.Token,manual=false,promoted=true};
+                }
+                FreeFormats(original);
+            }catch(InvalidOperationException){
+                // Clipboard is still busy or contains a format that cannot be
+                // retained. Keep the manual session alive for the next probe.
+            }
+            current=session!;
+            sequence=GetClipboardSequenceNumber();
+        }
         if(sequence==current.Sequence)return new{pending=true};
         if(!OpenClipboard(IntPtr.Zero))return new{pending=true};
         string? encoded=null;

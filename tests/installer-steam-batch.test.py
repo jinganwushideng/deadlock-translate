@@ -48,15 +48,76 @@ function Get-Process {
         result=self.apply(['1','2'],preview);self.assertTrue(result['ok'],result)
         for path,parameter in ((self.one,'-novid'),(self.two,'+custom setting')):
             text=path.read_text(encoding='utf-8-sig')
-            self.assertIn('DeadlockTranslate.exe',text);self.assertIn(parameter,text)
+            self.assertIn('DeadlockTranslate.exe',text);self.assertIn(parameter+' -condebug',text)
+            self.assertEqual(text.count('-condebug'),1)
         self.assertEqual(self.other.read_bytes(),originals[-1])
 
-    def test_changed_selection_or_config_rejects_before_writing(self):
+    def test_changed_selection_or_launch_rejects_before_writing(self):
         preview=self.preview(['1','2']);before=self.one.read_bytes()
         changed=self.apply(['1','3'],preview);self.assertFalse(changed['ok'],changed)
-        self.two.write_bytes(self.two.read_bytes()+b' ')
+        self.two.write_bytes(self.two.read_bytes().replace(b'+custom setting',b'+custom changed'))
+        modified=self.two.read_bytes()
         changed=self.apply(['1','2'],preview);self.assertFalse(changed['ok'],changed)
         self.assertEqual(self.one.read_bytes(),before)
+        self.assertEqual(self.two.read_bytes(),modified)
+
+    def simulate_idle_steam(self,path):
+        path.write_bytes(path.read_bytes().replace(b'"1422450" {',b'"999" { "LaunchOptions" "-other" } "1422450" { "LastPlayed" "12345"')+b'  \r\n')
+
+    def test_steam_management_refreshes_unrelated_client_edits_and_keeps_latest_bytes(self):
+        preview=self.preview(['1','2'])
+        self.simulate_idle_steam(self.two)
+        self.assertEqual(self.preview(['2','1'])['reviewToken'],preview['reviewToken'])
+        result=self.apply(['1','2'],preview)
+        self.assertTrue(result['ok'] and result['data']['steamDone'],result)
+        self.assertIn(b'"LastPlayed" "12345"',self.two.read_bytes())
+        self.assertIn(b'"LaunchOptions" "-other"',self.two.read_bytes())
+        self.assertTrue(self.two.read_bytes().endswith(b'  \r\n'))
+
+    def test_install_quietly_refreshes_after_steam_idle_for_one_account(self):
+        options=dict(configureSteam=True,userIds=['1'])
+        proposal=self.f.call('plan',**options)['data']
+        self.assertTrue(proposal['launch'].endswith('%command% -novid -condebug'))
+        self.simulate_idle_steam(self.one)
+        original=self.one.read_bytes()
+        result=self.f.call('apply',**options,reviewFingerprint=proposal['reviewFingerprint'],transactionId=uuid.uuid4().hex)
+        self.assertTrue(result['ok'] and result['data']['steamDone'] and result['data']['complete'],result)
+        self.assertIn(b'"LastPlayed" "12345"',self.one.read_bytes())
+        self.assertIn(b'%command% -novid -condebug',self.one.read_bytes())
+        backups=self.f.root/'local-data/DeadlockTranslate/backups/steam-launch'
+        self.assertEqual(next(backups.glob('*.vdf')).read_bytes(),original)
+        self.assertEqual(len(next(backups.glob('condebug-*.sha256')).read_bytes()),64)
+
+    def test_apply_rejects_unreviewed_steam_changes_before_any_install_writes(self):
+        options=dict(configureSteam=True,userIds=['1'])
+        proposal=self.f.call('plan',**options)['data']
+        original=self.one.read_bytes()
+        record=self.f.state/'install-manifest.json';record_before=record.read_bytes()
+        for ids,updated in [(['2'],original),(['1'],original.replace(b'-novid',b'-dev')),
+                            (['1'],original.replace(b'1422450',b'111')),
+                            (['1'],original.replace(b'-novid',b'custom %command%'))]:
+            with self.subTest(ids=ids,updated=updated):
+                self.one.write_bytes(updated)
+                txn=uuid.uuid4().hex
+                result=self.f.call('apply',configureSteam=True,userIds=ids,reviewFingerprint=proposal['reviewFingerprint'],transactionId=txn)
+                self.assertFalse(result['ok'],result)
+                self.assertEqual((result['failure']['code'],result['failure']['stage']),('file-changed','review'))
+                self.assertEqual(self.one.read_bytes(),updated)
+                self.assertEqual(record.read_bytes(),record_before)
+                self.assertFalse((self.f.state/'transactions'/txn).exists())
+
+    def test_uninstall_ignores_unrelated_edits_and_removes_only_owned_flag(self):
+        self.two.write_bytes(self.two.read_bytes().replace(b'+custom setting',b'+custom setting -condebug'))
+        result=self.apply(['1','2'],self.preview(['1','2']))
+        self.assertTrue(result['ok'],result)
+        options=dict(mode='uninstall',configureSteam=True)
+        proposal=self.f.call('plan',**options)['data']
+        self.simulate_idle_steam(self.one)
+        result=self.f.call('apply',**options,reviewFingerprint=proposal['reviewFingerprint'],transactionId=uuid.uuid4().hex)
+        self.assertTrue(result['ok'],result)
+        self.assertIn(b'"LastPlayed" "12345"',self.one.read_bytes())
+        self.assertIn(b'"LaunchOptions" "-novid"',self.one.read_bytes())
+        self.assertIn(b'"LaunchOptions" "+custom setting -condebug"',self.two.read_bytes())
 
     def test_legacy_admin_mode_migrated_by_launch_option_management(self):
         self.one.write_text(self.one.read_text(encoding='utf-8').replace('-novid',r'\"D:\\Old Mod\\DeadlockTranslate.exe\" --admin-compatible --steam-game %command% -novid -condebug'),encoding='utf-8')
@@ -91,6 +152,7 @@ function Get-Process {
         proposal=self.f.call('plan',configureSteam=True,userIds=['1','2'])
         self.assertTrue(proposal['ok'],proposal)
         self.assertEqual([a['id'] for a in proposal['data']['steamAccounts']],['1','2'])
+        self.simulate_idle_steam(self.two)
         result=self.f.call('apply',configureSteam=True,userIds=['1','2'],transactionId=uuid.uuid4().hex,
                            reviewFingerprint=proposal['data']['reviewFingerprint'])
         self.assertTrue(result['ok'] and result['data']['steamDone'],result)
@@ -108,6 +170,7 @@ function Get-Process {
         result=self.apply(['1','2'],self.preview(['1','2']))
         self.assertFalse(result['ok'],result)
         self.assertEqual(originals,[path.read_bytes() for path in (self.one,self.two,self.other)])
+        self.assertFalse(list((self.f.root/'local-data/DeadlockTranslate/backups/steam-launch').glob('condebug-*.sha256')))
 
     def test_mixed_selection_skips_missing_record_and_updates_available_accounts(self):
         self.two.write_text(self.two.read_text(encoding='utf-8').replace('1422450','111'),encoding='utf-8')

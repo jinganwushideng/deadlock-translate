@@ -9,7 +9,7 @@ internal static class InstallerColors
     public static readonly Color Ink = Color.FromArgb(241, 237, 226);
     public static readonly Color Muted = Color.FromArgb(209, 203, 185);
     public static readonly Color Border = Color.FromArgb(122, 118, 104);
-    public static readonly Color Gold = Color.FromArgb(119, 234, 153);
+    public static readonly Color Gold = FirstSetupColors.Primary;
     public static readonly Color Sidebar = Color.FromArgb(20, 20, 20);
     public static readonly Color Cream = Color.FromArgb(237, 230, 213);
     public static readonly Color DisabledText = Color.FromArgb(171, 173, 160);
@@ -62,7 +62,7 @@ internal sealed class ActionButton : Button
 
     public Color DisplayTextColor => WizardStyle
         ? !Enabled ? FirstSetupColors.Soft : Kind == ButtonKind.Primary ? FirstSetupColors.Field :
-            Kind == ButtonKind.Danger ? FirstSetupColors.Primary : FirstSetupColors.Ink
+            Kind == ButtonKind.Danger ? FirstSetupColors.Error : FirstSetupColors.Ink
         : !Enabled ? InstallerColors.DisabledText :
         Kind == ButtonKind.Quiet ? InstallerColors.Cream : Kind == ButtonKind.Danger ? Color.FromArgb(255, 180, 168) : Color.FromArgb(38, 38, 32);
 
@@ -111,17 +111,31 @@ internal sealed class ActionButton : Button
             : pressed || hovered ? FirstSetupColors.Slate : FirstSetupColors.Inset;
         var bounds = new Rectangle(1, 1, Width - 3, Height - 3);
         var labelBounds = Rectangle.Inflate(bounds, -3, -2);
-        if (Kind != ButtonKind.Quiet || hovered || Focused)
+        if (Kind != ButtonKind.Quiet || hovered || Focused && ShowFocusCues)
         {
-            using var plate = InstallerTrim.Ticket(bounds, LogicalToDeviceUnits(5));
+            graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using var plate = InstallerColors.Rounded(bounds, LogicalToDeviceUnits(7));
+            if (Kind == ButtonKind.Danger && Enabled) fill = Color.FromArgb(80, 46, 40);
             using var brush = new SolidBrush(fill);
-            using var border = new Pen(Enabled && primary ? FirstSetupColors.Primary : FirstSetupColors.Border);
+            using var border = new Pen(Focused&&ShowFocusCues?FirstSetupColors.Primary:fill);
             graphics.FillPath(brush, plate);
             graphics.DrawPath(border, plate);
         }
-        TextRenderer.DrawText(graphics, Text, Font, labelBounds, DisplayTextColor,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
-            (ShowKeyboardCues ? TextFormatFlags.Default : TextFormatFlags.HidePrefix));
+        var flags=TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis |
+            (ShowKeyboardCues ? TextFormatFlags.Default : TextFormatFlags.HidePrefix);
+        bool disclosure = Name.StartsWith("expand",StringComparison.Ordinal);
+        if(disclosure)
+        {
+            graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            int x = Width-LogicalToDeviceUnits(14), y=Height/2;
+            int rise=LogicalToDeviceUnits(3)*(Tag is true ? -1 : 1);
+            using var pen=new Pen(FirstSetupColors.Brass,2f);
+            graphics.DrawLines(pen,new Point[]{new(x-6,y-rise),new(x,y+rise),new(x+6,y-rise)});
+            labelBounds.Width-=LogicalToDeviceUnits(28);
+        }
+        else flags|=TextFormatFlags.HorizontalCenter;
+        using var strong = primary && Width > TextRenderer.MeasureText(Text,Font).Width + 16 ? new Font(Font,FontStyle.Bold) : null;
+        TextRenderer.DrawText(graphics,Text,strong ?? Font,labelBounds,DisplayTextColor,flags);
         if (Focused && ShowFocusCues)
             ControlPaint.DrawFocusRectangle(graphics, Rectangle.Inflate(labelBounds, -1, -2), DisplayTextColor, fill);
     }
@@ -141,19 +155,23 @@ internal sealed class SectionPanel : FlowLayoutPanel
         WrapContents = false;
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        Padding = new Padding(20, 16, 20, 18);
-        Margin = new Padding(0, 0, 0, 16);
+        Padding = new Padding(18, 12, 18, 12);
+        Margin = new Padding(0, 0, 0, 12);
         BackColor = FirstSetupColors.Card;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
     }
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        base.OnPaintBackground(e);
-        InstallerTrim.DrawPanel(e.Graphics, ClientRectangle, FirstSetupColors.Border);
+        if(Width<4||Height<4)return;
+        e.Graphics.Clear(FirstSetupColors.Shell);
+        e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+        using var surface=InstallerColors.Rounded(new Rectangle(0,0,Width-1,Height-1),LogicalToDeviceUnits(10));
+        using var fill=new SolidBrush(BackColor);
+        e.Graphics.FillPath(fill,surface);
     }
 }
 
-internal sealed class StepNavigation : Control
+internal sealed partial class StepNavigation : Control
 {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public int Step { get; set; }
@@ -165,10 +183,12 @@ internal sealed class StepNavigation : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        Array.Clear(backTargets);
         if (Width < 45 || Height < 64) return;
         string[] labels = FirstSetup
-            ? ["证书准备", "安装位置", "检查与预览", "执行安装", "首次设置", "完成"]
-            : ["证书准备", "安装位置", "检查与预览", "执行安装", "完成"];
+            ? ["选择操作", "安装位置", "检查与预览", "执行安装", "首次设置", "完成"]
+            : ["选择操作", "安装位置", "检查与预览", "执行安装", "完成"];
+        if (PaintStory(e.Graphics, labels)) return;
         var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
         var compact = Width < LogicalToDeviceUnits(115) || Height < LogicalToDeviceUnits(395);
         var numbersOnly = Width < LogicalToDeviceUnits(90);

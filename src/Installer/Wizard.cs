@@ -13,22 +13,29 @@ public sealed partial class Wizard : Form {
     readonly Label title=new(){AutoSize=true},subtitle=new(){AutoSize=true},stage=new(){AutoSize=true};
     readonly ActionButton previous=new(){Text="上一步",WizardStyle=true},next=new(ButtonKind.Primary){Text="准备安装包",WizardStyle=true},cancelScan=new(){Text="取消扫描",Visible=false,WizardStyle=true};
     readonly ProgressBar progress=new(){Dock=DockStyle.Bottom,Height=5,Style=ProgressBarStyle.Marquee,Visible=false};
-    readonly ComboBox mode=new NativeComboBox(wizard:true){DropDownStyle=ComboBoxStyle.DropDownList},game=new NativeComboBox(wizard:true){DropDownStyle=ComboBoxStyle.DropDown};
-    readonly CheckedListBox user=new(){CheckOnClick=true,IntegralHeight=false,HorizontalScrollbar=true};
+    readonly InstallerModes mode=new();
+    readonly ComboBox game=new NativeComboBox(wizard:true){DropDownStyle=ComboBoxStyle.DropDown};
+    readonly SelectionList user = new("steamAccount") { AccessibleName = "选择 Steam 账号" };
     readonly TextBox runtime=new(),steam=new(),launch=new(){ReadOnly=true},details=new(){Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
-    readonly CheckBox configure=new(){Text="自动配置所选 Steam 账号的启动项",Checked=true,AutoSize=true},stopSteam=new(){Text="允许正常退出并重新打开 Steam（不会强制结束）",Checked=true,AutoSize=true},related=new(){Text="保留相关聊天/HUD Mod，并确认共存需要游戏验证",AutoSize=true},restoreConflicts=new(){Text="卸载时恢复本安装器曾停用、且未被改动的冲突包",Checked=true,AutoSize=true},removeCertificate=new(){Text="卸载时移除本程序证书信任（Windows 可能要求确认）",AutoSize=true},renew=new(){Text="续期或重新生成损坏证书（会备份旧证书）",AutoSize=true};
-    readonly CheckedListBox conflicts=new(){CheckOnClick=true,Height=150,IntegralHeight=false};
-    readonly CheckBox cleanHistory=new(){AutoSize=true,Text="升级成功后，备份并清理旧版同频的 Steam 通信记录"};
+    readonly DecisionRow configure = new("configure", "所选账号的 Deadlock 启动项", "手动", "自动", true);
+    readonly DecisionRow stopSteam = new("stopSteam", "正常退出并重开 Steam（不会强制结束）", "不允许", "允许", true);
+    readonly DecisionRow related = new("related", "保留相关聊天 / HUD Mod，需进游戏验证共存", "待确认", "确认共存");
+    readonly DecisionRow preferTongpinChat = new("preferTongpinChat", "检测到异锁帮聊天翻译时的加载顺序", "异锁帮优先", "同频优先", true);
+    readonly DecisionRow restoreConflicts = new("restoreConflicts", "安装器曾停用且未被修改的冲突包", "不恢复", "恢复", true);
+    readonly DecisionRow removeCertificate = new("removeCertificate", "本机证书信任（Windows 可能要求确认）", "保留", "移除", caution:true);
+    readonly DecisionRow renew = new("renew", "续期或重建证书时将备份旧证书", "默认", "续期重建");
+    readonly SelectionList conflicts = new("conflict") { AccessibleName = "选择要停用的资源包" };
+    readonly DecisionRow cleanHistory = new("cleanHistory", "升级后备份并清理旧版同频的 Steam 通信记录", "跳过", "备份清理");
     string historyResult="";
     bool OfferCleanup => !preview && Mode=="install" && Flag(plan,"installed") && LegacyHistory.Available;
-    readonly CheckBox repairMissing=new(){AutoSize=true,Text="同意修复缺失/损坏的程序文件；自定义词库保留原样"};
-    readonly CheckBox removeRuntime=new(){AutoSize=true,Checked=true,Text="同时卸载同频后台与程序文件"};
+    readonly DecisionRow repairMissing = new("repairMissing", "缺失或损坏的程序文件（保留自定义词库）", "不修复", "同意修复");
+    readonly DecisionRow removeRuntime = new("removeRuntime", "同频后台与程序文件", "保留", "一起卸载", true, true);
     readonly List<string> log=new();readonly string state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate");
     readonly string logFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate-Installer","installer.log");
     string completedRuntime="";
     readonly InstallerAudit audit;readonly ResumeState? resume;bool resumeApplied;
-    readonly CheckBox allowReadOnly=new(){AutoSize=true,Text="允许临时解除 gameinfo.gi 的只读属性；完成或失败后恢复"};
-    readonly CheckBox repairGameVpk=new(){AutoSize=true,Text="恢复游戏翻译包或修复改名关联；保留其他 Mod 文件"};
+    readonly DecisionRow allowReadOnly = new("allowReadOnly", "临时解除 gameinfo.gi 只读属性，操作后恢复", "不允许", "允许");
+    readonly DecisionRow repairGameVpk = new("repairGameVpk", "恢复翻译包或修复改名关联，保留其他 Mod", "不修复", "同意修复");
     public Wizard(bool preview=false,ResumeState? resume=null,bool maintenance=false,string[]? steamIds=null,QueuedInstallRequest? queuedUpdate=null){
         this.preview=preview;
         audit=new InstallerAudit(persist:!preview);
@@ -38,17 +45,20 @@ public sealed partial class Wizard : Form {
         Text=BuildInfo.IsLite?"同频精简版 · Deadlock 翻译安装器":"同频 · Deadlock 翻译安装器";
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
         Font=new Font("Microsoft YaHei UI",10);BackColor=bg;ForeColor=ink;
-        ClientSize=new Size(1080,750);MinimumSize=new Size(980,650);StartPosition=FormStartPosition.CenterScreen;
+        // The window is frameless. Resize hit testing is handled by Wizard.Chrome.cs,
+        // so keeping an extra inset here only creates an old-style border around the UI.
+        FormBorderStyle=FormBorderStyle.None; Padding=Padding.Empty;
+        ClientSize=new Size(1240,838);MinimumSize=new Size(980,650);StartPosition=FormStartPosition.CenterScreen;
         var area=Screen.PrimaryScreen?.WorkingArea??new Rectangle(0,0,1120,800);
         MinimumSize=new Size(Math.Min(MinimumSize.Width,area.Width),Math.Min(MinimumSize.Height,area.Height));
         Size=new Size(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
         BuildLayout();
-        mode.Items.AddRange(["安装 / 覆盖更新","修复已有安装","卸载同频"]);mode.SelectedIndex=0;
+        navigation.ReturnRequested+=ReturnToStep;
+        user.SelectionChanged+=(_,_)=>RefreshAccountDecision();
+        renew.CheckedChanged+=(_,_)=>RefreshModeControls();
         mode.SelectedIndexChanged+=(_,_)=>RefreshModeControls();
-        conflicts.HorizontalScrollbar=true;
-        conflicts.ItemCheck+=(_,e)=>{if(conflicts.Items[e.Index] is Conflict {Kind:"related"})e.NewValue=CheckState.Unchecked;};
         next.Click+=async(_,_)=>await Next();
-        previous.Click+=(_,_)=>{if(step==FirstSetupPage)BackFirstSetup();else if(!busy&&step>0){step--;Draw();}};
+        previous.Click+=(_,_)=>{if(step==FirstSetupPage)BackFirstSetup();else ReturnToStep(step-1);};
         firstSetupSkip.Click+=(_,_)=>SkipFirstSetup();
         cancelScan.Click+=(_,_)=>{cancelScan.Enabled=false;operationCancellation?.Cancel();};
         FormClosing+=(_,e)=>{
@@ -56,7 +66,7 @@ public sealed partial class Wizard : Form {
             else if(step==FirstSetupPage&&guideOperation==GuideOperation.Save){e.Cancel=true;SetGuideStatus("正在确认保存结果，请稍候。");}
             else StopFirstSetup();
         };
-        Disposed+=(_,_)=>{StopFirstSetup();package.Dispose();releaseUpdates.Dispose();};
+        Disposed+=(_,_)=>{mode.Dispose();StopFirstSetup();package.Dispose();releaseUpdates.Dispose();};
         Draw();
         if(!preview)Shown+=async(_,_)=>{
             await Prepare();
@@ -72,23 +82,26 @@ public sealed partial class Wizard : Form {
     static JsonElement Field(JsonElement e,string n)=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(n,out var p)?p:default;
     static IEnumerable<JsonElement> Items(JsonElement e)=>e.ValueKind==JsonValueKind.Array?e.EnumerateArray():[];
     string Clean(string s)=>Environment.ExpandEnvironmentVariables(s.Trim().Trim('"'));
-    Dictionary<string,object?> Request(string action)=>new(){["action"]=action,["state"]=state,["game"]=Clean(game.Text),["runtime"]=Clean(runtime.Text),["steam"]=Clean(steam.Text),["userId"]=SelectedSteamIds().FirstOrDefault()??"",["userIds"]=SelectedSteamIds(),["mode"]=Mode,["configureSteam"]=ConfigureSelectedSteam,["stopSteam"]=stopSteam.Checked,["allowRelated"]=related.Checked,["restoreConflicts"]=restoreConflicts.Checked,["removeCertificate"]=removeCertificate.Checked,["removeRuntime"]=removeRuntime.Checked,["allowReadOnlyGameinfo"]=allowReadOnly.Checked};
-    void Log(string text){if(InvokeRequired){BeginInvoke(()=>Log(text));return;}text=InstallerAudit.Redact(text).Replace('\r',' ').Replace('\n',' ');statusLine.Text=text;log.Add(DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff zzz")+"  "+text);if(log.Count>400)log.RemoveAt(0);details.Text=string.Join(Environment.NewLine,log);if(preview)return;try{Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);if(File.Exists(logFile)&&new FileInfo(logFile).Length>1024*1024)File.Move(logFile,logFile+".1",true);File.AppendAllText(logFile,log[^1]+Environment.NewLine,Encoding.UTF8);}catch{}}
-    async Task Work(Func<Task> action,bool mutating=false){if(busy)return;using var cancellationForWork=new CancellationTokenSource();operationCancellation=cancellationForWork;busy=true;writing=mutating;errorMessage="";cancelScan.Text=mutating?"安全停止":"取消检查";cancelScan.Enabled=true;cancelScan.Visible=true;progress.Visible=true;SetInteractive(false);next.Enabled=previous.Enabled=false;navigation.Busy=true;navigation.Invalidate();try{await action();}catch(OperationCanceledException){Log("检查已取消。");}catch(InstallStepException e) when(Str(e.Failure,"code")=="cancelled"){Log(e.Message);}catch(Exception e){audit.Record("ui-failure",new{type=e.GetType().Name,message=InstallerAudit.Redact(e.Message)});errorMessage=e.Message;Log(e.Message);if(!suppressDialogs)MessageBox.Show(e.Message,"同频 · 当前步骤未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);}finally{operationCancellation=null;busy=writing=false;progress.Visible=false;cancelScan.Visible=false;if(closeAfterWork)BeginInvoke(Close);else Draw();}}
-    async Task Prepare()=>await Work(async()=>{ready=false;Log("准备并校验内置安装包…");package.Dispose();package=new();await package.Prepare(Log,operationCancellation!.Token);runner=new(package,Log,audit,message=>statusLine.Text=message,()=>operationCancellation?.Token??default);if(resume!=null&&!resumeApplied)RestoreSelections(resume);await Inspect();if(resume!=null&&!resumeApplied){RestoreSelections(resume);resumeApplied=true;Log("已恢复管理员重开前的目录和选项。请重新检查并确认；不会自动安装。");}ready=true;Log("准备完成。请先确认本机证书。" );});
+    Dictionary<string,object?> Request(string action)=>new(){["action"]=action,["state"]=state,["game"]=Clean(game.Text),["runtime"]=Clean(runtime.Text),["steam"]=Clean(steam.Text),["userId"]=SelectedSteamIds().FirstOrDefault()??"",["userIds"]=SelectedSteamIds(),["mode"]=Mode,["configureSteam"]=ConfigureSelectedSteam,["stopSteam"]=stopSteam.Checked,["allowRelated"]=related.Checked,["preferTongpinChat"]=preferTongpinChat.Checked,["restoreConflicts"]=restoreConflicts.Checked,["removeCertificate"]=removeCertificate.Checked,["removeRuntime"]=removeRuntime.Checked,["allowReadOnlyGameinfo"]=allowReadOnly.Checked};
+    void Log(string text){if(InvokeRequired){BeginInvoke(()=>Log(text));return;}text=InstallerAudit.Redact(text).Replace('\r',' ').Replace('\n',' ');statusLine.Visible=step!=FirstSetupPage;statusLine.Text=text;log.Add(DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss.fff zzz")+"  "+text);if(log.Count>400)log.RemoveAt(0);details.Text=string.Join(Environment.NewLine,log);if(details.Visible){details.SelectionStart=details.TextLength;details.ScrollToCaret();}if(preview)return;try{Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);if(File.Exists(logFile)&&new FileInfo(logFile).Length>1024*1024)File.Move(logFile,logFile+".1",true);File.AppendAllText(logFile,log[^1]+Environment.NewLine,Encoding.UTF8);}catch{}}
+    async Task Work(Func<Task> action,bool mutating=false){if(busy)return;using var cancellationForWork=new CancellationTokenSource();operationCancellation=cancellationForWork;busy=true;writing=mutating;errorMessage="";cancelScan.Text=mutating?"安全停止":"取消检查";cancelScan.Enabled=true;cancelScan.Visible=true;progress.Visible=true;LayoutGuideChrome(step==FirstSetupPage);SetInteractive(false);next.Enabled=previous.Enabled=false;navigation.Busy=true;navigation.Invalidate();try{await action();}catch(OperationCanceledException){Log("检查已取消。");}catch(InstallStepException e) when(Str(e.Failure,"code")=="cancelled"){Log(e.Message);}catch(Exception e){audit.Record("ui-failure",new{type=e.GetType().Name,message=InstallerAudit.Redact(e.Message)});errorMessage=e.Message;Log(e.Message);if(!suppressDialogs)MessageBox.Show(e.Message,"同频 · 当前步骤未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);}finally{operationCancellation=null;busy=writing=false;progress.Visible=false;cancelScan.Visible=false;if(closeAfterWork)BeginInvoke(Close);else Draw();}}
+    async Task Prepare()=>await Work(async()=>{ready=false;Log("准备并校验内置安装包…");package.Dispose();package=new();await package.Prepare(Log,operationCancellation!.Token);runner=new(package,Log,audit,message=>statusLine.Text=message,()=>operationCancellation?.Token??default);if(resume!=null&&!resumeApplied)RestoreSelections(resume);await Inspect();if(resume!=null&&!resumeApplied){RestoreSelections(resume);resumeApplied=true;Log("已恢复管理员重开前的目录和选项。请重新检查并确认；不会自动安装。");}ready=true;Log("已完成本机检查。" );});
     async Task Inspect(){snapshot=await runner!.Run(Request("inspect"));var selectedGame=game.Text;game.Items.Clear();game.Text=selectedGame;foreach(var p in Items(Field(snapshot,"games")))game.Items.Add(p.GetString()!);if(string.IsNullOrWhiteSpace(game.Text))game.Text=Str(snapshot,"game");if(string.IsNullOrWhiteSpace(runtime.Text))runtime.Text=Str(snapshot,"runtime");if(string.IsNullOrWhiteSpace(steam.Text))steam.Text=Str(snapshot,"steam");ReadSteamAccounts(snapshot);renew.Checked=Str(Field(snapshot,"certificate"),"state") is "expired" or "private-missing";}
     async Task Next(){
+        if(busy||writing)return;
         if(!ready){await Prepare();return;}
         if(step==FirstSetupPage){await AdvanceFirstSetup();return;}
         if(step==0&&Items(Field(snapshot,"pending")).Any()){MessageBox.Show("请先处理上次未完成的安装。",Text);return;}
-        if(step==0){if(Mode=="install"&&!Flag(Field(snapshot,"certificate"),"ready")){MessageBox.Show("请先点击“准备 / 信任证书”，完成 Windows 确认。",Text);return;}step=1;Draw();return;}
+        if(step==0){
+            if(RequiresTrust){await RunCertificateAction(continueAfterTrust:true);return;}
+            step=1;Draw();return;
+        }
         if(step==1){if(steamOnly)await RetrySteam(default);else await PlanInstallation();return;}
         if(step==2){
-            if(Flag(plan,"blocked")){MessageBox.Show("预检发现阻塞项，请按检查页提示处理后返回重新检测。尚未写入游戏文件。",Text);return;}
+            if(Flag(plan,"blocked")||Flag(plan,"gameRunning")){step=1;Draw();return;}
             if(Flag(plan,"needsReadOnlyConsent")&&!allowReadOnly.Checked){MessageBox.Show("游戏配置为只读，请确认检查页的临时解除只读选项，或自行处理后重新检测。",Text);return;}
-            if(Flag(plan,"gameRunning")){MessageBox.Show("检测时游戏仍在运行，请退出游戏并重新检查。",Text);step=1;Draw();return;}
-            var selected=conflicts.CheckedItems.Cast<Conflict>().ToArray();if((Mode=="install"||Flag(plan,"fullRepair"))&&conflicts.Items.Cast<Conflict>().Any(c=>c.Kind!="related"&&!selected.Contains(c))){MessageBox.Show("存在冲突或不可读资源包。请选择要停用的具体包，或返回处理；不会自动覆盖整包。",Text);return;}
-            if((Mode=="install"||Flag(plan,"fullRepair"))&&conflicts.Items.Cast<Conflict>().Any(c=>c.Kind=="related")&&!related.Checked){MessageBox.Show("请确认相关聊天/HUD Mod 的共存选项，或先处理这些 Mod。",Text);return;}
+            var selected=conflicts.Selected.Cast<Conflict>().ToArray();if((Mode=="install"||Flag(plan,"fullRepair"))&&conflicts.Values.Cast<Conflict>().Any(c=>c.Kind=="exact"&&!selected.Contains(c))){MessageBox.Show("检测到与翻译资源重叠的资源包。请选择要停用的具体包，或返回处理；不会自动覆盖整包。",Text);return;}
+            if((Mode=="install"||Flag(plan,"fullRepair"))&&conflicts.Values.Cast<Conflict>().Any(c=>c.Kind=="related")&&!related.Checked){MessageBox.Show("请确认相关聊天/HUD Mod 的共存选项，或先处理这些 Mod。",Text);return;}
             if((Mode=="install"||Flag(plan,"fullRepair"))&&Flag(plan,"needsRepair")&&!repairMissing.Checked){MessageBox.Show("请确认修复缺失程序文件，或返回选择正确的旧程序目录。",Text);return;}
             if((Mode=="install"||Flag(plan,"fullRepair"))&&Flag(plan,"needsGameRepair")&&!repairGameVpk.Checked){MessageBox.Show("请确认检查页的游戏 VPK 恢复选项。原位置已被占用时只使用新的空槽位。",Text);return;}
             if(Mode=="uninstall"&&!configure.Checked&&MessageBox.Show("需要自行删除所有相关 Steam 账号中的翻译启动前缀，否则残留前缀可能阻止游戏启动。确认采用手动清理？",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
@@ -96,10 +109,23 @@ public sealed partial class Wizard : Form {
             bool cleanAfterUpgrade=OfferCleanup && cleanHistory.Checked;
             historyResult="";
             reviewed=Request("apply");BindReviewedRuntime(reviewed);reviewed["reviewedRecordHash"]=Str(plan,"recordHash");reviewed["reviewFingerprint"]=Str(plan,"reviewFingerprint");reviewed["repairMissing"]=Flag(plan,"needsRepair")&&repairMissing.Checked;reviewed["repairGameVpk"]=Flag(plan,"needsGameRepair")&&repairGameVpk.Checked;reviewed["recoveryTarget"]=Str(Field(plan,"gameVpk"),"target");reviewed["disable"]=selected.Select(c=>new{file=c.File,hash=c.Hash}).ToArray();
+            if (!Flag(Field(plan,"externalChat"),"enabled") || (Mode!="install" && !Flag(plan,"fullRepair"))) reviewed.Remove("preferTongpinChat");
             reviewed["offerFirstSetup"]=Flag(plan,"firstSetup");
             step=3;Draw();
             await Work(async()=>{
-                var result=await RunWithBackendConfirmation(reviewed);
+                JsonElement? result;
+                try { result=await RunWithBackendConfirmation(reviewed); }
+                catch (InstallStepException error) when (IsStaleReview(error.Failure))
+                {
+                    // Only pre-write review failures come here. Never replay apply or reuse consent.
+                    reviewed=null;
+                    step=1;
+                    operationCancellation!.Token.ThrowIfCancellationRequested();
+                    Log("安装内容有变化，正在重新检查…");
+                    await LoadInstallationPlan(refresh:true);
+                    if(step==2)Log("已更新安装预览，请核对后继续。");
+                    return;
+                }
                 if(!result.HasValue){step=2;return;}
                 var outcome=result.Value;
                 completedRuntime=Str(outcome,"runtime");completionNotes=!Flag(outcome,"complete");
@@ -139,6 +165,10 @@ public sealed partial class Wizard : Form {
         }
         if(step==4){step=0;reviewed=null;firstSetupIncluded=false;if(Mode=="uninstall")mode.SelectedIndex=0;await Work(Inspect);}
     }
+    internal static bool IsStaleReview(JsonElement failure) =>
+        Str(failure,"code")=="file-changed" && Str(failure,"stage") is "review" or "record-review" &&
+        !Items(Field(failure,"rollback")).Any();
+
     private async Task<JsonElement?> RunWithBackendConfirmation(Dictionary<string,object?> request)
     {
         while(true)
@@ -203,5 +233,5 @@ public sealed partial class Wizard : Form {
         catch(Exception e){if(file!=null&&File.Exists(file))File.Delete(file);Log("管理员重开失败："+e.Message);}
     }
     record Account(string Id,bool Active,string Name=""){public override string ToString()=>(Name.Length>0?Name+" · ":"")+Id+(Active?"（当前登录）":"（已保存账号）");}
-    record Conflict(string File,string Hash,string Kind,string Resources){public override string ToString()=>File+" · "+(Kind=="exact"?"资源重叠":Kind=="related"?"相关聊天/HUD":"无法检查")+" · "+Resources;}
+    record Conflict(string File,string Hash,string Kind,string Resources){public override string ToString()=>File+" · "+(Kind=="exact"?"资源重叠":Kind=="related"?"相关聊天/HUD":"未读取，保留")+" · "+Resources;}
 }

@@ -64,10 +64,21 @@ async function start(runtime, state, phase) {
     const log = fs.openSync(path.join(stateRoot, `${phase}.log`), 'w');
     const dll = path.join(runtime, 'DeadlockTranslate.dll');
     const frameworkBuild = fs.existsSync(dll);
-    const child = spawn(frameworkBuild ? 'dotnet' : path.join(runtime, 'DeadlockTranslate.exe'), frameworkBuild ? [dll, ...args] : args, {
-        cwd: runtime, stdio: ['ignore', log, log], windowsHide: true,
-    });
-    fs.closeSync(log);
+    // A newly staged Windows executable may briefly be locked. Retry only
+    // launch attempts that failed synchronously before a child was started.
+    let child;
+    try {
+        for (let attempt = 0; !child; attempt++) {
+            try {
+                child = spawn(frameworkBuild ? 'dotnet' : path.join(runtime, 'DeadlockTranslate.exe'), frameworkBuild ? [dll, ...args] : args, {
+                    cwd: runtime, stdio: ['ignore', log, log], windowsHide: true,
+                });
+            } catch (error) {
+                if (error.code !== 'EBUSY' || attempt >= 8) throw error;
+                await delay(1500 * (attempt + 1));
+            }
+        }
+    } finally { fs.closeSync(log); }
     let spawnError;
     child.once('error', error => { spawnError = error; });
     const exited = new Promise(resolve => child.once('exit', resolve));

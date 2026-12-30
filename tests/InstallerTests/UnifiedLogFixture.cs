@@ -56,7 +56,16 @@ internal static class UnifiedLogFixture
         File.WriteAllText(Path.Combine(fixture, "installer-events.jsonl"), JsonSerializer.Serialize(ev) + "\n");
         UnifiedLogExport Capture() => UnifiedLogExport.Capture(state, installer, null, session,
             JsonSerializer.Serialize(new { events = new[] { ev } }), "{}", DateTime.UtcNow);
+        File.Move(console, console + ".saved");
+        Check(Capture().PreviewText.Contains("-condebug") && !File.Exists(console),
+            "missing game logs explain how to enable logging without creating a file");
+        File.Move(console + ".saved", console);
+        File.SetLastWriteTimeUtc(console, DateTime.UtcNow.AddDays(-8));
+        Check(Capture().PreviewText.Contains("超过 7 天未更新") && Capture().PreviewText.Contains("-condebug"),
+            "expired console logs explain how to get current game logs");
+        File.SetLastWriteTimeUtc(console, DateTime.UtcNow);
         var bundle = Capture();
+        Check(!bundle.PreviewText.Contains("-condebug"), "current game logs do not ask to reconfigure Steam");
         var output = Path.Combine(fixture, "unified.zip");
         Check(!File.Exists(output) && bundle.Dumps.Count == 1 && bundle.PreviewText.Contains("PopupSettingsDropDown"),
             "preview is read-only and lists game text and eligible dumps");

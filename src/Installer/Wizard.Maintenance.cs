@@ -101,7 +101,7 @@ public sealed partial class Wizard
             ? Items(Field(source,"userIds")).Select(v=>v.GetString()!).ToArray()
             : Str(source,"userId") is {Length:>0} oldId?[oldId]:SelectedSteamIds();
         if(string.IsNullOrWhiteSpace(q["steam"]?.ToString())||ids.Length==0){
-            MessageBox.Show("请先选择 Steam 目录，并至少勾选一个账号。",Text);return;
+            MessageBox.Show("请先选择 Steam 目录，并至少选择一个账号。",Text);return;
         }
         q["userIds"]=ids;
         JsonElement preview=default;
@@ -109,7 +109,7 @@ public sealed partial class Wizard
         if(preview.ValueKind!=JsonValueKind.Object||closeAfterWork)return;
         var accounts=Items(Field(preview,"accounts")).ToArray();
         var summary=string.Join(Environment.NewLine,accounts.Select(DescribeSteamAccount));
-        if(Flag(preview,"blocked")){MessageBox.Show("请先处理无法配置的账号，或取消勾选后重新预览。\n\n"+summary,Text);return;}
+        if(Flag(preview,"blocked")){MessageBox.Show("请先处理无法配置的账号，或取消选择后重新预览。\n\n"+summary,Text);return;}
         var eligible=accounts.Where(x=>!Flag(x,"skipped")).ToArray();
         if(eligible.All(x=>Flag(x,"alreadyConfigured"))){
             LogSkippedSteamAccounts(Field(preview,"accounts"));

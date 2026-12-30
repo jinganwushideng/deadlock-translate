@@ -132,6 +132,7 @@ function Assert-DltJournalTarget($Tx,[string]$Path){
     if($Tx.backup -and $p.StartsWith($Tx.backup.TrimEnd('\')+'\',$comparison) -and $Tx.backup.StartsWith((Join-Path $Tx.state 'backups')+'\',$comparison)){return}
     if($p.StartsWith((Join-Path $Tx.state 'backups')+'\',$comparison) -and $p -match '\\update-[^\\]+\\duplicate-pak\d{2,3}_dir\.vpk\.bak$'){return}
     if($Tx.steam){$root=[IO.Path]::GetFullPath($Tx.steam).TrimEnd('\')+'\userdata\';if($p.StartsWith($root,$comparison) -and $p.Substring($root.Length) -match '^\d+\\config\\localconfig\.vdf$'){return}}
+    if($Tx.steam -and [IO.Path]::GetDirectoryName($p) -ieq (Join-Path $env:LOCALAPPDATA 'DeadlockTranslate\backups\steam-launch') -and [IO.Path]::GetFileName($p) -cmatch '^condebug-[a-f0-9]{64}\.sha256\z'){return}
     throw '恢复记录中的文件不在允许的安装范围。'
 }
 function Add-DltJournalOperation([object[]]$Changes,[string]$Stage){

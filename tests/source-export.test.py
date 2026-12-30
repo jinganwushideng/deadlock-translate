@@ -12,6 +12,7 @@ assert not names & module.GENERATED
 assert not any(n.startswith(('artifacts/', 'dist/', 'tools/')) for n in names)
 assert all(not p.suffix.lower() in ('.key', '.dpapi', '.exe', '.dll', '.vpk', '.zip') for p in files)
 assert {'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md', '.github/workflows/ci.yml'} <= names
+assert {f'src/Installer/Art/scene{i}.png' for i in range(4)} <= names
 for file in files:
     assert not module.findings(file), file.relative_to(root)
 with tempfile.TemporaryDirectory() as folder:

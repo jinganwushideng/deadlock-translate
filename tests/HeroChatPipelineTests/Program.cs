@@ -16,6 +16,9 @@ var settingsFile = Path.Combine(profile, "settings.json");
 var ct = CancellationToken.None;
 const string sender = "PrivateFixtureAccount";
 const string callout = "蓝梦没大";
+// Pure Han messages with a Chinese target bypass providers. Exercise receive
+// correction, dispatch and caching with a mixed-language callout instead.
+const string incomingCallout = "蓝梦没大 guys";
 
 File.WriteAllText(settingsFile, """{"incomingScope":"all_players"}""");
 var store = new ConfigStore(profile);
@@ -143,6 +146,8 @@ Check(terms.DetectOutgoingHints("女巫",hintsSettings,icons,limit:0).Length==0 
     "real-time correction follows the existing correction setting and cap");
 const string loadout = "微妲 出一个天谴圣物";
 var stockIcons = new TermIcons(Path.Combine(Path.GetDirectoryName(args[0])!, "term-icons.json"));
+await HeroPreviewTests.Run(args[0], root, terms, stockIcons, translators, store.Current);
+Check(fixture.Count == 0, "all exact hero names and eligible aliases resolve without a request");
 foreach (var (line, expected) in new (string, string[])[] {
     ("给蓝牛留个缴械，别交早了", ["Abrams"]),
     ("给蓝牛留个缴械装", ["Abrams", "Disarming Hex"]),
@@ -153,7 +158,7 @@ foreach (var (line, expected) in new (string, string[])[] {
     var disarmNames = terms.PrepareHeroChat(line, true, false, false, true).Prepared.Map.Values;
     Check(cards.SequenceEqual(expected) && disarmNames.ToHashSet().SetEquals(expected), "disarm target and item context " + line);
 }
-var itemCalls=terms.All.Where(t=>t.OutgoingStandalone && !Terms.IsCanonicalHeroName(t.English)).ToArray();
+var itemCalls=terms.All.Where(t=>t.OutgoingStandalone && HeroNameCorrection.LocalizedName(t.English)==null).ToArray();
 Check(itemCalls.Length>=92, "item callout glossary present");
 foreach(var alias in itemCalls) {
     foreach(var sample in new[]{alias.Source,"出"+alias.Source,"买个"+alias.Source,"来一个"+alias.Source+"行不行","微妲出一个"+alias.Source}) {
@@ -301,13 +306,17 @@ foreach (var (source, chinese, english) in new[]
     var settings = store.Current with { OutgoingMode = "quality" };
     Check(await translators.TranslateOutgoing(source, settings, false, ct) == english, $"local quality send for {source}");
     Check(await translators.TranslateOutgoing(source, settings, true, ct) == english, $"local free send for {source}");
-    Check(await translators.Quality(source, [], settings, ct) == $"{chinese}（{english}）", $"local bilingual quality receive for {source}");
-    Check(await translators.Fast(source, settings with { BilingualNames = false }, ct) == chinese, $"local free receive for {source}");
+    bool skip = source.Any(c=>c is >= '\u3400' and <= '\u9fff');
+    Check(translators.LocalIncoming(source, settings) == $"{chinese}（{english}）", $"local bilingual correction for {source}");
+    Check(await translators.Quality(source, [], settings, ct) == (skip ? source : $"{chinese}（{english}）"), $"local bilingual quality receive for {source}");
+    Check(await translators.Fast(source, settings with { BilingualNames = false }, ct) == (skip ? source : chinese), $"local free receive for {source}");
 }
 Check(fixture.Count == 0, "high-confidence name-only corrections use no request without provider keys");
 
-var localReceive = engine.Exchange("match", [new("single", "蓝梦", sender, "team")], []).Single();
-Check(localReceive.Done && localReceive.Stage == "local" && localReceive.Text == "岚梦（Haze）",
+var pureReceive = engine.Exchange("match", [new("pure", "蓝梦", sender, "team")], []).Single();
+Check(pureReceive.Done && pureReceive.Stage=="skipped" && fixture.Count==0, "pure Chinese skips correction and requests");
+var localReceive = engine.Exchange("match", [new("single", "Yamto", sender, "team")], []).Single();
+Check(localReceive.Done && localReceive.Stage == "local" && localReceive.Text == "大和（Yamato）",
     "game receive engine completes a name-only correction without enqueueing either provider");
 outgoing.Exchange("match", [new("bilingual", "微妲", "team", "bilingual")], []);
 var bilingual = await SendDone("bilingual");
@@ -316,7 +325,7 @@ Check(bilingual.Original == "微妲" && bilingual.SendText == "微妲 | Vindicta
 outgoing.Exchange("match", [], ["bilingual"]);
 
 var legacy = store.Current with { ChineseNameStyle = "legacy" };
-Check(await translators.Fast("蓝梦", legacy, ct) == "暗影（Haze）", "legacy hero display survives correction");
+Check(translators.LocalIncoming("蓝梦", legacy) == "暗影（Haze）", "legacy hero display survives correction");
 Check(await translators.Quality("蓝梦", [], legacy with { IncomingTargetLanguage = "ja" }, ct) == "Haze",
     "international receive uses the established canonical English name");
 
@@ -345,14 +354,14 @@ var disabled = enabled with { HeroNameCorrection = false };
 
 var count = fixture.Count;
 var received = await Receive("free1");
-Check(received.Text == "岚梦（Haze）没大" && fixture.Last.Current == "DLTERM0X没大" && fixture.Count == count + 1,
+Check(received.Text == "岚梦（Haze）没大 guys" && fixture.Last.Current == "DLTERM0X没大 guys" && fixture.Count == count + 1,
     "free receive protects the corrected name with the existing placeholder path in one request");
 await Receive("free2");
 Check(fixture.Count == count + 1, "free receive reuses its result within the same correction setting and glossary");
 
 store.Save(disabled);
 received = await Receive("free3");
-Check(received.Stage=="skipped" && received.Text.Length==0 && fixture.Last.Current == callout && fixture.Count == count + 2,
+Check(received.Stage=="skipped" && received.Text.Length==0 && fixture.Last.Current == incomingCallout && fixture.Count == count + 2,
     "fast receive cache separates explicit off from on");
 store.Save(enabled);
 received = await Receive("free4");
@@ -360,14 +369,14 @@ Check(received.Text.StartsWith("岚梦", StringComparison.Ordinal) && fixture.Co
     "restoring on accesses only earlier matching fast entries");
 
 count = fixture.Count;
-var quality = await translators.Quality(callout, [], enabled, ct);
-Check(quality == "岚梦（Haze）没大" && fixture.Last.Current == "岚梦没大"
+var quality = await translators.Quality(incomingCallout, [], enabled, ct);
+Check(quality == "岚梦（Haze）没大 guys" && fixture.Last.Current == "岚梦没大 guys"
     && fixture.Last.Names.SequenceEqual(["岚梦"]) && fixture.Count == count + 1,
     "quality receive places the corrected Chinese name in current and requiredNames once");
-await translators.Quality(callout, [], enabled, ct);
+await translators.Quality(incomingCallout, [], enabled, ct);
 Check(fixture.Count == count + 1, "quality receive caches the matching result");
-Check(await translators.Quality(callout, [], disabled, ct) == callout
-    && fixture.Last.Current == callout && fixture.Count == count + 2,
+Check(await translators.Quality(incomingCallout, [], disabled, ct) == incomingCallout
+    && fixture.Last.Current == incomingCallout && fixture.Count == count + 2,
     "quality receive separates on and off settings even on the same settings-store revision");
 
 count = fixture.Count;
@@ -453,7 +462,7 @@ var bing = enabled with { FastProvider = "bing" };
 Check(await translators.TranslateOutgoing("微妲没大", bing, true, ct) == "Vindicta没大"
     && fixture.Last.Host == "www.bing.com" && fixture.Last.Current == "DLTERM0X没大",
     "Bing free send uses the same protected input");
-Check(await translators.Fast("亚马拖没大", bing, ct) == "大和（Yamato）没大"
+Check(await translators.Fast("亚马拖没大 guys", bing, ct) == "大和（Yamato）没大 guys"
     && fixture.Last.Host == "www.bing.com" && fixture.Count == count + 3,
     "Bing free receive shares the credential fetch and sends one translation request");
 
@@ -461,7 +470,7 @@ count = fixture.Count;
 Check((await translators.TranslateBuildFast([callout], enabled, ct)).Single() == callout
     && fixture.Last.Current == callout && fixture.Count == count + 1,
     "build translation shares the free provider without chat correction");
-await translators.Quality(callout, [], enabled, ct, "voice");
+await translators.Quality(incomingCallout, [], enabled, ct, "voice");
 Check(fixture.Last.Current == callout && fixture.Count == count + 1,
     "voice recognition uses the unchanged translation and can reuse an equivalent uncorrected memo entry");
 outgoing.Exchange("match", [], [], dictation:new(new("voice", "Yamto", "team"), enabled, true), voiceScope:true);
@@ -480,9 +489,9 @@ Check(fixture.Count == count + 6, "ordinary text follows the selected provider")
 count = fixture.Count;
 terms.Save([new("蓝梦", "自定义岚梦", "PersonalHaze"), ..terms.All]);
 received = await Receive("free5");
-Check(received.Text == "自定义岚梦（PersonalHaze）没大" && fixture.Count == count + 1,
+Check(received.Text == "自定义岚梦（PersonalHaze）没大 guys" && fixture.Count == count + 1,
     "glossary edits change fast receive cache identity and override the prior correction");
-Check(await translators.Quality(callout, [], enabled, ct) == "自定义岚梦（PersonalHaze）没大"
+Check(await translators.Quality(incomingCallout, [], enabled, ct) == "自定义岚梦（PersonalHaze）没大 guys"
     && fixture.Last.Names.SequenceEqual(["自定义岚梦"]) && fixture.Count == count + 2,
     "updated personal term bypasses the old quality receive result");
 fixture.NextOutput="PersonalHaze has no ult";
@@ -558,7 +567,7 @@ Check(fixture.Requests.All(request => !request.Body.Contains(sender, StringCompa
     "game sender metadata never appears in provider bodies");
 Console.WriteLine("Hero chat pipeline checks passed.");
 
-async Task<JobView> Receive(string id, string message = callout, string[]? roster = null)
+async Task<JobView> Receive(string id, string message = incomingCallout, string[]? roster = null)
 {
     var views = engine.Exchange("match", [new(id, message, sender, "team")], [], roster);
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
