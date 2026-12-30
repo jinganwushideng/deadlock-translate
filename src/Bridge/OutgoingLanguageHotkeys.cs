@@ -2,9 +2,15 @@ namespace DeadlockTranslate;
 
 public sealed record OutgoingLanguageBinding(string Id,string Language,string Hotkey,string Name="",string Code="",bool Enabled=true);
 public sealed record OutgoingLanguageSelection(string Language,string Name,string Code,string Label,long Revision);
-public sealed record SendHotkeyEvent(long Seq,long At,OutgoingLanguageSelection Language,int? HintSlot=null,int HintTicket=0);
+public sealed record SendHotkeyEvent(long Seq,long At,OutgoingLanguageSelection Language,int? HintSlot=null,int HintTicket=0,bool Guarded=false,bool Precise=false);
 
 public sealed class OutgoingLanguageHotkeys {
+    // The game returns send-<seq> after snapshotting its draft. Never infer the route from a later key or chat text.
+    private readonly Dictionary<string,long> precise=new(StringComparer.Ordinal);
+    public bool ClaimCodex(string owner,string id,long now) {
+        lock(gate) return owner==session && precise.Remove(id,out var at) && now-at is >=0 and <5000;
+    }
+
     private sealed record Binding(OutgoingLanguageBinding Value,HotkeyChord Chord);
     private readonly object gate=new();
     private readonly Queue<SendHotkeyEvent> sends=new();
@@ -21,7 +27,7 @@ public sealed class OutgoingLanguageHotkeys {
         var ids=new HashSet<string>(StringComparer.Ordinal);
         var languages=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var used=settings.QuickMessages.Where(q=>q.Enabled).Select(q=>HotkeyChord.Parse(q.Hotkey)).ToList();
-        used.Add(HotkeyChord.Parse(settings.OutgoingHotkey));
+        used.Add(HotkeyChord.ParseSend(settings.OutgoingHotkey));
         foreach(var entry in list){
             if(entry==null||string.IsNullOrWhiteSpace(entry.Id)||entry.Id.Length>40||entry.Id.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='-')||!ids.Add(entry.Id))
                 throw new ArgumentException("发送语言快捷键编号不能为空或重复");
@@ -73,12 +79,18 @@ public sealed class OutgoingLanguageHotkeys {
 
     public void RecoverRelease(Func<int,bool> down){lock(gate){if(swallowed!=0&&!down(swallowed))swallowed=0;}}
     public bool HasSuppressedKey {get {lock(gate)return swallowed!=0;}}
-    public void Session(string value){lock(gate){if(value!=session){session=value;sends.Clear();}}}
-    public void Capture(long seq,long at,int? hintSlot=null,int hintTicket=0){
+    public void Session(string value){lock(gate){if(value!=session){session=value;sends.Clear();precise.Clear();}}}
+    public void Capture(long seq,long at,bool codex) => Capture(seq,at,null,0,codex);
+    public void Capture(long seq,long at,int? hintSlot=null,int hintTicket=0,bool preciseSend=false,bool guarded=false){
         lock(gate){
             if(session.Length==0)return;
             while(sends.TryPeek(out var old)&&at-old.At>=5000)sends.Dequeue();
-            if(sends.Count<32)sends.Enqueue(new(seq,at,CurrentLocked(),hintSlot,hintTicket));
+            if(sends.Count>=32)return;
+            if(preciseSend && hintSlot==null){
+                foreach(var id in precise.Where(x=>at-x.Value>=5000).Select(x=>x.Key).ToArray())precise.Remove(id);
+                if(precise.Count<32)precise["send-"+seq.ToString(System.Globalization.CultureInfo.InvariantCulture)]=at;
+            }
+            sends.Enqueue(new(seq,at,CurrentLocked(),hintSlot,hintTicket,guarded && hintSlot==null,preciseSend && hintSlot==null));
         }
     }
     public SendHotkeyEvent[] Pending(string owner,long seen,long now){

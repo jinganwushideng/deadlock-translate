@@ -13,6 +13,8 @@ internal static class SettingsEndpoints
         DiagnosticLog audit)
     {
         app.MapGet("/api/config", () => config.Public());
+        // Report availability only. The settings page cannot provide an executable or command line.
+        app.MapGet("/api/codex/status", () => new { available = LocalCodex.FindExecutable() != null });
         app.MapPost("/api/settings/paste-secret", (SecretPasteRequest request) =>
         {
             if (!SecretClipboard.ValidField(request.Field)) return Results.BadRequest(new { error = "只允许粘贴大模型或 Azure 密钥。", code = "clipboard-field" });

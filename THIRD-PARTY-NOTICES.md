@@ -42,6 +42,12 @@ DLCT、poker chat 属于在 BabelTower 资料中接触的间接参考，未确�
 
 Bing 网页翻译、Azure Translator、Chat Completions 兼容服务通过 HTTP 调用，不将服务端代码或模型权重包含在项目中。服务条款、费用及数据处理规则由服务提供方决定。
 
+可选的精翻通过本机单独安装的 OpenAI Codex CLI 调用模型。本项目不分发该工具、账号凭据或模型权重。
+
 ## 展示截图
 
 `docs/images/` 两张 PNG 由项目作者提供并授权作为效果展示，包含 Valve 游戏画面和其他外观/UI Mod。仅用于说明使用效果，不表示拥有画面中所有第三方素材的权利；截图中的第三方素材不因本仓库 GPL 许可证而重新授权。原始游戏资源与工具二进制仍不包含在源码中。
+
+## 聊天术语
+
+手写词条的英文缩写、英雄叫法与使用场景参考了[Deadlock Wiki 英雄](https://deadlock.wiki/Heroes)、[战术术语](https://deadlock.wiki/Terminologies)、[British Council 游戏用语](https://englishonline.britishcouncil.org/blog/articles/from-noob-to-pro-gaming-slang-to-level-up-your-language-skills/)、[Collins 简写表](https://www.collinsdictionary.com/us/word-lists/text-abbreviations-and-symbols)、[中国青年网简写用法](https://txs.youth.cn/xw/202108/t20210815_13168996.htm)、[Duolingo 各地笑声写法](https://blog.duolingo.com/laughter-in-different-languages/)。中文短释义和规则单独编写。运行时不访问这些资料站点。客户端名称和本地化短标签由构建者使用自己的游戏文件生成。

@@ -20,6 +20,7 @@ public interface ITranslator {
 public sealed partial class Translators : ITranslator, IDisposable {
     private readonly ConfigStore store;private readonly Terms terms;private readonly HttpClient http;
     private readonly AsyncConcurrency fastSlots;private readonly PriorityConcurrency llmSlots;
+    private readonly TranslationMemo sendMemo=new();
     private readonly TranslationMemo qualityMemo=new();private long qualityEpoch;
     private readonly object heroWarmupGate = new();
     private Task? heroWarmup;
@@ -30,7 +31,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
     public LlmTelemetry Telemetry {get;}
     public DeepSeekUsage Spend {get;}
     public Translators(ConfigStore store,Terms terms,HttpClient http,DiagnosticLog? log=null){this.store=store;this.terms=terms;this.http=http;this.log=log;Telemetry=new(log);Spend=new(store,http);fastSlots=new(store.Current.FastConcurrency);llmSlots=new(store.Current.LlmConcurrency,store.Current.OutgoingEnabled&&store.Current.ReserveSendSlot);store.Changed+=UpdateLimits;}
-    private void UpdateLimits(){CancelKeepAlive();fastSlots.SetLimit(store.Current.FastConcurrency);llmSlots.Configure(store.Current.LlmConcurrency,store.Current.OutgoingEnabled&&store.Current.ReserveSendSlot);Interlocked.Increment(ref qualityEpoch);qualityMemo.Clear();providerIssues.Clear();_ = WarmHeroCorrectionAsync();}
+    private void UpdateLimits(){CancelKeepAlive();fastSlots.SetLimit(store.Current.FastConcurrency);llmSlots.Configure(store.Current.LlmConcurrency,store.Current.OutgoingEnabled&&store.Current.ReserveSendSlot);Interlocked.Increment(ref qualityEpoch);qualityMemo.Clear();sendMemo.Clear();providerIssues.Clear();_ = WarmHeroCorrectionAsync();}
 
     // Called after the local listener starts, and when settings change. This is
     // strictly local: no translation request, message history, result cache or usage.
@@ -55,12 +56,13 @@ public sealed partial class Translators : ITranslator, IDisposable {
             });
     }
     public object Stats=>new{fast=fastSlots.Stats,llm=llmSlots.Stats,qualityCache=qualityMemo.Stats,recent=Telemetry.Recent};
+    // A hotkey alone must never change the provider selected by the user.
     private void CheckCooldown(string provider){if(blockedUntil.TryGetValue(provider,out var until)&&until>Environment.TickCount64)throw new InvalidOperationException("服务限流冷却中，请稍后重试");}
     private async Task<IDisposable> EnterProvider(string provider,CancellationToken ct,bool priority=false,string? model=null){
         CheckCooldown(provider);var lease=provider=="llm"?await EnterRealLlm(ct,priority,model):await fastSlots.Enter(ct);
         try{ct.ThrowIfCancellationRequested();CheckCooldown(provider);return lease;}catch{lease.Dispose();throw;}
     }
-    public void Dispose(){CancelKeepAlive();store.Changed-=UpdateLimits;qualityMemo.Dispose();apiProbeGate.Dispose();}
+    public void Dispose(){CancelKeepAlive();store.Changed-=UpdateLimits;qualityMemo.Dispose();sendMemo.Dispose();apiProbeGate.Dispose();}
 
     private readonly SemaphoreSlim bingLock = new(1);
     private sealed record BingCredentials(string Key,string Token,string Ig,Uri Origin,DateTime Until);
@@ -72,11 +74,30 @@ public sealed partial class Translators : ITranslator, IDisposable {
     public string? LocalIncoming(string text, Settings config, PreparedHeroChat? prepared)
     {
         var language = TranslationLanguages.Incoming(config);
+        if(store.UseModelOnly(config))return null;
         var exact = ExactIncoming(text, config, language);
+        if(config.Mode=="smart" && exact==null && terms.Tactical(text,false,config) is string tactic){
+            log?.Record("translation",LogKind.TacticalRoute,new(Stage:"tactic-in"));
+            return tactic;
+        }
         if (exact != null || !config.HeroNameCorrection) return exact;
         var chat = prepared?.Prepared.Revision == terms.Revision ? prepared :
             terms.TryPrepareCorrectedChat(text, language.ChineseGlossary, config.BilingualNames, namesOnly:true);
         return chat == null ? null : LocalCorrectedName(chat, config, language);
+    }
+
+    private PreparedHeroChat AddModelHint(PreparedHeroChat chat,string text,bool outgoing,Settings config)
+    {
+        // The guide is sent as a glossary field in the untrusted JSON payload.
+        // Only the model result enters the display/send cache.
+        if(!store.UseModelOnly(config) || text.Length>150)return chat;
+        var language=outgoing ? TranslationLanguages.Outgoing(config) : TranslationLanguages.Incoming(config);
+        string? suggestion=outgoing ? terms.ExactChatPhrase(text,language) : ExactIncoming(text,config,language);
+        suggestion??=terms.Tactical(text,outgoing,config,hintOnly:true);
+        if(string.IsNullOrWhiteSpace(suggestion) || suggestion==text || suggestion.Length>320)return chat;
+        var hints=chat.Prepared.Hints;
+        if(hints.Any(h=>string.Equals(h.Source,text,StringComparison.OrdinalIgnoreCase)))return chat;
+        return chat with {Prepared=chat.Prepared with {Hints=[new Term(text,suggestion,"","phrase"),..hints]}};
     }
 
     private string? ExactIncoming(string text, Settings config, TranslationLanguage language)
@@ -120,6 +141,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
     internal async Task<string> Fast(string text, Settings config, CancellationToken ct, bool background,
         PreparedHeroChat? packetChat = null) {
         var language=TranslationLanguages.Incoming(config);
+        if(store.UseModelOnly(config))throw new InvalidOperationException(ConfigStore.DisabledTranslator);
         if (!background && TranslationLanguages.SkipChineseIncoming(text, config)) return text;
         if ((!background||language.ChineseGlossary||language.Id=="en") && ExactIncoming(text,config,language) is string exact) return exact;
         var chat = CurrentChat(text, config, language.ChineseGlossary, namesOnly:false,
@@ -228,7 +250,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
     private void ClearIssue(string provider,ProviderIssue? previous,long epoch){if(previous!=null&&epoch==Interlocked.Read(ref qualityEpoch))providerIssues.TryRemove(new KeyValuePair<string,ProviderIssue>(provider,previous));}
     private string MemoKey(string direction,PreparedHeroChat chat,string[] context,Settings config,bool heroNameCorrection) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-            JsonSerializer.Serialize(new{direction,text=chat.Input.Text,chat.Prepared,context,outgoingTone=direction=="en"?config.OutgoingTone:"none",customTone=direction=="en"&&config.OutgoingTone=="custom"?config.OutgoingCustomTone:"",incomingTone=direction=="zh"?config.IncomingTone:"none",incomingCustomTone=direction=="zh"&&config.IncomingTone=="custom"?config.IncomingCustomTone:"",config.LlmBaseUrl,effectiveModel=LlmProfiles.Effective(config,direction=="en").Model,effectiveThinking=LlmProfiles.Effective(config,direction=="en").LlmThinkingEnabled,config.Model,config.LlmMaxTokens,config.LlmThinkingEnabled,config.LlmThinkingApi,config.LlmStreaming,config.BilingualNames,config.ChineseNameStyle,config.LlmTimeoutSeconds,incoming=TranslationLanguages.Incoming(config),outgoing=TranslationLanguages.Outgoing(config),heroNameCorrection,epoch=Interlocked.Read(ref qualityEpoch)}))));
+            JsonSerializer.Serialize(new{direction,config.ModelOnly,text=chat.Input.Text,chat.Prepared,context,outgoingTone=direction=="en"?config.OutgoingTone:"none",customTone=direction=="en"&&config.OutgoingTone=="custom"?config.OutgoingCustomTone:"",incomingTone=direction=="zh"?config.IncomingTone:"none",incomingCustomTone=direction=="zh"&&config.IncomingTone=="custom"?config.IncomingCustomTone:"",config.LlmBaseUrl,effectiveModel=LlmProfiles.Effective(config,direction=="en").Model,effectiveThinking=LlmProfiles.Effective(config,direction=="en").LlmThinkingEnabled,config.Model,config.LlmMaxTokens,config.LlmThinkingEnabled,config.LlmThinkingApi,config.LlmStreaming,config.BilingualNames,config.ChineseNameStyle,config.LlmTimeoutSeconds,incoming=TranslationLanguages.Incoming(config),outgoing=TranslationLanguages.Outgoing(config),heroNameCorrection,epoch=Interlocked.Read(ref qualityEpoch)}))));
     public Task<string> Quality(string text,string[] context,Settings config,CancellationToken ct) =>
         Quality(text,context,config,ct,"incoming");
     public Task<string> Quality(string text,string[] context,Settings config,CancellationToken ct,PreparedHeroChat? prepared) =>
@@ -238,12 +260,22 @@ public sealed partial class Translators : ITranslator, IDisposable {
         if (category != "voice" && TranslationLanguages.SkipChineseIncoming(text, config)) return text;
         using var receipt=Spend.Begin(category);
         var language=TranslationLanguages.Incoming(config);
-        var exact=ExactIncoming(text,config,language);
+        var exact=store.UseModelOnly(config)?null:ExactIncoming(text,config,language);
         if(exact!=null){receipt.CompletedWithoutCharge();return exact;}
         var correct=category=="incoming"&&config.HeroNameCorrection;
         var prepareStarted=System.Diagnostics.Stopwatch.GetTimestamp();
         var chat=CurrentChat(text,config,language.ChineseGlossary,namesOnly:true,correct,packetChat);
-        if(LocalCorrectedName(chat,config,language) is string local){receipt.CompletedWithoutCharge();return local;}
+        if(!store.UseModelOnly(config) && LocalCorrectedName(chat,config,language) is string local){receipt.CompletedWithoutCharge();return local;}
+        // Last check for aliases resolved only by a personal or roster-specific term.
+        // Keep pure English names eligible for a Chinese translation.
+        if(category=="incoming" && config.IncomingSkipChinese && language.ChineseGlossary &&
+           chat.Prepared.Map.Count>0 && text.EnumerateRunes().Any(TranslationLanguages.Han)){
+            var localized=Terms.Restore(chat.Prepared.Text,chat.Prepared.Map.ToDictionary(p=>p.Key,p=>p.Value.Split('（')[0]));
+            if(TranslationLanguages.SkipChineseIncoming(localized,config)){
+                receipt.CompletedWithoutCharge();return text;
+            }
+        }
+        if(store.UseModelOnly(config) && category=="incoming")chat=WithMessageHints(AddModelHint(chat,text,false,config),config,false);
         if(store.LlmSecretFor(config).Length==0)throw new InvalidOperationException("未配置大模型密钥");
         var result=await qualityMemo.Get(MemoKey("zh",chat,context,config,correct),TimeSpan.FromSeconds(config.LlmTimeoutSeconds),
             (token,publish)=>QualityUncached(chat.Input.Text,context,config,language,chat.Prepared,prepareStarted,token,config.LlmStreaming?publish:null),ct,onPartial);
@@ -262,7 +294,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
         using var req = new HttpRequestMessage(HttpMethod.Post,endpoint);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer",key);
         // This JSON is text seen by the model. Keep Chinese readable, rather than asking the model to decode \u escapes.
-        var modelInput=TranslationPrompt.Build(current,names.Values,protectedText.Hints,language,context,IncomingStyle.Preference(config));
+        var modelInput=TranslationPrompt.Build(current,names.Values,protectedText.Hints,language,context,IncomingStyle.Preference(config),config.DisabledTermSources);
         var effective=LlmProfiles.Effective(config,false);
         var trace=Telemetry.Begin(effective,false,context.Length);Timing("term-prepare",prepareStarted,modelInput.Length,false,trace.Id);
         try{using var admission=await EnterQualityTimed(ct,modelInput.Length,false,trace.Id,effective.Model);
@@ -278,8 +310,17 @@ public sealed partial class Translators : ITranslator, IDisposable {
     internal async Task<string> TranslateOutgoing(string text,string[] context,Settings config,bool forceFast,CancellationToken ct,
         PreparedHeroChat? packetChat,TermSelection? selection=null) {
         ct.ThrowIfCancellationRequested();
-        if (terms.ExactChatPhrase(text, TranslationLanguages.Outgoing(config)) is string local && selection?.Disabled(local)!=true)
+        if(store.UseModelOnly(config)){
+            if(forceFast)throw new InvalidOperationException(ConfigStore.DisabledTranslator);
+            config=store.Routes(config);
+        }
+        if (!store.UseModelOnly(config) && terms.ExactChatPhrase(text, TranslationLanguages.Outgoing(config)) is string local && selection?.Disabled(local)!=true)
             return OutgoingStyle.ApplyCase(local, config);
+        ct.ThrowIfCancellationRequested();
+        if(config.Mode=="smart" && forceFast && selection==null && terms.Tactical(text,true,config) is string command){
+            log?.Record("translation",LogKind.TacticalRoute,new(Stage:"tactic-out"));
+            return OutgoingStyle.ApplyCase(command,config);
+        }
         using var receipt=Spend.Begin("outgoing");
         var result=await TranslateOutgoingRaw(text,context,config,forceFast,ct,packetChat,selection);
         if(!forceFast&&(config.OutgoingMode=="quality"||config.OutgoingMode=="auto"&&store.Secret("llm").Length>0))receipt.CompletedWithoutCharge();
@@ -293,10 +334,19 @@ public sealed partial class Translators : ITranslator, IDisposable {
         var timingToken=TimingToken();
         var chat=selection==null ? CurrentChat(text,config,chinese:false,namesOnly:true,correct:config.HeroNameCorrection,packetChat)
             : terms.PrepareSelected(text,config.HeroNameCorrection,packetChat,selection);
+        if(store.UseModelOnly(config)){
+            if(selection==null)chat=AddModelHint(chat,text,true,config);
+            chat=WithMessageHints(chat,config,true,selection);
+        }
         var prepared=chat.Prepared;
         var namesOnly=TranslationPrompt.NameList(prepared,TranslationLanguages.Outgoing(config).Id=="en");
-        if(namesOnly!=null){Timing("names-local",prepareStarted,prepared.Map.Count,true,timingToken);return Task.FromResult(namesOnly);}
+        if(!store.UseModelOnly(config) && namesOnly!=null){Timing("names-local",prepareStarted,prepared.Map.Count,true,timingToken);return Task.FromResult(namesOnly);}
         var quality=!forceFast&&(config.OutgoingMode=="quality"||(config.OutgoingMode=="auto"&&store.Secret("llm").Length>0));
+        if(!quality && config.Mode=="smart" && selection==null && forceFast) {
+            var key="fast-send/"+config.FastProvider+"/"+terms.Revision+"/"+MemoKey("en",chat,[],config,config.HeroNameCorrection);
+            return sendMemo.Get(key,TimeSpan.FromSeconds(config.FastTimeoutSeconds),
+                token=>TranslateOutgoingUncached(text,[],config,true,token,prepared,prepareStarted,timingToken),ct);
+        }
         if(!quality)return TranslateOutgoingUncached(text,context,config,true,ct,prepared,prepareStarted,timingToken);
         if(store.LlmSecretFor(config).Length==0)throw new InvalidOperationException("未配置大模型密钥");
         return qualityMemo.Get(MemoKey("en",chat,context,config,config.HeroNameCorrection),TimeSpan.FromSeconds(config.LlmTimeoutSeconds),token=>TranslateOutgoingUncached(text,context,config,false,token,prepared,prepareStarted,timingToken),ct);
@@ -309,7 +359,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
         if(!quality){using var fastAdmission=await EnterProvider(config.FastProvider,ct,true);var target=TranslationLanguages.RequireServiceCode(language);var translated=config.FastProvider=="azure"?await Azure(protectedText.Text,config,ct,target):await Bing(protectedText.Text,ct,target);return Terms.Restore(translated,protectedText.Map);}
         var key=store.LlmSecretFor(config);if(key.Length==0)throw new InvalidOperationException("未配置大模型密钥");
         var endpoint=ApiConfigurationDiagnostics.ChatEndpoint(config.LlmBaseUrl);
-        var body=TranslationPrompt.Build(source,protectedText.Map.Values,protectedText.Hints,language,context.Length>0?context:null,config.OutgoingTone=="custom"?config.OutgoingCustomTone:null);
+        var body=TranslationPrompt.Build(source,protectedText.Map.Values,protectedText.Hints,language,context.Length>0?context:null,config.OutgoingTone=="custom"?config.OutgoingCustomTone:null,config.DisabledTermSources);
         var effective=LlmProfiles.Effective(config,true);
         // Share the existing single retry budget with missing-name repair.
         var echo=false;
@@ -319,21 +369,23 @@ public sealed partial class Translators : ITranslator, IDisposable {
             else log?.Record("translation",LogKind.TranslationTiming,new(Token:trace.Id,Stage:echo?"provider-retry":"names-repair",Provider:"quality",Count:1,Flag:true));
             using var req=new HttpRequestMessage(HttpMethod.Post,endpoint);req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
             try{using var admission=await EnterQualityTimed(ct,body.Length,true,trace.Id,effective.Model);
-                var system=OutgoingStyle.SystemPrompt(config)+(attempt==0?"":echo?" The prior reply copied the Chinese input. Translate the entire call into English. Keep requiredNames verbatim.":" A prior attempt omitted a required name. Translate the original current again and include every requiredNames entry verbatim. Do not replace names with pronouns, synonyms, or a different item. Do not add facts.");
+                var system=OutgoingStyle.SystemPrompt(config)+
+                    TacticalIntent.Instructions(protectedText.Hints)+(attempt==0?"":echo?" The prior reply copied the Chinese input. Translate the entire call into English. Keep requiredNames verbatim.":" A prior attempt omitted a required name. Translate the original current again and include every requiredNames entry verbatim. Do not replace names with pronouns, synonyms, or a different item. Do not add facts.");
                 req.Content=LlmRequestOptions.Create(effective,system,body);
                 var reply=await ReadCompletion(req,epoch,trace,ct,body.Length);
                 string result;
-                // Only reject a verbatim Chinese call. Leave bilingual names and mixed chat alone.
-                if(language.Id=="en" && reply.Trim()==source.Trim() && !source.Any(char.IsAsciiLetter)
-                    && source.Count(c=>c is >= '\u3400' and <= '\u9fff')>=2){
-                    if(attempt!=0)throw new TranslationOutputException(TranslationOutputFailure.Untranslated);
+                try{result=terms.NormalizeOutgoingQualityNames(reply,protectedText.Map,language.ServiceCode);}
+                catch(InvalidDataException){throw new TranslationOutputException(TranslationOutputFailure.NamesMissing);}
+                if(ChatOutput.EnglishTarget(language) && !ChatOutput.LooksEnglish(text,result)){
+                    // Only the original verbatim-copy case may consume a repair request.
+                    // Do not retry arbitrary bad output, or let it enter TranslationMemo.
+                    if(attempt!=0 || reply.Trim()!=source.Trim() || !source.Any(c=>c is >= '\u3400' and <= '\u9fff'))
+                        throw new TranslationOutputException(TranslationOutputFailure.Untranslated);
                     ct.ThrowIfCancellationRequested();
                     echo=true;
                     trace.Finish("failed");
                     continue;
                 }
-                try{result=terms.NormalizeOutgoingQualityNames(reply,protectedText.Map,language.ServiceCode);}
-                catch(InvalidDataException){throw new TranslationOutputException(TranslationOutputFailure.NamesMissing);}
                 trace.Finish("done");ClearIssue("llm",previous,epoch);return result;
             }catch(TranslationOutputException ex) when(ex.Reason==LogReason.NameMismatch&&attempt==0&&!ct.IsCancellationRequested){trace.Finish("failed");}
             catch(OperationCanceledException){trace.Finish("cancelled");throw;}catch{trace.Finish("failed");throw;}

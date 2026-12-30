@@ -181,7 +181,17 @@ try
         return;
     }
     var profileDir = BuildInfo.IsLite ? LiteProfile.Open(dataDir) : dataDir;
-    var config = new ConfigStore(profileDir);
+    ConfigStore config;
+    try { config = new ConfigStore(profileDir); }
+    catch(ArgumentException ex) {
+        var message=ex.Message.StartsWith("无效发送键",StringComparison.Ordinal)
+            ? "发送快捷键无效，请在 settings.json 中将 outgoingHotkey 改为 Enter 或 LAlt+Space。"
+            : "同频 settings.json 中有无效选项。请先备份设置，检查翻译模式、快捷键和服务配置。";
+        throw new StartupFault("local-settings",message+" Steam 启动项无需更改。");
+    }
+    catch(JsonException){throw new StartupFault("local-settings","同频设置文件格式有误。请检查 settings.json 和本机配置备份，保留个人密钥。");}
+    ChatWarmup.Start(config);
+    config.Changed += () => ChatWarmup.Start(config);
     var session = new BridgeSession(port, pairing, noShell, backendElevated, audit);
     var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory, WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot") });
     System.Security.Cryptography.X509Certificates.X509Certificate2? loadedCertificate = null;
@@ -212,7 +222,7 @@ try
         PooledConnectionIdleTimeout = TimeSpan.FromMinutes(31),
         PooledConnectionLifetime = TimeSpan.FromMinutes(30)
     };
-    using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 2 * 1024 * 1024 };
+    using var http = new HttpClient(new ModelTranslationTransport(handler, config)) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 2 * 1024 * 1024 };
     using var translators = new Translators(config, terms, http, audit);
     if (!BuildInfo.IsLite)
     {
@@ -223,9 +233,9 @@ try
     await using var engine = new JobEngine(config, translators, audit, reuseIncoming: (session, input, settings) => outgoingSource?.ReuseIncoming(session, input, settings));
     var displayPreview = new DisplayPreviewService();
     using var nativeEditor = new NativeSettingsEditor();
-    await using var outgoing = new OutgoingService(config, translators, log: audit, context: engine.OutgoingContext);
-    outgoingSource = outgoing;
     using var hotkey = args.Contains("--no-hotkey") ? null : new NativeHotkey(config, audit);
+    await using var outgoing = new OutgoingService(config, translators, log: audit, context: engine.OutgoingContext, sendKeys: hotkey?.Languages);
+    outgoingSource = outgoing;
     await using var app = builder.Build();
     using var releaseUpdates = new ReleaseUpdates(profileDir, BuildInfo.Version, lite: BuildInfo.IsLite, exitReminderRoot: dataDir);
     using var buildTextSlot = new SemaphoreSlim(BuildTextJobs.MaxParallelBatches, BuildTextJobs.MaxParallelBatches);
@@ -352,7 +362,7 @@ try
     // Register access checks before every API. Endpoints borrow the services owned above.
     var chat = new ChatServices(config, terms, engine, outgoing, translators);
     app.UseBridgeAccess(session, client, audit);
-    app.MapHealthEndpoints(client, port, httpsPort, certificateDiagnostics, localCertificate?.Thumbprint, gameLifecycle);
+    app.MapHealthEndpoints(client, config, port, httpsPort, certificateDiagnostics, localCertificate?.Thumbprint, gameLifecycle);
     app.MapPagesEndpoints(session, staticRoot, nativeEditor);
     app.MapSettingsEndpoints(session, client, config, engine, translators, displayPreview, audit);
     app.MapVoiceEndpoints(voice);

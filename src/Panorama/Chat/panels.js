@@ -31,11 +31,34 @@ function contentText(panel) {
     }
     return normalized(result.join(' '));
 }
+var localChannelNames = null;
 function channelOf(value) {
     value = normalized(value).toLowerCase();
-    if (/\bparty\b|队伍|隊伍|小队|小隊|组队|組隊|группа/.test(value)) return 'party';
-    if (/allies|\bally\b|\bteam\b|友军|友軍|盟友|команда|союзник/.test(value)) return 'team';
-    if (/\ball\b|全部|所有人|全体/.test(value)) return 'all';
+    if (!value) return '';
+    // The native placeholder and history prefix are localized separately.
+    // Never infer a channel from a substring of another label or player name.
+    if (!localChannelNames) {
+        localChannelNames = {};
+        if (typeof $.Localize === 'function') {
+            var labels = [['#citadel_chat_allies','team'],['#citadel_chat_placeholder_team','team'],
+                ['#citadel_chat_all','all'],['#citadel_chat_placeholder','all'],['#citadel_chat_placeholder_party','party']];
+            for (var i = 0; i < labels.length; i++) {
+                try {
+                    var key = labels[i][0], name = normalized($.Localize(key)).toLowerCase();
+                    if (!name || name.charAt(0) === '#' || name === key.slice(1)) continue;
+                    var prior = localChannelNames['@' + name];
+                    localChannelNames['@' + name] = prior && prior !== labels[i][1] ? 'conflict' : labels[i][1];
+                } catch (_) {}
+            }
+        }
+    }
+    var localized = localChannelNames['@' + value];
+    if (localized) return localized === 'conflict' ? '' : localized;
+    value = value.replace(/^(?:对|對|发给|發給|to\b)\s*/, '').replace(/\s*[:：]$/, '');
+    if (/^(?:\[.*\]|【.*】|（.*）|\(.*\))$/.test(value)) value = value.slice(1,-1).trim();
+    if (/^(?:party|队伍|隊伍|小队|小隊|组队|組隊|группа)$/.test(value)) return 'party';
+    if (/^(?:allies|ally|team|友方|队友|隊友|友军|友軍|盟友|команда|союзник|союзникам)$/.test(value)) return 'team';
+    if (/^(?:all|全部|所有人|全体|全體|всем)$/.test(value)) return 'all';
     return '';
 }
 function stockSubmit() {

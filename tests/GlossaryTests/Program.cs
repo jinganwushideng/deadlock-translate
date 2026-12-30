@@ -80,14 +80,16 @@ var quality=await translators.Quality("blue cow no ult, волчица без у
 Check(quality=="亚伯兰（Abrams） no ult, 西尔芙（Silver） без ульты","incoming quality receives canonical names and returns bilingual names");
 quality=await translators.Quality("wolf girl came",[],settings with{IncomingTargetLanguage="ko"},CancellationToken.None);
 Check(quality=="Silver came","international quality receives canonical English for an explicit foreign alias");
+fixture.OverrideReply="Abrams and Silver, come help";
 sent=await translators.TranslateOutgoing("蓝牛和狼女来支援",settings,false,CancellationToken.None);
-Check(sent=="Abrams和Silver来支援","quality sending uses resolved Chinese aliases without losing ambiguity decisions");
+Check(sent=="Abrams and Silver, come help"&&fixture.LastInput!.Contains("Abrams和Silver来支援"),"quality sending uses resolved Chinese aliases without losing ambiguity decisions");
 using(var input=JsonDocument.Parse(fixture.LastInput!)){
     Check(input.RootElement.GetProperty("requiredNames").EnumerateArray().Select(v=>v.GetString()).SequenceEqual(new[]{"Abrams","Silver"}),"outgoing prompt requires the resolved canonical names");
     Check(input.RootElement.GetProperty("glossary").GetArrayLength()==0,"outgoing prompt omits redundant resolved alias mappings");
 }
+fixture.OverrideReply="Attack Silver";
 sent=await translators.TranslateOutgoing("бей волчицу",settings,false,CancellationToken.None);
-Check(sent=="бей Silver"&&fixture.LastInput!.Contains("Silver")&&!fixture.LastInput.Contains("волчицу"),"foreign aliases are resolved once before the compact quality request");
+Check(sent=="Attack Silver"&&fixture.LastInput!.Contains("Silver")&&!fixture.LastInput.Contains("волчицу"),"foreign aliases are resolved once before the compact quality request");
 fixture.OverrideReply="abrams and silver, help!";
 sent=await translators.TranslateOutgoing("蓝牛和狼女帮一下",settings,false,CancellationToken.None);
 Check(sent=="Abrams and Silver, help!","quality normalizes harmless English name casing");

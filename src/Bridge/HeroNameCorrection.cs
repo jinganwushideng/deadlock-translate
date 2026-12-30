@@ -102,6 +102,7 @@ internal static class HeroNameCorrection
     }
 
     private static readonly Lazy<Index?> Names = new(Load);
+    internal static bool IsHeroName(string value) => Names.Value?.Canonical.ContainsKey(value)==true;
     private static readonly Regex HanRuns = Pattern(@"[\u3400-\u9fff]+");
     private static readonly Regex LatinWords = Pattern(@"(?<![\p{L}\p{N}_-[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}]])[a-z]+(?![\p{L}\p{N}_-[\p{IsCJKUnifiedIdeographs}\p{IsCJKUnifiedIdeographsExtensionA}]])");
     private static readonly Regex MultiwordGap = Pattern(@"^[ \t]+(?:&[ \t]+)?$");

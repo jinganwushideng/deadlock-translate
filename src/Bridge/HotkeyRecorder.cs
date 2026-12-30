@@ -64,14 +64,14 @@ public sealed class HotkeyRecorder(Action<HotkeyRecordingView>? finished=null) {
         if(!down)return new(false,true);
         if(key==27){Finish(s,"cancelled");return new(true,true);}
         if(modifier!=0)return new(true,true);
-        var name=HotkeyChord.Keys.FirstOrDefault(p=>p.Value==key).Key;
+        var name=key==13&&(flags&1)!=0&&s.Held==0?"NumEnter":HotkeyChord.Keys.FirstOrDefault(p=>p.Value==key).Key;
         var parts=new List<string>();
         static string Side(KeyModifiers held,KeyModifiers left,KeyModifiers right,string name)=>held==(left|right)?name:held==left?"L"+name:"R"+name;
         foreach(var (left,right,label) in new[]{(KeyModifiers.LeftControl,KeyModifiers.RightControl,"Ctrl"),(KeyModifiers.LeftAlt,KeyModifiers.RightAlt,"Alt"),(KeyModifiers.LeftShift,KeyModifiers.RightShift,"Shift")}){
             var held=s.Held&(left|right);if(held!=0)parts.Add(Side(held,left,right,label));
         }
         if(name!=null)parts.Add(name);
-        if(name!=null&&(s.Held&(KeyModifiers.LeftWindows|KeyModifiers.RightWindows))==0&&HotkeyChord.TryParse(string.Join('+',parts),out var chord))Finish(s,"completed",binding:chord!.Canonical,label:chord.Label);
+        if(name!=null&&(s.Held&(KeyModifiers.LeftWindows|KeyModifiers.RightWindows))==0&&HotkeyChord.TryParseSend(string.Join('+',parts),out var chord))Finish(s,"completed",binding:chord!.Canonical,label:chord.Label);
         else{
             var old=Volatile.Read(ref s.View);if(old.State=="recording")Interlocked.CompareExchange(ref s.View,old with{Error="不支持这个组合；请选择修饰键＋字母/数字/空格/Enter/Tab，或 F1–F12，不能使用 Alt＋F4。"},old);
         }

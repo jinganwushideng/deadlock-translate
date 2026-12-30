@@ -4,6 +4,7 @@ using System.Text.Json;
 
 var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../"));
 var folder=Path.Combine(root,"artifacts/send-native-20261027/service-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
+await RecentHistoryTests.RunAsync(folder);
 var config=new ConfigStore(folder);config.Save(config.Current with{OutgoingTimeoutSeconds=30,OutgoingSeparateBilingual=true,OutgoingSplitLong=true,OutgoingQueueLimit=12});
 await using var log=new DiagnosticLog(folder);
 long now=1000;var calls=0;await using var sender=new OutgoingService(config,(text,c,fast,ct)=>{Interlocked.Increment(ref calls);return Task.FromResult(text=="LONG"?new string('x',180):"translated");},()=>now,log:log);
@@ -361,34 +362,39 @@ using(var translatedHttp=new HttpClient(providerFixture)){
  Check(beforeEchoRequests==beforeSendingRequests+1,"one outgoing translation produces exactly one model request before echo reuse");
  var receiptBefore=JsonSerializer.SerializeToElement(translator.Spend.GameNotice(0),ConfigStore.Json);
  long lastReceipt=receiptBefore.GetProperty("items").EnumerateArray().Max(item=>item.GetProperty("id").GetInt64());
+ Check(sent.ReuseIncoming("echo-session",new("pending","translated","","party",IsSelf:true),spendConfig.Current)==null,"ready is not evidence of actual dispatch");
+ sent.Exchange("echo-session",[],[],partAcks:[new("sent-once",0)]);
+ sent.Exchange("echo-session",[],[],partAcks:[new("sent-once",1)]);
+ Check(sent.ReuseIncoming("echo-session",new("peer","translated","peer","party"),spendConfig.Current)==null&&
+       sent.ReuseIncoming("echo-session",new("unknown","translated","","hud"),spendConfig.Current)==null,
+       "same text in a different or unknown speaker cannot inherit our original");
  await using(var receiving=new JobEngine(spendConfig,translator,reuseIncoming:sent.ReuseIncoming)){
-  var echo=receiving.Exchange("echo-session",[new("echo-return","translated","unmarked sender","party")],[]).Single();
+  var echo=receiving.Exchange("echo-session",[new("echo-return","translated","local sender","party",IsSelf:true)],[]).Single();
   Check(echo.Done&&echo.Stage=="local"&&echo.Text=="你好"&&providerFixture.Completions==beforeEchoRequests&&
    translator.Spend.GameNotice(lastReceipt)==null,
-   "unmarked party echo reuses the exact outgoing result with zero receive requests, tokens, or extra expense receipt");
-  var secondView=receiving.Exchange("echo-session",[new("echo-hud","translated","another native view","hud")],[]).Single();
+   "confirmed party echo reuses the exact outgoing result with zero receive requests, tokens, or extra expense receipt");
+  var secondView=receiving.Exchange("echo-session",[new("echo-hud","translated","another native view","hud",IsSelf:true)],[]).Single();
   Check(secondView.Stage=="local"&&providerFixture.Completions==beforeEchoRequests,
    "a second native view of the same complete output is also handled locally");
   foreach(var body in new[]{"你好 translated","translated 你好"}){
-   var combined=receiving.Exchange("echo-session",[new("echo-combined-"+body,body,"unmarked party sender","party")],[]).Single();
+   var combined=receiving.Exchange("echo-session",[new("echo-combined-"+body,body,"local party sender","party",IsSelf:true)],[]).Single();
    Check(combined.Stage=="local"&&combined.Text=="你好"&&providerFixture.Completions==beforeEchoRequests,
     "bilingual native source/translation label composition reuses locally: "+(body.StartsWith("你好")?"source first":"translation first"));
   }
 
  }
- Check(sent.ReuseIncoming("different-session",new("a","translated","","party"),spendConfig.Current)==null&&
-       sent.ReuseIncoming("echo-session",new("b","translated","","all"),spendConfig.Current)==null&&
-       sent.ReuseIncoming("echo-session",new("c","different text","","party"),spendConfig.Current)==null&&
-       sent.ReuseIncoming("echo-session",new("d","translated","","party"),spendConfig.Current with{IncomingTargetLanguage="ru"})==null,
+ Check(sent.ReuseIncoming("different-session",new("a","translated","","party",IsSelf:true),spendConfig.Current)==null&&
+       sent.ReuseIncoming("echo-session",new("b","translated","","all",IsSelf:true),spendConfig.Current)==null&&
+       sent.ReuseIncoming("echo-session",new("c","different text","","party",IsSelf:true),spendConfig.Current)==null&&
+       sent.ReuseIncoming("echo-session",new("d","translated","","party",IsSelf:true),spendConfig.Current with{IncomingTargetLanguage="ru"})==null,
        "reverse reuse requires an exact complete translation, matching session/channel and original language");
- sent.Exchange("echo-session",[],[],partAcks:[new("sent-once",0)]);
- sent.Exchange("echo-session",[],[],partAcks:[new("sent-once",1)]);
  reuseNow+=15001;
- Check(sent.ReuseIncoming("echo-session",new("expired","translated","","party"),spendConfig.Current)==null,
+ Check(sent.ReuseIncoming("echo-session",new("expired","translated","","party",IsSelf:true),spendConfig.Current)==null,
        "sent-output reuse expires after its short dispatch window");
  sent.Exchange("echo-session",[new("source-a","甲你好","party"),new("source-b","乙你好","party")],[]);
  await ReadyEcho("source-a");await ReadyEcho("source-b");
- Check(sent.ReuseIncoming("echo-session",new("ambiguous","translated","","party"),spendConfig.Current)==null,
+ sent.Exchange("echo-session",[],["source-a","source-b"]);
+ Check(sent.ReuseIncoming("echo-session",new("ambiguous","translated","","party",IsSelf:true),spendConfig.Current)==null,
        "different originals producing the same output never choose an arbitrary reverse translation");
 
  await using(var longSend=new OutgoingService(spendConfig,(text,settings,fast,token)=>Task.FromResult(new string('x',180)),()=>reuseNow)){
@@ -396,9 +402,10 @@ using(var translatedHttp=new HttpClient(providerFixture)){
   for(var i=0;i<200&&longSend.Recent.Single().State!="ready";i++)await Task.Delay(5);
   var first=longSend.Recent.Single();
   var allParts=OutgoingParts.Plan("中文原文",new string('x',180),"bilingual",true,true).Parts;
+  for(var part=0;part<allParts.Length;part++)longSend.Exchange("long-echo",[],[],partAcks:[new("long",part)]);
   Check(first.State=="ready"&&allParts.Length>2&&
-    longSend.ReuseIncoming("long-echo",new("merged",string.Join(" ",allParts.Reverse()),"","party"),spendConfig.Current)=="中文原文"&&
-    longSend.ReuseIncoming("long-echo",new("partial",allParts[1],"","party"),spendConfig.Current)==null,
+    longSend.ReuseIncoming("long-echo",new("merged",string.Join(" ",allParts.Reverse()),"","party",IsSelf:true),spendConfig.Current)=="中文原文"&&
+    longSend.ReuseIncoming("long-echo",new("partial",allParts[1],"","party",IsSelf:true),spendConfig.Current)==null,
     "a long merged bilingual echo keeps its source mapping while a standalone translation fragment remains a distinct message");
  }
 

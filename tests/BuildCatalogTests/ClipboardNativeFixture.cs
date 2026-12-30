@@ -12,8 +12,8 @@ internal static class ClipboardNativeFixture {
         if(!GetUserObjectInformation(GetProcessWindowStation(),2,station,512,out _)||station.ToString()!=expectedStation||station.ToString().Equals("WinSta0",StringComparison.OrdinalIgnoreCase))
             throw new Exception("Refusing to test the interactive clipboard");
         if(CountClipboardFormats()!=0)throw new Exception("Refusing a private station with existing clipboard data");
-        var window=CreateWindowEx(0,"STATIC","",0,0,0,0,0,new IntPtr(-3),IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
-        if(window==IntPtr.Zero)throw new Exception("Private clipboard owner window failed");
+        using var owner = new ClipboardOwner();
+        var window = owner.Window;
         var png=RegisterClipboardFormat("PNG");
         using var capture=new BuildSourceCapture(Path.Combine(output,"state"));
         try {
@@ -53,9 +53,66 @@ internal static class ClipboardNativeFixture {
             File.WriteAllText(Path.Combine(output,"result.json"),JsonSerializer.Serialize(new{nonInteractiveStation=true,rounds=20,textRestored=true,bitmapRestored=true,pngRestored=true,unknownFormatUntouched=true}));
         }finally{
             Open(window);try{if(OwnClipboard())EmptyClipboard();}finally{CloseClipboard();}
-            DestroyWindow(window);
         }
     }
+    // EmptyClipboard sends WM_DESTROYCLIPBOARD to the previous owner. The test's
+    // async continuations can move to a different thread. Keep the owner responsive
+    // even when the caller awaits the worker that is restoring the clipboard.
+    private sealed class ClipboardOwner : IDisposable
+    {
+        private const uint Stop = 0x8001;
+        private readonly Thread thread;
+        private readonly TaskCompletionSource<IntPtr> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal IntPtr Window { get; }
+
+        internal ClipboardOwner()
+        {
+            thread = new Thread(Pump) { IsBackground = true, Name = "Fixture clipboard owner" };
+            thread.Start();
+            Window = ready.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            if (Window == IntPtr.Zero) throw new Exception("Private clipboard owner window failed");
+        }
+
+        private void Pump()
+        {
+            var window = CreateWindowEx(0, "STATIC", "", 0, 0, 0, 0, 0, new IntPtr(-3),
+                IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            ready.SetResult(window);
+            if (window == IntPtr.Zero) return;
+            try
+            {
+                while (GetMessageW(out var message, IntPtr.Zero, 0, 0) > 0 && message.Id != Stop)
+                    DispatchMessageW(ref message);
+            }
+            finally { DestroyWindow(window); }
+        }
+
+        public void Dispose()
+        {
+            if (!PostMessageW(Window, Stop, IntPtr.Zero, IntPtr.Zero) || !thread.Join(3000))
+                throw new Exception("Private clipboard owner did not exit");
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Message
+        {
+            internal IntPtr Window;
+            internal uint Id;
+            internal UIntPtr WParam;
+            internal IntPtr LParam;
+            internal uint Time;
+            internal int X, Y;
+            internal uint Private;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern int GetMessageW(out Message message, IntPtr window, uint first, uint last);
+        [DllImport("user32.dll")]
+        private static extern IntPtr DispatchMessageW(ref Message message);
+        [DllImport("user32.dll")]
+        private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    }
+
     private static void Check(bool condition,string message){if(!condition)throw new Exception(message);}
     private static bool OwnClipboard(){if(CountClipboardFormats()==0)return true;GetWindowThreadProcessId(GetClipboardOwner(),out var pid);return pid==Environment.ProcessId;}
     private static void Open(IntPtr window){for(var i=0;i<100;i++){if(OpenClipboard(window))return;Thread.Sleep(10);}throw new Exception("Clipboard busy");}

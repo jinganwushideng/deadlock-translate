@@ -143,6 +143,16 @@ Check(terms.DetectOutgoingHints("女巫",hintsSettings,icons,limit:0).Length==0 
     "real-time correction follows the existing correction setting and cap");
 const string loadout = "微妲 出一个天谴圣物";
 var stockIcons = new TermIcons(Path.Combine(Path.GetDirectoryName(args[0])!, "term-icons.json"));
+foreach (var (line, expected) in new (string, string[])[] {
+    ("给蓝牛留个缴械，别交早了", ["Abrams"]),
+    ("给蓝牛留个缴械装", ["Abrams", "Disarming Hex"]),
+    ("买个缴械", ["Disarming Hex"]),
+    ("留一件缴械", ["Disarming Hex"])
+}) {
+    var cards = terms.DetectOutgoingHints(line, hintsSettings, stockIcons).Select(card => card.En);
+    var disarmNames = terms.PrepareHeroChat(line, true, false, false, true).Prepared.Map.Values;
+    Check(cards.SequenceEqual(expected) && disarmNames.ToHashSet().SetEquals(expected), "disarm target and item context " + line);
+}
 var itemCalls=terms.All.Where(t=>t.OutgoingStandalone && !Terms.IsCanonicalHeroName(t.English)).ToArray();
 Check(itemCalls.Length>=92, "item callout glossary present");
 foreach(var alias in itemCalls) {
@@ -342,7 +352,7 @@ Check(fixture.Count == count + 1, "free receive reuses its result within the sam
 
 store.Save(disabled);
 received = await Receive("free3");
-Check(received.Text == callout && fixture.Last.Current == callout && fixture.Count == count + 2,
+Check(received.Stage=="skipped" && received.Text.Length==0 && fixture.Last.Current == callout && fixture.Count == count + 2,
     "fast receive cache separates explicit off from on");
 store.Save(enabled);
 received = await Receive("free4");
@@ -361,9 +371,10 @@ Check(await translators.Quality(callout, [], disabled, ct) == callout
     "quality receive separates on and off settings even on the same settings-store revision");
 
 count = fixture.Count;
+fixture.NextOutput="Haze has no ult";
 outgoing.Exchange("match", [new("callout", callout, "team", "bilingual")], []);
 var sent = await SendDone("callout");
-Check(sent.Original == callout && sent.SendText == "蓝梦没大 | Haze没大" && fixture.Last.Current == "Haze没大"
+Check(sent.Original == callout && sent.SendText == "蓝梦没大 | Haze has no ult" && fixture.Last.Current == "Haze没大"
     && fixture.Last.Names.SequenceEqual(["Haze"]) && fixture.Count == count + 1,
     "typed quality send passes the corrected English name once and preserves the original");
 outgoing.Exchange("match", [], ["callout"]);
@@ -378,7 +389,8 @@ Check(await translators.TranslateOutgoing(callout, enabled, true, ct) == "Haze�
     "free send protects the corrected name before the existing request");
 
 count = fixture.Count;
-Check(await translators.TranslateOutgoing(loadout, enabled, false, ct) == "Vindicta 出一个Cursed Relic" &&
+fixture.NextOutput="Vindicta, buy Cursed Relic";
+Check(await translators.TranslateOutgoing(loadout, enabled, false, ct) == "Vindicta, buy Cursed Relic" && fixture.Last.Current=="Vindicta 出一个Cursed Relic" &&
     fixture.Last.Names.ToHashSet().SetEquals(["Vindicta","Cursed Relic"]), "quality request protects both terms");
 Check(await translators.TranslateOutgoing(loadout, enabled, true, ct) == "Vindicta 出一个Cursed Relic" &&
     fixture.Last.Current=="DLTERM0X 出一个DLTERM1X", "free request protects both terms");
@@ -407,26 +419,29 @@ actions.Capture(1,100,0,42);actions.Capture(2,101);
 Check(actions.Pending("draft",0,105) is [{HintSlot:0,HintTicket:42},{HintSlot:null}] &&
     actions.Pending("draft",1,105) is [{HintSlot:null}],"toggle and send ordered and acknowledged once");
 const string comboItems="微妲出法反和驱散";
-Check(await translators.TranslateOutgoing(comboItems,enabled,false,ct)=="Vindicta出Counterspell和Dispel Magic" &&
+fixture.NextOutput="Vindicta, buy Counterspell and Dispel Magic";
+Check(await translators.TranslateOutgoing(comboItems,enabled,false,ct)=="Vindicta, buy Counterspell and Dispel Magic" && fixture.Last.Current=="Vindicta出Counterspell和Dispel Magic" &&
     fixture.Last.Names.ToHashSet().SetEquals(["Vindicta","Counterspell","Dispel Magic"]), "combined equipment in quality request");
 Check(await translators.TranslateOutgoing(comboItems,[],enabled,true,ct,null,new(false,["counterspell"]))=="Vindicta出法反和Dispel Magic" &&
     fixture.Last.Current=="DLTERM0X出法反和DLTERM1X","cancel a short item without dropping the other two");
 var cancelHero = new TermSelection(false,["vindicta"]);
+fixture.NextOutput="Please buy Cursed Relic";
 outgoing.Exchange("match", [new("cancelhero",loadout,"team",TermSelection:cancelHero)], []);
 var plainHero=await SendDone("cancelhero");
-Check(plainHero.Original==loadout && plainHero.SendText=="微妲 出一个Cursed Relic" &&
+Check(plainHero.Original==loadout && plainHero.SendText=="Please buy Cursed Relic" && fixture.Last.Current=="微妲 出一个Cursed Relic" &&
     fixture.Last.Names.SequenceEqual(["Cursed Relic"]), "cancel hero in actual queued quality send");
 outgoing.Exchange("match",[],["cancelhero"]);
 Check(await translators.TranslateOutgoing(loadout,[],enabled,true,ct,null,cancelHero)=="微妲 出一个Cursed Relic" &&
     fixture.Last.Current=="微妲 出一个DLTERM0X", "fast provider also skips canceled hero");
-Check(await translators.TranslateOutgoing(loadout,[],enabled,false,ct,null,new(false,["Cursed Relic"]))=="Vindicta 出一个天谴圣物" &&
+fixture.NextOutput="Vindicta, buy the relic";
+Check(await translators.TranslateOutgoing(loadout,[],enabled,false,ct,null,new(false,["Cursed Relic"]))=="Vindicta, buy the relic" && fixture.Last.Current=="Vindicta 出一个天谴圣物" &&
     fixture.Last.Names.SequenceEqual(["Vindicta"]), "cancel item independently");
 fixture.NextOutput="get the item";
 Check(await translators.TranslateOutgoing(loadout,[],enabled,false,ct,null,new(true,[]))=="get the item" &&
     fixture.Last.Current==loadout && fixture.Last.Names.Length==0,"disable all keeps original input and no required names");
 Check(await translators.TranslateOutgoing(loadout,[],enabled,true,ct,null,new(true,["Vindicta"]))=="Vindicta 出一个天谴圣物",
     "restore only hero");
-Check(await translators.TranslateOutgoing(loadout,enabled,false,ct)=="Vindicta 出一个Cursed Relic","normal memo intact after cancellation");
+Check(await translators.TranslateOutgoing(loadout,enabled,false,ct)=="Vindicta, buy Cursed Relic","normal memo intact after cancellation");
 fixture.FailNextQuality=true;
 outgoing.Exchange("match",[new("hintfallback",loadout+"啊","team",TermSelection:cancelHero)],[]);
 var fallbackResult=await SendDone("hintfallback");
@@ -470,7 +485,8 @@ Check(received.Text == "自定义岚梦（PersonalHaze）没大" && fixture.Coun
 Check(await translators.Quality(callout, [], enabled, ct) == "自定义岚梦（PersonalHaze）没大"
     && fixture.Last.Names.SequenceEqual(["自定义岚梦"]) && fixture.Count == count + 2,
     "updated personal term bypasses the old quality receive result");
-Check(await translators.TranslateOutgoing(callout, enabled, false, ct) == "PersonalHaze没大"
+fixture.NextOutput="PersonalHaze has no ult";
+Check(await translators.TranslateOutgoing(callout, enabled, false, ct) == "PersonalHaze has no ult" && fixture.Last.Current=="PersonalHaze没大"
     && fixture.Last.Names.SequenceEqual(["PersonalHaze"]) && fixture.Count == count + 3,
     "updated personal term bypasses the old quality send result");
 Check(await translators.TranslateOutgoing("蓝梦", enabled, false, ct) == "PersonalHaze" && fixture.Count == count + 3,
@@ -518,7 +534,7 @@ var withNames = await Receive("roster1", tactical, names);
 Check(withNames.Text == "focus 亚伯兰（Abrams）" && fixture.Last.Current == "focus DLTERM0X", "free receive uses packet correction");
 Check((await Receive("roster1", tactical)).Text == withNames.Text && fixture.Count == count+1,
     "duplicate packet does not re-translate the original job");
-Check((await Receive("roster2", tactical)).Text == tactical && fixture.Count == count+2, "no stale free result after loss of roster");
+Check((await Receive("roster2", tactical)) is {Stage:"skipped",Text:""} && fixture.Last.Current==tactical && fixture.Count == count+2, "no stale free result after loss of roster");
 var qualityInput=translators.PrepareIncomingRosterChat(tactical,enabled,true,names);
 Check(await translators.Quality(tactical, [], enabled, ct, qualityInput) == "focus 亚伯兰（Abrams）" &&
     fixture.Last.Names.SequenceEqual(["亚伯兰"]), "quality receive includes only the matched name");

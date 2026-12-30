@@ -14,24 +14,71 @@ public static class TranslationLanguages {
     ];
     public static TranslationLanguage Incoming(Settings settings)=>Resolve(settings.IncomingTargetLanguage,settings.IncomingCustomLanguage,settings.IncomingCustomLanguageCode);
     public static TranslationLanguage Outgoing(Settings settings)=>Resolve(settings.OutgoingTargetLanguage,settings.OutgoingCustomLanguage,settings.OutgoingCustomLanguageCode);
-    internal static bool IsChinese(TranslationLanguage language) =>
-        string.Equals(language.ServiceCode?.Split('-')[0], "zh", StringComparison.OrdinalIgnoreCase);
+    internal static string CustomNameKey(TranslationLanguage language)=>
+        string.Concat(language.Name.Where(c=>!char.IsWhiteSpace(c)&&!"-_.()（）".Contains(c))).ToLowerInvariant();
 
+    internal static bool IsChinese(TranslationLanguage language)
+    {
+        if (!string.IsNullOrWhiteSpace(language.ServiceCode))
+            return language.ServiceCode.Split('-')[0].Equals("zh",StringComparison.OrdinalIgnoreCase);
+        if (language.Id!="custom") return false;
+        var name=CustomNameKey(language);
+        return name is "中文" or "汉语" or "漢語" or "普通话" or "普通話" or "國語" or "国语"
+            or "简体中文" or "簡體中文" or "繁体中文" or "繁體中文" or "中文简体" or "中文簡體" or "中文繁体" or "中文繁體"
+            or "chinese" or "chinesesimplified" or "chinesetraditional" or "simplifiedchinese" or "traditionalchinese"
+            or "mandarin" or "mandarinchinese" or "zh" or "zhhans" or "zhhant" or "zhcn" or "zhtw" or "zhhk";
+    }
+
+    static readonly Regex NonSpeech = new(
+        @"(?:https?://|www\.)[^\s，。！？、；]+|[@#][A-Za-z0-9_][A-Za-z0-9_.-]*",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
+    static readonly Regex LatinToken = new("[a-zA-Z]+", RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
+    static readonly HashSet<string> Shorthand = new(StringComparer.OrdinalIgnoreCase)
+        {"cd","cds","hp","ult","ulti","buff","buffs","debuff","dps","boss","midboss","cc","aoe","afk","gg","wp","lol","www","fps","ms"};
+    internal static bool Han(Rune r)=>r.Value is >=0x3400 and <=0x9fff or >=0xf900 and <=0xfaff or >=0x20000 and <=0x323af;
     internal static bool SkipChineseIncoming(string text, Settings settings, string? detectedLanguage = null)
     {
         if (!settings.IncomingSkipChinese || !IsChinese(Incoming(settings))) return false;
         if (!string.IsNullOrEmpty(detectedLanguage))
             return detectedLanguage.Split('-')[0].Equals("zh", StringComparison.OrdinalIgnoreCase);
 
-        int han = 0, latin = 0;
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (!Rune.IsLetter(rune)) continue;
-            if (rune.Value is >= 0x3400 and <= 0x9fff or >= 0xf900 and <= 0xfaff or >= 0x20000 and <= 0x323af) han++;
-            else if (rune.Value is >= 0x41 and <= 0x7a or >= 0xc0 and <= 0x24f or >= 0xff21 and <= 0xff5a) latin++;
-            else return false;
+        // Count neither nicknames nor links as instructions. Do not consume a Han
+        // command attached to an ASCII handle, or translate an all-English call locally.
+        if(!text.EnumerateRunes().Any(Han)) return false;
+        string s;
+        try { s=NonSpeech.Replace(text.Normalize(NormalizationForm.FormKC)," "); }
+        catch(ArgumentException){return false;}
+        bool han=false,latin=false;
+        foreach(var r in s.EnumerateRunes()){
+            if(!Rune.IsLetter(r))continue;
+            if(Han(r))han=true;
+            else if(r.IsAscii)latin=true;
+            else if(r.Value is not (0x110f or 0x1112))return false; // Korean ㅋㅋ and ㅎㅎ, not Korean words
         }
-        return han > 0 && han * 2 >= latin;
+        if(!han || !latin)return han;
+
+        // A real foreign token even in a long Chinese sentence (e.g. "wait")
+        // must survive. Hero vocabulary comes from the shipped correction index.
+        var words=LatinToken.Matches(s);
+        for(int i=0;i<words.Count;i++){
+            var word=words[i];
+            if(i+1<words.Count){
+                var next=words[i+1];
+                var gap=s[(word.Index+word.Length)..next.Index].Trim();
+                if(gap is "" or "&"){
+                    var pair=word.Value+(gap=="&"?" & ":" ")+next.Value;
+                    if(HeroNameCorrection.IsHeroName(pair) || pair.Equals("mid boss",StringComparison.OrdinalIgnoreCase)){
+                        i++; continue;
+                    }
+                }
+            }
+            if(HeroNameCorrection.IsHeroName(word.Value) || Shorthand.Contains(word.Value))continue;
+            // 来gank / 去gank describe a Chinese call. Standalone gank commands still need translation.
+            if(word.Value.Equals("gank",StringComparison.OrdinalIgnoreCase) &&
+               s.AsSpan(0,word.Index).TrimEnd() is var prefix && prefix.Length!=0 && "来來去被".Contains(prefix[^1]))continue;
+            return false;
+        }
+        return true;
     }
     public static TranslationLanguage Resolve(string id,string customName="",string customCode="") {
         if(id==null||customName==null||customCode==null)throw new ArgumentException("目标语言字段不能为空值");

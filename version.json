@@ -2,5 +2,5 @@
   "version": "0.7.8.1",
   "liteVersion": "0.1.4.1",
   "chatPipelineFix": "native-parent-size-nudge",
-  "featureRevision": "inactive-rollback-journal-cleanup"
+  "featureRevision": "translation-profiles-and-tactical-chat"
 }

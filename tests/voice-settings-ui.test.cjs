@@ -60,7 +60,15 @@ const port = () => new Promise(resolve => {
 
         assert.equal(await switchState(), 'false');
         assert.equal(await page.locator('#voiceModel option').count(), 5);
-        assert.match(await page.locator('#voiceCaptureStatus').textContent(), /系统支持按进程采集/);
+        // The preflight and the restored status describe the host, not the
+        // compatibility fixture below. Exercise both Windows capture paths.
+        const host = await page.evaluate(async () => (await (await fetch('/api/voice')).json()).capture);
+        assert.equal(host.windowsBuild, Number(require('node:os').release().split('.')[2]));
+        assert.equal(host.minimumBuild, 20348);
+        const legacyHost = host.windowsBuild < host.minimumBuild;
+        assert.equal(host.mode, legacyHost ? 'output-device' : 'process');
+        const hostStatus = legacyHost ? /已自动选择兼容采集/ : /系统支持按进程采集/;
+        assert.match(await page.locator('#voiceCaptureStatus').textContent(), hostStatus);
         const voiceApiRoute = '**/api/voice';
         await page.route(voiceApiRoute, async route => {
             const response = await route.fetch();
@@ -110,7 +118,7 @@ const port = () => new Promise(resolve => {
             await page.unroute(voiceApiRoute);
         }
         await page.waitForFunction(() => document.getElementById('voiceStatus').textContent === '已关闭');
-        assert.match(await page.locator('#voiceCaptureStatus').textContent(), /系统支持按进程采集/);
+        assert.match(await page.locator('#voiceCaptureStatus').textContent(), hostStatus);
         assert.equal(await page.locator('#voiceApiMode').inputValue(), 'local');
         await page.locator('#voiceApiMode').selectOption('realtime');
         assert.equal(await page.locator('#voiceLocalControls').isVisible(), false, 'API should hide local model controls by default');

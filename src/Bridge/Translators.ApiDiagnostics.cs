@@ -48,7 +48,7 @@ public sealed partial class Translators
                 return new(report,true,"ok","ok","service","API 连接测试通过","固定诊断请求已得到可用文本。本次通过不保证后续额度、网络和翻译质量。",["当前输入没有自动保存；确认后点击“保存设置”应用。"],(int)response.StatusCode,clock.ElapsedMilliseconds);
             }
             catch(TranslationOutputException ex){return Failed(new(ex.Reason==LogReason.ReasoningBudget?"reasoning-budget":"output-truncated","tokens","模型未产生完整测试译文",ex.Message,["调整输出上限或思考开关，再主动测试；当前输入未保存。"],ex.Reason),(int)response.StatusCode,"warning");}
-            catch(Exception ex) when(ex is JsonException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException)
+            catch(Exception ex) when(ex is JsonException or InvalidDataException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException)
             {
                 var steps=report.Provider=="llm"?new[]{"核对实际请求端点，使用 Chat Completions 兼容协议。","不要使用 Responses 或 Anthropic 入口；接口协议正确时检查模型的输出格式要求。"}:new[]{"核对 Azure Text Translator 资源和密钥类型，不能使用 Speech 或其他服务的密钥。","服务返回的内容与 Translator V3 不匹配，确认网络代理没有替换响应。"};
                 return Failed(new("protocol","address","服务响应格式与翻译器不兼容","服务虽返回成功状态，但没有提供当前协议需要的文本。可能填了网页入口或其他 API 协议。",steps,LogReason.InvalidData),(int)response.StatusCode);

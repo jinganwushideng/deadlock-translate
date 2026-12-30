@@ -154,7 +154,7 @@ internal sealed class BuildTextProcessor(
     {
         var (settings, configRevision) = config.Snapshot();
         var termRevision = terms.Revision;
-        var glossary = terms.Fingerprint;
+        var glossary = terms.Fingerprint + (config.UseModelOnly(settings) ? ":" + MessageLexicon.Hash + ":" + MessageLexicon.State : "");
         var revision = configRevision + ":" + termRevision;
         IResult ReplyError(string error) => Results.Json(new { id = input.Id, revision, error });
         if (!settings.Enabled) return ReplyError("disabled");

@@ -1,5 +1,7 @@
 # 从源码构建
 
+开发分支的 [Enter 快译、Ctrl＋Enter 精翻与纯 API 设置](CHAT-TRANSLATION.md) 支持完整版和精简版，已有用户可以保留标准快捷键。
+
 ## 环境
 
 Windows x64、.NET 10 SDK、Node.js 22 或更新 LTS、Python 3.10+、Git。安装自己的 Deadlock 与 CS2 Workshop Tools，确保可以读取游戏资源。不要把游戏原始资源上传到仓库。

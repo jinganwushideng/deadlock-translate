@@ -19,6 +19,9 @@ def check(value,name):
 actual=build_identity.stamp(check=True)
 check(actual==build_identity.identity(),'generated identities are current and stable')
 check(actual['buildId'] in (root/'src/Bridge/BuildInfo.Generated.cs').read_text(encoding='utf-8'),'backend identity matches')
+revision = json.loads((root/'version.json').read_text(encoding='utf-8-sig'))['featureRevision']
+check('FeatureRevision = '+json.dumps(revision)+';' in (root/'src/Bridge/BuildInfo.Generated.cs').read_text(encoding='utf-8'),
+      'runtime feature revision follows the package version metadata')
 check(actual['buildId'] in (root/'mod/panorama/scripts/dlt_chat.js').read_text(encoding='utf-8'),'game identity matches')
 with tempfile.TemporaryDirectory() as tmp:
     fixture=Path(tmp)

@@ -65,6 +65,10 @@ function renderOne(record) {
         var translated = nativeLabelText(record);
         var layoutChanged = text(label) !== translated || label.visible === false;
         updateLabel(label, translated); label.visible = true; label.style.opacity = String(appearance().opacity / 100);
+        if (layoutChanged && !record.historyWritten) {
+            record.historyWritten = true;
+            audit('chat-written', record.id, record.channel || 'unknown', null, null, null, null, Math.max(0, Date.now() - record.created));
+        }
         if (layoutChanged && view.kind === 'regular') revealLatestTranslation(row, label);
     }
     state.metrics.rendered++;

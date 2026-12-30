@@ -46,11 +46,17 @@ public sealed partial class Terms
         IReadOnlyList<HeroCorrection>? corrections = null,
         TermSelection? selection = null)
     {
+        bool inputDevices = IsInputDeviceChat(text);
+        bool controllerAlias(Term term) => inputDevices && term.Kind=="name"
+            && (term.English=="Mo & Krill" || term.English=="Armor Piercer")
+            && term.Source.ToLowerInvariant() is "m&k" or "mnk" or "m+k" or "mkb" or "m & k"
+            && defaultTerms.TryGetValue(term.Source,out var stock) && stock==term;
         var map = new Dictionary<string, string>();
         var preview = new List<TermMatchPreview>();
         var spans = new List<(int Start, int Length, Term Term)>();
         foreach (var t in matched)
         {
+            if (controllerAlias(t)) continue;
             foreach (Match match in snapshot.Matcher(t.Source).Matches(text))
             {
                 var itemAlias = outgoing && snapshot.ItemAliases.Contains(t.Source);
@@ -69,7 +75,7 @@ public sealed partial class Terms
         }
         foreach (var correction in corrections ?? [])
         {
-            if (correction.ResolvedTerm is not { } term ||
+            if (correction.ResolvedTerm is not { } term || controllerAlias(term) ||
                 spans.Any(span => correction.Start < span.Start + span.Length && span.Start < correction.Start + correction.Length))
                 continue;
             spans.Add((correction.Start, correction.Length, term));
@@ -95,7 +101,7 @@ public sealed partial class Terms
         output.Append(text, end, text.Length - end);
         // Resolved names are already in current/requiredNames. Only uncovered phrases
         // and unresolved ambiguities need model hints; never hint a shorter overlapping name.
-        var hints = matched.Where(t => (!outgoing || !snapshot.ItemAliases.Contains(t.Source)) && selection?.Disabled(t.English) != true && snapshot.Matcher(t.Source).Matches(text).Any(m => !spans.Any(s => m.Index >= s.Start && m.Index + m.Length <= s.Start + s.Length))).ToArray();
+        var hints = matched.Where(t => !controllerAlias(t) && (!outgoing || !snapshot.ItemAliases.Contains(t.Source)) && selection?.Disabled(t.English) != true && snapshot.Matcher(t.Source).Matches(text).Any(m => !spans.Any(s => m.Index >= s.Start && m.Index + m.Length <= s.Start + s.Length))).ToArray();
         return new(output.ToString(), map, hints, snapshot.Revision, preview.ToArray());
     }
     private static readonly Regex TokenMatcher = new(@"DL\s*TERM\s*(\d+)\s*X", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));

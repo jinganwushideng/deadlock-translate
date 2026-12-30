@@ -1,5 +1,7 @@
 # 同频 · Deadlock 聊天翻译
 
+开发分支的 [Enter 快译、Ctrl＋Enter 精翻与纯 API 设置](docs/CHAT-TRANSLATION.md) 支持完整版和精简版，已有用户可以保留标准快捷键。
+
 **Deadlock翻译（死锁翻译）**：面向 Windows 的 Deadlock Chat Translator，支持游戏聊天翻译、队伍/全体双语发送和死锁术语适配。
 
 技术结构：Panorama 游戏界面＋本地 .NET 后台＋TypeScript 设置页。翻译调用云端服务，本地不运行翻译模型。

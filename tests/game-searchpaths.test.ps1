@@ -36,4 +36,6 @@ Check (-not(Test-Path -LiteralPath (Join-Path $taskFixture 'game\citadel\addons\
 $taskAfter=[Text.Encoding]::UTF8.GetString((Plan $taskBefore).Bytes)
 $taskMod=[regex]::Match($taskAfter,'\bMod\s+(\S+)').Groups[1].Value
 Check (Test-Path -LiteralPath (Join-Path $taskFixture ('game\'+$taskMod+'\cfg\user_keys_default.vcfg'))) 'explicit MOD resolves original default keys without moving or rewriting them'
-@{passed=$taskPassed;realGameStarted=$false}|ConvertTo-Json|Set-Content (Join-Path $taskRoot 'artifacts\keybinding-067\searchpaths-tests.json') -Encoding UTF8
+$taskReportDir=Join-Path $taskRoot 'artifacts\keybinding-067'
+New-Item -ItemType Directory -Path $taskReportDir -Force|Out-Null
+@{passed=$taskPassed;realGameStarted=$false}|ConvertTo-Json|Set-Content (Join-Path $taskReportDir 'searchpaths-tests.json') -Encoding UTF8

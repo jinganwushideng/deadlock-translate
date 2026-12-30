@@ -4,10 +4,16 @@ namespace DeadlockTranslate;
 public sealed record LlmRequestView(string Id,DateTime At,string Direction,string Phase,int MaxTokens,bool ThinkingRequested,bool? ThinkingParameter,bool StreamingRequested,string Transport,int ContextCount,double ElapsedMs,int? InputTokens=null,int? OutputTokens=null,int? ReasoningTokens=null,string? FinishReason=null,double? FirstResponseMs=null,double? FirstContentMs=null);
 public sealed class LlmTelemetry(DiagnosticLog? log=null) {
     private readonly DiagnosticLog? audit=log;
-    private readonly object gate=new();private readonly Dictionary<string,Trace> items=new();
-    public Trace Begin(Settings settings,bool outgoing,int contextCount,bool probe=false,string? category=null){lock(gate){while(items.Count>=64){var old=items.Values.FirstOrDefault(x=>x.Terminal)??items.Values.First();items.Remove(old.View.Id);}var trace=new Trace(this,new(Guid.NewGuid().ToString("N")[..16],DateTime.UtcNow,category??(probe?"probe":outgoing?"outgoing":"incoming"),"queued",settings.LlmMaxTokens,settings.LlmThinkingEnabled,LlmRequestOptions.AppliedThinking(settings.LlmBaseUrl,settings.Model,settings.LlmThinkingApi,settings.LlmThinkingEnabled),settings.LlmStreaming,"pending",contextCount,0),settings.Model);items.Add(trace.View.Id,trace);return trace;}}
-    public LlmRequestView[] Recent {get{lock(gate)return items.Values.Reverse().Take(12).Select(t=>t.Snapshot()).ToArray();}}
-    public object Summary {get{lock(gate){var active=items.Values.Where(t=>!t.Terminal).ToArray();return new{waiting=active.Count(t=>t.View.Phase is "queued" or "waiting"),thinking=active.Count(t=>t.View.Phase=="thinking"),generating=active.Count(t=>t.View.Phase=="generating"),validating=active.Count(t=>t.View.Phase=="validating")};}}}
+    private readonly object gate=new();// Oldest to newest, in the same critical section used by Trace.Finish.
+    // Dictionary slot reuse cannot represent request order after eviction.
+    private readonly List<Trace> items=new(64);
+    public Trace Begin(Settings settings,bool outgoing,int contextCount,bool probe=false,string? category=null){lock(gate){if(items.Count==64){
+            int firstFinished=items.FindIndex(t=>t.Terminal);
+            items.RemoveAt(firstFinished<0?0:firstFinished);
+        }
+        var trace=new Trace(this,new(Guid.NewGuid().ToString("N")[..16],DateTime.UtcNow,category??(probe?"probe":outgoing?"outgoing":"incoming"),"queued",settings.LlmMaxTokens,settings.LlmThinkingEnabled,LlmRequestOptions.AppliedThinking(settings.LlmBaseUrl,settings.Model,settings.LlmThinkingApi,settings.LlmThinkingEnabled),settings.LlmStreaming,"pending",contextCount,0),settings.Model);items.Add(trace);return trace;}}
+    public LlmRequestView[] Recent {get{lock(gate)return items.TakeLast(12).Reverse().Select(t=>t.Snapshot()).ToArray();}}
+    public object Summary {get{lock(gate){var active=items.Where(t=>!t.Terminal).ToArray();return new{waiting=active.Count(t=>t.View.Phase is "queued" or "waiting"),thinking=active.Count(t=>t.View.Phase=="thinking"),generating=active.Count(t=>t.View.Phase=="generating"),validating=active.Count(t=>t.View.Phase=="validating")};}}}
     public sealed class Trace {
         private readonly LlmTelemetry owner;private readonly long started=Stopwatch.GetTimestamp();internal LlmRequestView View;internal bool Terminal;
         internal Trace(LlmTelemetry owner,LlmRequestView view,string model){this.owner=owner;View=view;Model=model;}

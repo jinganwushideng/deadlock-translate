@@ -35,6 +35,8 @@ try {
     if ($LASTEXITCODE) { throw 'Hero identity generation failed.' }
     # build_hero_labels also runs build_term_icons against the same verified game resources.
     if (-not (Test-Path -LiteralPath 'src\Bridge\data\term-icons.json')) { throw 'Missing term icon map.' }
+    python scripts\build_chat_terms.py
+    if ($LASTEXITCODE) { throw 'Chat terminology generation failed.' }
     # The local correction catalog contributes to the shared build identity.
     python scripts\build_identity.py @taskEditionArgs
     if ($LASTEXITCODE) { throw 'Build identity failed.' }

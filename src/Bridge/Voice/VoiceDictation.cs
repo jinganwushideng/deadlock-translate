@@ -35,7 +35,7 @@ internal sealed class VoiceDictation(Func<OutgoingLanguageSelection?> sendLangua
             throw new ArgumentException("请选择有效的麦克风与口述语言。");
         var used = s.QuickMessages.Where(q => q.Enabled).Select(q => HotkeyChord.Parse(q.Hotkey))
             .Concat(s.OutgoingLanguageBindings.Where(q => q.Enabled).Select(q => HotkeyChord.Parse(q.Hotkey)))
-            .Append(HotkeyChord.Parse(s.OutgoingHotkey)).ToList();
+            .Append(HotkeyChord.ParseSend(s.OutgoingHotkey)).ToList();
         foreach (var item in Keys(s))
         {
             if (string.IsNullOrWhiteSpace(item.Key)) continue;

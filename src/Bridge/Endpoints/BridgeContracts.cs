@@ -121,6 +121,6 @@ public record GameRequest(
     int DraftSeq = 0,
     int HintTicket = 0,
     int HintCount = 0,
-    int ConfigStamp = 0);
+    int ConfigStamp = 0, int LocalChatRevision = 0);
 
 public record EvidenceSnapshot(DateTime At, Metrics Metrics);

@@ -26,6 +26,7 @@ public sealed class OutgoingJob(OutgoingInput input,CancellationToken token,Sett
     public Settings Config=config;
     public string[] Context=[];
     public string[] Parts=[];
+    public bool CodexRequested;
     public bool SupportsMultipart=true;
     public long Sequence;
     public long LastDispatch;
@@ -48,13 +49,15 @@ public sealed class OutgoingService : IAsyncDisposable {
     private readonly DiagnosticLog? log;
     private readonly Func<string,string,Settings,string[]>? context;
     private readonly Func<string,string[],Settings,bool,CancellationToken,Task<string>>? translateContext;
+    private readonly OutgoingLanguageHotkeys? sendKeys;
     private readonly Translators? rosterTranslator;
+    internal Func<string,string,CancellationToken,int,Task<string>>? TranslateWithCli {get;init;}
     private readonly Func<long> clock;
     private readonly Task[] workers;private readonly AsyncConcurrency slots;private string sessionId="";private long sequence;
-    public OutgoingService(ConfigStore config,Func<string,Settings,bool,CancellationToken,Task<string>> translate,Func<long>? clock=null,DiagnosticLog? log=null,Func<string,string,Settings,string[]>? context=null,Func<string,string[],Settings,bool,CancellationToken,Task<string>>? translateContext=null){this.config=config;this.translate=translate;this.clock=clock??(()=>Environment.TickCount64);this.log=log;this.context=context;this.translateContext=translateContext;slots=new(config.Current.OutgoingConcurrency);config.Changed+=UpdateLimit;workers=Enumerable.Range(0,8).Select(_=>Run()).ToArray();}
+    public OutgoingService(ConfigStore config,Func<string,Settings,bool,CancellationToken,Task<string>> translate,Func<long>? clock=null,DiagnosticLog? log=null,Func<string,string,Settings,string[]>? context=null,Func<string,string[],Settings,bool,CancellationToken,Task<string>>? translateContext=null,OutgoingLanguageHotkeys? sendKeys=null){this.sendKeys=sendKeys;this.config=config;this.translate=translate;this.clock=clock??(()=>Environment.TickCount64);this.log=log;this.context=context;this.translateContext=translateContext;slots=new(config.Current.OutgoingConcurrency);config.Changed+=UpdateLimit;workers=Enumerable.Range(0,8).Select(_=>Run()).ToArray();}
     internal OutgoingService(ConfigStore config,Translators translator,DiagnosticLog? log=null,
-        Func<string,string,Settings,string[]>? context=null)
-        : this(config,translator.TranslateOutgoing,log:log,context:context,translateContext:translator.TranslateOutgoing) =>
+        Func<string,string,Settings,string[]>? context=null,OutgoingLanguageHotkeys? sendKeys=null)
+        : this(config,translator.TranslateOutgoing,log:log,context:context,translateContext:translator.TranslateOutgoing,sendKeys:sendKeys) =>
         rosterTranslator=translator;
     private void UpdateLimit()=>slots.SetLimit(config.Current.OutgoingConcurrency);
     private void Audit(OutgoingJob job,LogKind kind,LogReason reason=LogReason.None){if(kind==LogKind.SendFailed)job.FailureReason=reason;log?.Record("sending",kind,new(Reason:reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Stage:job.View.State,Channel:job.Input.Channel,ElapsedMs:clock()-job.Created,SendLength:SendLengthEvidence.For(job.View)));}
@@ -62,15 +65,16 @@ public sealed class OutgoingService : IAsyncDisposable {
     public OutgoingView[] Recent {get{lock(gate){ExpireLocked();return OrderedViews().ToArray();}}}
     public object Stats {get{lock(gate)return new{pending=jobs.Values.Count(j=>j.View.State is not ("failed" or "submitted")),limit=config.Current.OutgoingQueueLimit,workers=slots.Stats};}}
     public string? ReuseIncoming(string owner,Incoming input,Settings settings){
-        if(TranslationLanguages.Incoming(settings).Id!="zh-Hans")return null;
+        // Old clients already handle self echoes in Panorama. Never infer authorship
+        // from display names, text, a matching session or a time window.
+        if(!input.IsSelf || TranslationLanguages.Incoming(settings).Id!="zh-Hans")return null;
         var text=NormalizeLine(input.Text);
         lock(gate){
             if(owner!=sessionId)return null;
             string? original=null;
             foreach(var job in jobs.Values){
-                if(job.View.IsPreset||job.View.State is not ("ready" or "waiting_input" or "waiting_channel" or "submitted"))continue;
-                if(job.LastDispatch>0?clock()-job.LastDispatch>15000:clock()-job.Created>(job.Config.OutgoingTimeoutSeconds+5)*1000)continue;
-                if(input.Channel is "team" or "all" or "party" && input.Channel!=job.Input.Channel)continue;
+                if(job.View.IsPreset || job.View.State!="submitted" || job.LastDispatch<=0 || clock()-job.LastDispatch>15000)continue;
+                if(input.Channel!=job.Input.Channel && input.Channel!="hud")continue;
                 if(!job.Input.Text.Any(c=>c is >= '\u3400' and <= '\u9fff')||
                    job.Input.Text.Any(c=>c is >= '\u3040' and <= '\u30ff' or >= '\uac00' and <= '\ud7af'))continue;
                 var knownTexts=new List<string>{NormalizeLine(job.View.English)};
@@ -229,7 +233,7 @@ public sealed class OutgoingService : IAsyncDisposable {
             for(var i=0;i<input.Length;i++){
                 var request=input[i];
                 if(jobs.ContainsKey(request.Id))continue;
-                var job=new OutgoingJob(request,session.Token,snapshots[i]){Created=clock(),Sequence=++sequence,SupportsMultipart=multipartSupported,Context=snapshots[i].OutgoingUseContext?context?.Invoke(id,request.Channel,snapshots[i])??[]:[]};jobs.Add(request.Id,job);
+                var job=new OutgoingJob(request,session.Token,snapshots[i]){Created=clock(),Sequence=++sequence,SupportsMultipart=multipartSupported,CodexRequested=sendKeys?.ClaimCodex(id,request.Id,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())==true,Context=snapshots[i].OutgoingUseContext?context?.Invoke(id,request.Channel,snapshots[i])??[]:[]};jobs.Add(request.Id,job);
                 log?.Record("sending",LogKind.SendQueued,new(Token:DiagnosticLog.Token(id,request.Id),Channel:request.Channel,Count:jobs.Count));
                 if(!config.Current.OutgoingEnabled)job.View=job.View with{State="failed",Error="发送翻译已关闭"};
                 else if(jobs.Values.Count(j=>j.View.State is "queued" or "translating" or "ready" or "waiting_channel" or "waiting_input")>config.Current.OutgoingQueueLimit)job.View=job.View with{State="failed",Error="发送队列已满，原文保留在设置页"};
@@ -276,7 +280,14 @@ public sealed class OutgoingService : IAsyncDisposable {
                     if (job.View.IsVoice && job.View.State is not ("failed" or "submitted"))
                         job.View = job.View with { State = "failed", Error = "已离开游戏或对局，语音消息已停止发送。原文已保留。" };
             } else if (dictation is not null) AdmitVoice(dictation, multipartSupported);
-            while(jobs.Count>48){var key=jobs.FirstOrDefault(x=>x.Value.View.State is "failed" or "submitted").Key;if(key==null)break;jobs.Remove(key);}
+            // Dictionary slots are reused after removal. Evict by arrival order,
+            // keeping active jobs (including partially acknowledged sends) intact.
+            while (jobs.Count > 48) {
+                var oldest = jobs.Values.Where(j => j.View.State is "failed" or "submitted")
+                    .MinBy(j => j.Sequence);
+                if (oldest == null) break;
+                jobs.Remove(oldest.Input.Id);
+            }
             // Keep submitted records for history and late echo reports. Do not
             // sort and copy them into the game poll on every heartbeat.
             foreach(var job in jobs.Values)
@@ -315,7 +326,10 @@ public sealed class OutgoingService : IAsyncDisposable {
         lock(gate){if(job.View.State=="failed")continue;}
         var settings=job.Config;
         using var ct=CancellationTokenSource.CreateLinkedTokenSource(stop.Token,job.Token);
-        var remaining=settings.OutgoingTimeoutSeconds*1000-(clock()-job.Created);
+        var budget = settings.OutgoingTimeoutSeconds*1000;
+        if(settings.ModelOnly && !job.View.IsVoice && !job.View.IsPreset && settings.OutgoingHotkey=="Enter" && !(job.CodexRequested && settings.CodexEnabled) &&
+            job.Input.Id.StartsWith("send-",StringComparison.Ordinal)) budget=Math.Min(budget,5000);
+        var remaining=budget-(clock()-job.Created);
         if(remaining<=0){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error="发送任务排队超时"};Audit(job,LogKind.SendFailed,LogReason.Timeout);continue;}
         ct.CancelAfter(TimeSpan.FromMilliseconds(remaining));
         string english;
@@ -327,16 +341,35 @@ public sealed class OutgoingService : IAsyncDisposable {
             if(job.View.IsVoice||!currentSettings.HeroNameCorrection)settings=settings with{HeroNameCorrection=false};
             var packetChat=settings.HeroNameCorrection&&job.RosterSettingsRevision==currentRevision?job.PacketChat:null;
             job.PacketChat=null;
-            try{english=(packetChat!=null||job.Input.TermSelection!=null)&&rosterTranslator!=null
-                    ?await rosterTranslator.TranslateOutgoing(job.Input.Text,job.Context,settings,false,ct.Token,packetChat,job.Input.TermSelection)
-                    :translateContext==null?await translate(job.Input.Text,settings,false,ct.Token):await translateContext(job.Input.Text,job.Context,settings,false,ct.Token);}
-            catch when(settings.OutgoingFallbackFast && !ct.IsCancellationRequested){
+            settings=config.Routes(settings);
+            var enterChat=!job.View.IsVoice && !job.View.IsPreset && settings.OutgoingHotkey=="Enter";
+            // This is a per-job override. Do not enable dormant incoming/model overrides
+            // or write the quick-send preference back to any other profile.
+            if(enterChat && settings.ModelOnly && settings.QuickNoThinking)
+                settings=settings with { LlmThinkingEnabled=false, OutgoingThinking=false };
+            var localChat=enterChat && !config.ApiOnly && settings.Mode=="smart" && settings.OutgoingMode=="auto";
+            var useCli=enterChat && currentSettings.ModelOnly && currentSettings.CodexEnabled && currentSettings.OutgoingHotkey=="Enter" && settings.CodexEnabled && job.CodexRequested && settings.OutgoingTargetLanguage=="en"
+                && job.Input.Text.Any(c=>c is >= '\u3400' and <= '\u9fff');
+            try{
+                if(useCli) {
+                    var cliBudget=(int)Math.Clamp(remaining-4000,200,14000);
+                    english=TranslateWithCli is { } custom
+                        ?await custom(job.Input.Text,config.DirectoryPath,ct.Token,cliBudget)
+                        :await LocalCodex.TranslateGuided(job.Input.Text,config.DirectoryPath,ct.Token,cliBudget,
+                            rosterTranslator?.PreciseHints(job.Input.Text,settings,job.Input.TermSelection)??[],settings.CodexModel);
+                }
+                else english=(packetChat!=null||job.Input.TermSelection!=null)&&rosterTranslator!=null
+                    ?await rosterTranslator.TranslateOutgoing(job.Input.Text,job.Context,settings,localChat,ct.Token,packetChat,job.Input.TermSelection)
+                    :translateContext==null?await translate(job.Input.Text,settings,localChat,ct.Token):await translateContext(job.Input.Text,job.Context,settings,localChat,ct.Token);}
+            catch when(!ct.IsCancellationRequested && (useCli || (!config.ApiOnly && !settings.ModelOnly && !localChat && settings.OutgoingFallbackFast))){
+                // CLI can fall back to the configured API. Only standard mode may opt into a fast fallback.
+                var allowFast=!config.ApiOnly && !settings.ModelOnly;
                 (currentSettings,currentRevision)=config.Snapshot();
                 if(!currentSettings.HeroNameCorrection)settings=settings with{HeroNameCorrection=false};
                 if(!settings.HeroNameCorrection||job.RosterSettingsRevision!=currentRevision)packetChat=null;
                 english=(packetChat!=null||job.Input.TermSelection!=null)&&rosterTranslator!=null
-                    ?await rosterTranslator.TranslateOutgoing(job.Input.Text,[],settings,true,ct.Token,packetChat,job.Input.TermSelection)
-                    :await translate(job.Input.Text,settings,true,ct.Token);
+                    ?await rosterTranslator.TranslateOutgoing(job.Input.Text,[],settings,allowFast,ct.Token,packetChat,job.Input.TermSelection)
+                    :await translate(job.Input.Text,settings,allowFast,ct.Token);
             }
             ct.Token.ThrowIfCancellationRequested();
         }catch(OperationCanceledException){if(!job.Token.IsCancellationRequested){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error="发送翻译超时，原文保留在设置页"};Audit(job,LogKind.SendFailed,LogReason.Timeout);}continue;}
@@ -346,7 +379,11 @@ public sealed class OutgoingService : IAsyncDisposable {
         catch{if(!job.Token.IsCancellationRequested){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error="发送翻译失败，原文保留在设置页"};Audit(job,LogKind.SendFailed,LogReason.Other);}continue;}
         if(job.Token.IsCancellationRequested)continue;
         string clean;
-        try{clean=CleanMessage(OutgoingStyle.ApplyCase(english,settings));if(clean.Length is <1 or >2500)throw new InvalidDataException("发送译文为空或过长，未发送");}
+        try{clean=CleanMessage(OutgoingStyle.ApplyCase(english,settings));
+             if(config.UseModelOnly(settings) && !job.View.IsPreset && ChatOutput.EnglishTarget(TranslationLanguages.Outgoing(settings))
+                && !ChatOutput.LooksEnglish(job.Input.Text,clean))
+                 throw new InvalidDataException("未得到有效英文译文，未发送，原文已保留");
+             if(clean.Length is <1 or >2500)throw new InvalidDataException("发送译文为空或过长，未发送");}
         catch(InvalidDataException ex){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error=ex.Message};Audit(job,LogKind.SendFailed,LogReason.InvalidData);continue;}
         OutgoingPlan plan;
         try{plan=OutgoingParts.Plan(job.Input.Text,clean,job.Input.DisplayMode,settings.OutgoingSeparateBilingual,settings.OutgoingSplitLong);if(plan.Parts.Length>1&&!job.SupportsMultipart)throw new InvalidDataException("游戏 Mod 不支持分条发送，请成套更新后台和 VPK 后重试");}

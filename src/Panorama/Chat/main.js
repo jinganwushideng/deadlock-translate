@@ -49,7 +49,7 @@ var DLTChatInputChanged = function () {};
         if (state.logs.length >= 64) { state.logs.shift(); state.metrics.gameLogDrops++; }
         var event = { seq: ++state.logSeq, code: code };
         if (job) event.job = job;
-        if (channel === 'team' || channel === 'all' || channel === 'party') event.channel = channel;
+        if (channel === 'team' || channel === 'all' || channel === 'party' || channel === 'hud' || channel === 'lobby' || channel === 'unknown') event.channel = channel;
         if (reason) event.reason = reason;
         if (typeof countValue === 'number') event.count = countValue;
         if (layout) event.layout = layout;

@@ -33,7 +33,7 @@ internal static class LiteProfile
                 OutgoingCustomTone = original.OutgoingCustomTone,
                 OutgoingCustomLanguage = original.OutgoingCustomLanguage,
                 OutgoingCustomLanguageCode = original.OutgoingCustomLanguageCode,
-                OutgoingHotkey = HotkeyChord.Parse(original.OutgoingHotkey).Canonical
+                OutgoingHotkey = HotkeyChord.ParseSend(original.OutgoingHotkey).Canonical
             };
         }
         ConfigStore.Validate(baseline);

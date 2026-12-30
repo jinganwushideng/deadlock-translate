@@ -1,5 +1,5 @@
 """GUI workflow fixtures never launch the game or change certificate trust."""
-import ctypes,hashlib,json,os,shutil,stat,subprocess,uuid,unittest,struct,zlib
+import ctypes,hashlib,json,os,shutil,stat,subprocess,tempfile,uuid,unittest,struct,zlib
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def fixture_vpk():
@@ -18,7 +18,11 @@ def fixture_vpk():
  tree.extend(b'\0');return struct.pack('<III',0x55AA1234,1,len(tree))+tree
 class WorkflowTests(unittest.TestCase):
  def setUp(self):
-  self.root=ROOT/'artifacts'/('gui-workflow-'+uuid.uuid4().hex);self.root.mkdir()
+  # Reinstall plans append a versioned runtime folder below this fixture.
+  # Keep enough room for the installer's path limit on a nested checkout.
+  fixtures=ROOT/'artifacts'
+  fixtures.mkdir(exist_ok=True)
+  self.root=Path(tempfile.mkdtemp(prefix='wf-',dir=fixtures))
   self.state=self.root/'state';self.payload=self.root/'payload';self.runtime=self.root/'runtime';self.game=self.root/'game-root';self.steam=self.root/'Steam'
   for p in (self.state,self.payload,self.runtime,self.game/'game/citadel/addons',self.game/'game/bin/win64',self.steam):p.mkdir(parents=True,exist_ok=True)
   version=json.loads((ROOT/'version.json').read_text(encoding='utf-8-sig'))['version'];built=ROOT/'dist'/('DeadlockTranslate-'+version)
@@ -70,13 +74,14 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   letter=next((chr(ord('A')+i) for i in range(25,2,-1) if not drives & (1 << i)),None)
   if not letter:self.skipTest('No unused drive letter for the disconnected library fixture')
   offline=letter+':\\Removed Drive\\SteamLibrary'
-  library=self.root/'Mounted Library'
+  library=self.root/'Mounted 游戏 Library'
   game=library/'steamapps/common/Deadlock'
   game.parent.mkdir(parents=True)
   self.game.rename(game)
   vdf=self.steam/'steamapps/libraryfolders.vdf'
   vdf.parent.mkdir()
-  vdf.write_text('"libraryfolders" { "0" { "path" '+json.dumps(offline)+' } "1" { "path" '+json.dumps(str(library))+' } }',encoding='utf-8')
+  # VDF paths use literal UTF-8. JSON Unicode escapes would describe a different path.
+  vdf.write_text('"libraryfolders" { "0" { "path" '+json.dumps(offline)+' } "1" { "path" '+json.dumps(str(library),ensure_ascii=False)+' } }',encoding='utf-8')
   before=vdf.read_bytes()
   account=self.account(1)
   account_before=account.read_bytes()

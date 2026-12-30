@@ -15,6 +15,11 @@ This is a separately maintained implementation, not an upstream release.
 Steam launch wrapping was informed by qjimbo/SteamWrap (Apache-2.0).
 https://github.com/qjimbo/SteamWrap
 
+Usage references for the project-authored chat glossary include Deadlock Wiki,
+British Council English Online, Collins Dictionary, China Youth Online and
+Duolingo. See THIRD-PARTY-NOTICES.md for links and scope.
+OpenAI Codex CLI is an optional, separately installed dependency.
+
 Deadlock and its game resources belong to Valve and their respective owners.
 The project license does not relicense Valve resources, third-party tools,
 libraries, trademarks, or translation services. No Valve affiliation is implied.

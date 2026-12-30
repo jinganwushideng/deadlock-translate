@@ -87,6 +87,9 @@ internal sealed partial class VoiceService : IAsyncDisposable
     private sealed record CaptionTranslation(string Original, string? Language, Settings Settings, string Mode,
         long Generation, long CaptionId, VoiceTrace Evidence, CancellationToken WorkerToken, bool Recovery);
 
+    private VoiceOptions CaptionPolicy(VoiceOptions selected) =>
+        config.ApiOnly && selected.Translation=="fast" ? selected with{ Translation="quality" } : selected;
+
     public VoiceService(string state, string runtime, string gameExecutable, ConfigStore config, Translators translators, DiagnosticLog audit, NativeHotkey? hotkey, Terms terms)
     {
         this.config = config;
@@ -104,8 +107,8 @@ internal sealed partial class VoiceService : IAsyncDisposable
         try
         {
             if (File.Exists(optionsFile))
-                options = ((JsonSerializer.Deserialize<VoiceOptions>(File.ReadAllBytes(optionsFile), ConfigStore.Json) ?? new())
-                    with { TestMode = false }).Validated();
+                options = CaptionPolicy(((JsonSerializer.Deserialize<VoiceOptions>(File.ReadAllBytes(optionsFile), ConfigStore.Json) ?? new())
+                    with { TestMode = false }).Validated());
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or JsonException or UnauthorizedAccessException)
         {
@@ -223,7 +226,7 @@ internal sealed partial class VoiceService : IAsyncDisposable
 
     private void ApplyOptions(VoiceOptions value, string? key = null, bool clear = false)
     {
-        value = value.Validated();
+        value = CaptionPolicy(value.Validated());
         if (value.ApiMode != "local") VoiceApiProfile.Resolve(value, TranslationLanguages.Incoming(config.Current));
         bool keyChanged = WriteVoiceKey(value, key, clear);
         bool defer = value.Enabled && value.ApiMode != "local" &&
@@ -823,7 +826,7 @@ internal sealed partial class VoiceService : IAsyncDisposable
                 {
                     lock (gate) if (generation == epoch) ReadExecutionBackend(root);
                 }
-                var transcriptOptions = recovered && selected.ApiMode != "local" &&
+                var transcriptOptions = !config.ApiOnly && recovered && selected.ApiMode != "local" &&
                     selected.Translation == "none" ? selected with { Translation = "fast" } : selected;
                 AcceptTranscript(original, language, part, preview, recovered, utterance, generation, transcriptOptions, evidence, ct,
                     result.TryGetProperty("milliseconds", out var duration) && duration.TryGetDouble(out var elapsed) ? elapsed : null);
@@ -845,6 +848,7 @@ internal sealed partial class VoiceService : IAsyncDisposable
         bool cloud = false, bool allowDraftTranslation = true)
     {
         var settings = config.Current;
+        selected = CaptionPolicy(selected);
         var target = TranslationLanguages.Incoming(settings);
         bool sameLanguage = TranslationLanguages.IsChinese(target)
             ? TranslationLanguages.SkipChineseIncoming(original, settings, language)

@@ -64,9 +64,32 @@ function observe(row, kind, team) {
     // The native roster's LocalPlayer marker also identifies server-returned
     // history/HUD rows that lack the local-only SenderLocalClient snippet.
     if (identity && identity.local === true) role = 'self';
-    var freshText = value !== row.__dltEchoObservedText;
+    var freshText = value !== row.__dltEchoObservedText ||
+        (nativeId && row.__dltEchoNativeId && nativeId !== row.__dltEchoNativeId);
     row.__dltEchoObservedText = value;
-    checkEcho(value, channel, role, freshText);
+    if (nativeId || freshText) row.__dltEchoNativeId = nativeId;
+    if (freshText && value && !quick) audit('row-' + role, null, channel || 'unknown');
+    // Some native rows paint the message before ChannelName or the local identity.
+    // Arm a retry only against the exact outstanding part present at first sight.
+    // A later submission with the same text must never revive an older row.
+    if (freshText) {
+        row.__dltEchoPending = null;
+        if (!quick && value && kind !== 'hud' && (role !== 'self' || !channel) && state.echoes.length) {
+            var pending = state.echoes.filter(function (e) { return !e.checked && e.text === value && Date.now() - e.at < 8000; });
+            if (pending.length === 1) row.__dltEchoPending = { id:pending[0].id, part:pending[0].part, at:pending[0].at, session:state.session };
+        }
+    }
+    var retryEcho = false, ticket = row.__dltEchoPending;
+    if (!freshText && ticket) {
+        if (ticket.session !== state.session || Date.now() - ticket.at >= 8000 || quick) row.__dltEchoPending = null;
+        else if (role === 'self' && (channel === 'team' || channel === 'party' || channel === 'all')) {
+            retryEcho = state.echoes.some(function (e) {
+                return !e.checked && e.id === ticket.id && e.part === ticket.part && e.at === ticket.at && e.text === value;
+            });
+            row.__dltEchoPending = null;
+        }
+    }
+    checkEcho(value, channel, role, !quick && (freshText || retryEcho));
     var scope = state.config.incomingScope === 'teammates' ? 'teammates' : 'all_players';
     var receiveTarget = state.config.incomingTargetLanguage || 'zh-Hans';
     var targetKey = receiveTarget === 'custom' ? [receiveTarget, state.config.incomingCustomLanguage || '', state.config.incomingCustomLanguageCode || ''].join('|') : receiveTarget;
@@ -146,6 +169,7 @@ function observe(row, kind, team) {
             created: Date.now(), nativeId: nativeId, targetKey: targetKey, wantsTranslation: translateWanted, revision: 0, done: !translateWanted, translation: '', stage: '', views: [],
             heroCorrectionToken: correctionToken };
         state.records.push(record); state.recordsById[record.id] = record;
+        if (translateWanted) audit('receive-queued', record.id, channel || 'unknown');
         state.outbox.push({ id: record.id, text: value, sender: sender, channel: channel, contextOnly: !translateWanted });
     }
     if (!record.nativeId && nativeId) record.nativeId = nativeId;

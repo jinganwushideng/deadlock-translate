@@ -73,7 +73,7 @@ sealed class Fixture:HttpMessageHandler {
   if(url.Contains("chat/completions")){
    using var payload=JsonDocument.Parse(body);using var input=JsonDocument.Parse(payload.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!);
    var target=input.RootElement.GetProperty("targetLanguage");var id=target.GetProperty("id").GetString()!;var name=target.GetProperty("name").GetString()!;Languages.Add((id,name,null));
-   return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{message=new{content=id+":"+input.RootElement.GetProperty("current").GetString()},finish_reason="stop"}}})};
+   return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{message=new{content=id=="en"?"Output in English":id+":"+input.RootElement.GetProperty("current").GetString()},finish_reason="stop"}}})};
   }
   string targetCode,text;
   if(url.Contains("ttranslatev3")){var form=body.Split('&').Select(x=>x.Split('=',2)).ToDictionary(x=>x[0],x=>Uri.UnescapeDataString(x[1].Replace('+',' ')));targetCode=form["to"];text=form["text"];}

@@ -125,7 +125,12 @@ function receive(payload) {
             showLocalToast('发送语言已切换为 '+payload.sendLanguage.label, false);
         state.sendLanguageRevision = revision;
     }
-    if (Array.isArray(payload.sendHotkeys)) captureVersionedHotkeys(payload.sendHotkeys);
+    if (state.config.outgoingHotkey === 'Enter' && payload.localChatRevision !== 1) {
+        if (!state.p0Mismatch) showLocalToast('同频后台版本不匹配，已暂停翻译发送', false);
+        state.p0Mismatch = true; state.pendingHotkey = null;
+        state.hotkeySeen = Math.max(state.hotkeySeen, payload.hotkey || 0);
+    }
+    else if (Array.isArray(payload.sendHotkeys)) captureVersionedHotkeys(payload.sendHotkeys);
     else if (payload.hotkey && payload.hotkey > state.hotkeySeen) {
         // Do not mark the chord as seen yet: captureOutgoing retries while the sendable
         // outcome is still unknown, and only then advances hotkeySeen.
@@ -141,6 +146,8 @@ function receive(payload) {
         var result = results[i];
         var record = state.recordsById[result.id];
         if (!record) continue;
+        if (!record.done && result.done) audit(result.text || record.translation ? 'receive-result' : 'receive-empty',
+            record.id, record.channel || 'unknown', null, null, null, null, Math.max(0, Date.now() - record.created));
         record.done = record.done || result.done;
         if (result.revision > record.revision && result.text) {
             record.revision = result.revision; record.translation = result.text; record.stage = result.stage; queueRender(record);

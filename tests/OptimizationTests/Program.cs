@@ -82,5 +82,9 @@ Console.WriteLine($"TOTAL {passed} passed");
 
 sealed class FixtureHttp:HttpMessageHandler {
  public int Calls;
- protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){Interlocked.Increment(ref Calls);await Task.Delay(30,ct);return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{message=new{content="模拟译文"},finish_reason="stop"}}})};}
+ protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct){Interlocked.Increment(ref Calls);await Task.Delay(30,ct);
+        using var body=System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+        using var input=System.Text.Json.JsonDocument.Parse(body.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!);
+        var reply=input.RootElement.GetProperty("targetLanguage").GetProperty("id").GetString()=="en"?"Test send":"模拟译文";
+        return new(HttpStatusCode.OK){Content=JsonContent.Create(new{choices=new[]{new{message=new{content=reply},finish_reason="stop"}}})};}
 }

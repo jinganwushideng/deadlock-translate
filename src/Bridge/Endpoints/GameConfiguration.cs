@@ -50,7 +50,7 @@ internal sealed class GameConfiguration
                 packetSettings.ScanIntervalMs,
                 packetSettings.OutgoingEnabled,
                 packetSettings.OutgoingHotkey,
-                outgoingHotkeyLabel = HotkeyChord.Parse(packetSettings.OutgoingHotkey).Label,
+                outgoingHotkeyLabel = HotkeyChord.ParseSend(packetSettings.OutgoingHotkey).Label,
                 packetSettings.OutgoingTimeoutSeconds,
                 packetSettings.OutgoingDisplayMode,
                 packetSettings.OutgoingSeparateBilingual,
