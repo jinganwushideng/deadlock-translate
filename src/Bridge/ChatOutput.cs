@@ -41,4 +41,15 @@ internal static class ChatOutput
         // Numeric pings are only safe if they were already present as such.
         return latin || (line.Any(char.IsAsciiDigit) && line == OutgoingService.CleanMessage(source));
     }
+
+    internal static bool LooksTarget(string source, string answer, TranslationLanguage target)
+    {
+        if (EnglishTarget(target)) return LooksEnglish(source, answer);
+        var line = OutgoingService.CleanMessage(answer);
+        if (line.Length == 0 || line[0] is '/' or '!' or '／' or '！' || line.Contains("<think>", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("http://", StringComparison.OrdinalIgnoreCase) || line.Contains("https://", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("```", StringComparison.Ordinal)) return false;
+        if (line.Equals(OutgoingService.CleanMessage(source), StringComparison.Ordinal)) return line.Any(char.IsLetterOrDigit);
+        return line.Any(char.IsLetterOrDigit);
+    }
 }

@@ -11,7 +11,7 @@ function check(value,label){assert(value,label);passed++;console.log('PASS '+lab
 (async()=>{
  assert.equal(await health(),null);fs.mkdirSync(dir,{recursive:true});
  const backendArgs=['--port','17871','--data-dir',dir,'--game-exe',game,'--no-hotkey','--no-shell'];
- const gameArgs=['--launch','--port','9999','with spaces','quote"here','C:\\ends\\','& literal','中文'];
+ const gameArgs=['--launch','--port','9999','with spaces','quote"here','C:\\ends\\','& literal','中文','-condebug'];
  for(const [reuse,legacyFlag] of [[false,false],[true,false],[false,true]]){
   const output=path.join(dir,legacyFlag?'legacy.json':reuse?'reuse.json':'fresh.json');
   let existing;if(reuse){existing=start(backendArgs);await until(health);}

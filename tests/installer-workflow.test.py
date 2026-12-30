@@ -103,6 +103,29 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   self.assertEqual(checks['steam']['action'],'steam-retry')
   self.assertEqual(vdf.read_bytes(),before)
   self.assertEqual(account.read_bytes(),account_before)
+
+  def test_split_vpk_chunks_are_ignored_during_conflict_scan(self):
+   # Source 2 stores payload chunks beside the *_dir.vpk directory archive.
+   # A chunk is not independently readable and must never block an install.
+   chunk=self.game/'game/citadel/addons/mcginnis_turret_swap_000.vpk'
+   chunk.write_bytes(b'payload chunk without a VPK directory')
+   result=self.call('plan')
+   self.assertTrue(result['ok'],result)
+   self.assertFalse(any(item.get('kind')=='unreadable' and item.get('file')==chunk.name
+                        for item in result['data'].get('conflicts',[])),result)
+ def test_vpk_tree_ending_at_declared_boundary_is_readable(self):
+  # Some valid Source 2 directory archives omit a second empty extension
+  # terminator when the declared tree ends at the empty directory string.
+  tree=bytearray(b'vmdl_c\0models/heroes_wip/mcginnis\0mcginnis\0')
+  tree.extend(struct.pack('<IHHIIH',0,0,0,0,123,0xffff))
+  tree.extend(b'\0\0')
+  vpk=struct.pack('<III',0x55AA1234,1,len(tree))+tree
+  target=self.game/'game/citadel/addons/pak39_dir.vpk'
+  target.write_bytes(vpk)
+  result=self.call('plan')
+  self.assertTrue(result['ok'],result)
+  self.assertFalse(any(item.get('kind')=='unreadable' and item.get('file')==target.name
+                       for item in result['data'].get('conflicts',[])),result)
  def installed(self):
   self.target.write_bytes(self.vpk);(self.runtime/'dlt_translate_dir.vpk').write_bytes(self.vpk);(self.runtime/'DeadlockTranslate.exe').write_bytes(b'never run');pairing=__import__('re').search(rb'/bridge/([0-9a-fA-F]{48})',self.vpk);(self.runtime/'pairing.key').write_bytes(pairing.group(1) if pairing else b'0'*48);(self.runtime/'data').mkdir();(self.runtime/'data/terms.json').write_text('[]');(self.runtime/'package-manifest.json').write_text(json.dumps(dict(version='0.6.7')))
   record=dict(target=str(self.target),vpkHash=hashlib.sha256(self.vpk).hexdigest(),runtimeFolder=str(self.runtime),version='0.6.7',gameinfoChanged=False,gameinfoBefore='',gameinfoAfterHash='unused')
@@ -122,6 +145,43 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
    p=self.payload/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
   entries=[dict(file=p.relative_to(self.payload).as_posix(),bytes=p.stat().st_size,sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in self.payload.rglob('*') if p.is_file() and p.name!='package-manifest.json']
   (self.payload/'package-manifest.json').write_text(json.dumps(dict(version='9.9.9',files=entries)))
+ def ysb_fixture(self, priority):
+  self.simulate_certificate_gate()
+  cit=self.game/'game/citadel'
+  gi=cit/'gameinfo.gi'
+  lines=[' Game citadel/yisuobang // YSB chat',' Game citadel/addons']
+  if not priority:lines.reverse()
+  before=('GameInfo { FileSystem { SearchPaths {\n Mod citadel Write citadel Mod core Write core\n'+'\n'.join(lines)+'\n Game citadel\n Game core\n } } }').encode()
+  gi.write_bytes(before)
+  package=cit/'yisuobang/pak01_dir.vpk';package.parent.mkdir();package.write_bytes(b'preserve other mod')
+  self.assertTrue(self.call('plan',preferTongpinChat=priority)['data']['externalChat']['enabled'])
+  self.assertEqual(gi.read_bytes(),before)
+  def apply(**options):
+   result=self.call('apply',transactionId=uuid.uuid4().hex,**options)
+   self.assertTrue(result['ok'] and result['data']['coreDone'],result)
+   self.assertEqual(package.read_bytes(),b'preserve other mod')
+  apply(preferTongpinChat=priority)
+  after=gi.read_bytes()
+  self.assertNotEqual(after,before)
+  self.assertEqual(after.index(b'citadel/addons')<after.index(b'citadel/yisuobang'),priority)
+  record=json.loads((self.state/'install-manifest.json').read_text('utf-8-sig'))
+  self.assertTrue(record['gameinfoChanged'])
+  self.assertEqual(record['gameinfoAfterHash'].lower(),hashlib.sha256(after).hexdigest())
+  return gi,before,apply
+ def test_ysb_install_update_and_original_restore(self):
+  gi,before,apply=self.ysb_fixture(True)
+  apply(preferTongpinChat=False)
+  self.assertEqual(gi.read_bytes(),before)
+  apply(preferTongpinChat=True)
+  self.assertNotEqual(gi.read_bytes(),before)
+  apply(mode='uninstall')
+  self.assertEqual(gi.read_bytes(),before)
+ def test_ysb_user_priority_uninstall_preserves_later_change(self):
+  gi,before,apply=self.ysb_fixture(False)
+  changed=gi.read_bytes()+b'\n// changed externally'
+  gi.write_bytes(changed)
+  apply(mode='uninstall')
+  self.assertEqual(gi.read_bytes(),changed)
  def test_full_fresh_install_with_simulated_certificate_gate(self):
   self.simulate_certificate_gate()
   marker=self.state/'first-setup-offered'

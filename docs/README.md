@@ -39,10 +39,10 @@ Bing 仅在刷新凭据时互斥，翻译请求可以并行。发送按频道保
 0.2.5 支持把现有翻译程序作为 Steam 的启动入口，不需要额外常驻监测程序。Steam → Deadlock → 属性 → 通用 → 启动选项中填写：
 
 ```text
-"G:\Deadlock翻译mod\DeadlockTranslate-0.1.0\DeadlockTranslate.exe" --steam-game %command%
+"G:\Deadlock翻译mod\DeadlockTranslate-0.1.0\DeadlockTranslate.exe" --steam-game %command% -condebug
 ```
 
-上述路径对应本机安装位置，目录名中的 0.1.0 为兼容保留的旧名称。如移动安装目录，必须同步修改这一项。已有普通游戏参数应保留在 `%command%` 后；已有其他 `%command%` 包装器时先合并方案，不可直接覆盖。
+上述路径对应本机安装位置，目录名中的 0.1.0 为兼容保留的旧名称。如移动安装目录，必须同步修改这一项。-condebug 用于生成本地控制台日志，保留一份即可。已有普通游戏参数应保留在 `%command%` 后；已有其他 `%command%` 包装器时先合并方案，不可直接覆盖。
 
 Steam 点“开始”后，翻译程序先启动本地服务，然后执行 Steam 传来的原版游戏程序及参数，保留 Steam 环境变量与工作目录。不会再次调用 Steam 游戏 URI，不会形成启动循环。游戏正常退出约 10–12 秒后翻译后台退出。之前已经打开设置后台时，Steam 拉起的临时第二实例只负责启动游戏，随后立即退出，继续使用原有后台。
 

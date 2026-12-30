@@ -50,15 +50,17 @@ public sealed partial class Terms
         var replacements = glossary.Where(t => !snapshot.Disabled.Contains(t.Chinese.Trim())).DistinctBy(t => t.Chinese).OrderByDescending(t => t.Chinese.Length).ToArray();
         if (replacements.Length == 0) return text;
         var map = replacements.ToDictionary(t => t.Chinese, StringComparer.Ordinal);
+        var identifiers = DraftIdentifiers.Matches(text);
         return Regex.Replace(
             text,
             string.Join("|", replacements.Select(t => Regex.Escape(t.Chinese))),
             m =>
         {
             var term = map[m.Value];
+            if (identifiers.Any(id => m.Index < id.Index + id.Length && id.Index < m.Index + m.Length)) return m.Value;
             var context = snapshot.ItemAliases.Contains(term.Chinese)
                 ? ItemCallout(snapshot, text, m.Index, m.Length)
-                : !term.Ambiguous || HasGameContextAt(text, m.Index, m.Length);
+                : ResolvesAmbiguity(snapshot, snapshot.OutgoingCandidate(term), text, m.Index, m.Length, outgoing: true);
             return context ? term.English : m.Value;
         },
             RegexOptions.CultureInvariant,
@@ -75,10 +77,14 @@ public sealed partial class Terms
 
     public string? Exact(string text, bool bilingual, bool chinese = true) =>
         Exact(text, bilingual, chinese, Volatile.Read(ref current));
-    private string? Exact(string text, bool bilingual, bool chinese, Snapshot snapshot)
+    // An entire chat message can address a hero. Keep ordinary glossary
+    // lookups (e.g. build text) conservative about words like "silver".
+    internal string? ExactIncomingChat(string text, bool bilingual, bool chinese) =>
+        Exact(text, bilingual, chinese, Volatile.Read(ref current), heroCallout: true);
+    private string? Exact(string text, bool bilingual, bool chinese, Snapshot snapshot, bool heroCallout = false)
     {
         var term = FindExact(text, snapshot);
-        if (term?.Ambiguous == true) return null;
+        if (term?.Ambiguous == true && !(heroCallout && snapshot.HeroCallouts.Contains(term.Source))) return null;
         if (!chinese && (term?.Kind != "name" || string.IsNullOrEmpty(term.English))) return null;
         return term == null ? null : Display(term, bilingual, chinese);
     }

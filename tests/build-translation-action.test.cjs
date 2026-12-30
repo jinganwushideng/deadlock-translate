@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../mod/panorama/scripts/dlt_build_text.js'), 'utf8');
 
-function fixture(autoEnabled, withText = true, initialTitle = 'Build title') {
+function fixture(autoEnabled, withText = true, initialTitle = 'Build title', dispatchError = false) {
     const tasks = [], sent = [], navigations = [], dispatched = [];
     let now = 0;
     function panel(id, parent, text = '') {
@@ -13,6 +13,8 @@ function fixture(autoEnabled, withText = true, initialTitle = 'Build title') {
             id, text, parent, paneltype: 'Panel', visible: true, style: {}, children: [], classes: new Set(),
             actualuiscale_x: 1, actualuiscale_y: 1, actuallayoutwidth: 200, actuallayoutheight: 24,
             GetPositionWithinWindow: () => ({x:0,y:0}),
+            RemoveClass(name) { item.removedClasses.push(name); },
+            removedClasses: [],
             IsValid: () => true, GetParent: () => item.parent,
             GetChildCount: () => item.children.length, GetChild: index => item.children[index],
             SetHasClass(name, value) { if(value)this.classes.add(name);else this.classes.delete(name); },
@@ -47,7 +49,7 @@ function fixture(autoEnabled, withText = true, initialTitle = 'Build title') {
     const scope = { Date: { now: () => now }, $: {
         GetContextPanel: () => root,
         Schedule: (_, action) => tasks.push(action),
-        DispatchEvent: (...args) => dispatched.push(args),
+        DispatchEvent: (...args) => { if (dispatchError) throw new Error('native copy unavailable'); dispatched.push(args); },
         RegisterEventHandler() {}
     } };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../mod/panorama/scripts/dlt_build_transport.js'), 'utf8') + '\n' + source, scope);
@@ -306,6 +308,7 @@ exported.click(); exported.frame();
 assert.equal(exported.sent.at(-1).action, 'source-prepare');
 reply(exported, { capture: { token: 'a'.repeat(32), manual: false } });
 assert.deepEqual(exported.dispatched, [['CitadelCopySelectedBuildContentsToClipboard', 0]]);
+assert.ok(exported.scene.removedClasses.includes('ShowBuildControlsContainer'), 'automatic copy closes the native build-browser sheet before dispatch');
 exported.frame(110);
 assert.equal(exported.sent.at(-1).action, 'source-read');
 reply(exported, { capture: { pending: true } });
@@ -344,5 +347,18 @@ reply(manualExport, { capture: { token: 'c'.repeat(32), manual: true } });
 assert.equal(manualExport.dispatched.length, 0, 'unsafe clipboard formats cannot trigger automatic overwrite');
 assert.equal(manualExport.progress.visible, true);
 assert.match(manualExport.status.text, /复制到剪贴板/);
+manualExport.frame(110);
+assert.equal(manualExport.sent.at(-1).action, 'source-read');
+reply(manualExport, { capture: { token: 'c'.repeat(32), manual: false, promoted: true } });
+assert.deepEqual(manualExport.dispatched, [['CitadelCopySelectedBuildContentsToClipboard', 0]], 'a transient manual fallback can be promoted back to automatic capture');
+assert.doesNotMatch(manualExport.status.text, /复制到剪贴板/);
+console.log('PASS manual source capture promotes back to automatic copy after the clipboard is released');
 console.log('PASS unsupported clipboard contents expose manual export without overwriting clipboard');
+const dispatchFailure = fixture(false, true, 'Build title', true);
+Object.assign(dispatchFailure.scene.__dltBuildTextConfig, { backgroundJobs: true, sourceExports: true });
+dispatchFailure.click(); dispatchFailure.frame();
+reply(dispatchFailure, { capture: { token: 'd'.repeat(32), manual: false } });
+assert.equal(dispatchFailure.scene.__dltBuildText.job.sourceStatus, 'export-format');
+assert.equal(dispatchFailure.scene.__dltBuildText.job.bg.ended, true, 'native copy failure closes the background capture state');
+console.log('PASS native copy dispatch failures close the capture state and expose a retryable error');
 module.exports = { fixture, shown };

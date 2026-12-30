@@ -1,4 +1,4 @@
-﻿param([ValidateSet('Inspect','Install','Uninstall','Repair')][string]$Action='Inspect',[string]$GamePath,[switch]$AllowRelated,[string]$StateDirectory,[ValidateSet('Auto','Deep','Manual')][string]$LocateMode='Auto',[string[]]$ScanRoots,[switch]$NonInteractive,[string]$PackageFolder=$PSScriptRoot,[switch]$AllowReadOnlyGameinfo,[string]$ErrorResultFile,[string]$TraceFile,[switch]$InstallerProbe,[string]$InstallerReceiptFile)
+﻿param([ValidateSet('Inspect','Install','Uninstall','Repair')][string]$Action='Inspect',[string]$GamePath,[switch]$AllowRelated,[string]$StateDirectory,[ValidateSet('Auto','Deep','Manual')][string]$LocateMode='Auto',[string[]]$ScanRoots,[switch]$NonInteractive,[string]$PackageFolder=$PSScriptRoot,[switch]$AllowReadOnlyGameinfo,[string]$ErrorResultFile,[string]$TraceFile,[switch]$InstallerProbe,[string]$InstallerReceiptFile,[ValidateSet('preserve','tongpin','ysb')][string]$ChatPriority='preserve')
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 . (Join-Path $PSScriptRoot 'Game-SearchPaths.ps1')
@@ -45,7 +45,9 @@ function Read-VpkPaths([string]$path){
         if($taskReader.ReadUInt32() -ne 0x55AA1234){throw "Not a VPK: $path"}
         $taskVersion=$taskReader.ReadUInt32();$taskTreeSize=$taskReader.ReadUInt32()
         if($taskVersion -eq 2){$null=$taskReader.BaseStream.Seek(16,[IO.SeekOrigin]::Current)}elseif($taskVersion -ne 1){throw 'Unsupported VPK version'}
-        while(($taskExt=Read-VpkString $taskReader) -ne ''){while(($taskDir=Read-VpkString $taskReader) -ne ''){while(($taskName=Read-VpkString $taskReader) -ne ''){
+        $taskEnd=$taskReader.BaseStream.Position+$taskTreeSize
+        # A valid Source 2 tree may end exactly at the final empty directory string.
+        while($taskReader.BaseStream.Position -lt $taskEnd -and ($taskExt=Read-VpkString $taskReader) -ne ''){while($taskReader.BaseStream.Position -lt $taskEnd -and ($taskDir=Read-VpkString $taskReader) -ne ''){while($taskReader.BaseStream.Position -lt $taskEnd -and ($taskName=Read-VpkString $taskReader) -ne ''){
             $null=$taskReader.ReadUInt32();$taskPreload=$taskReader.ReadUInt16();$null=$taskReader.BaseStream.Seek(12+$taskPreload,[IO.SeekOrigin]::Current)
             "$taskDir/$taskName.$taskExt"
         }}}
@@ -84,7 +86,7 @@ if($Action -eq 'Repair'){
     if(Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue){throw 'Close Deadlock before repairing game configuration.'}
     $taskCursor=$taskGameinfo
     while($taskCursor){if((Get-Item -LiteralPath $taskCursor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Linked game path; no changes made.'};$taskCursor=[IO.Path]::GetDirectoryName($taskCursor)}
-    $taskBefore=[IO.File]::ReadAllBytes($taskGameinfo);$taskBeforeHash=(Get-FileHash -LiteralPath $taskGameinfo).Hash
+    $taskBefore=[IO.File]::ReadAllBytes($taskGameinfo);$taskBeforeHash=Get-DltBytesHash $taskBefore
     $taskPathPlan=Get-DltSearchPathsPlan $taskBefore -EnsureAddons
     if(-not $taskPathPlan.Changed){Write-Output 'SearchPaths already contains the required Game/Mod/Write paths; no changes made.';Write-DltChildReceipt $InstallerReceiptFile;exit 0}
     $taskBackup=$taskGameinfo+'.dlt-before-repair-'+[Guid]::NewGuid().ToString('N')+'.bak'
@@ -95,7 +97,7 @@ if($Action -eq 'Repair'){
         if(Test-Path -LiteralPath $taskManifest){
             try{$taskState=Get-Content -LiteralPath $taskManifest -Raw -Encoding UTF8|ConvertFrom-Json
                 if([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($taskState.target)) -ieq $taskAddons){
-                    Update-DltGameinfoOwnership $taskState $taskBefore $taskBeforeHash (Get-FileHash -LiteralPath $taskGameinfo).Hash $taskPathPlan.AddedAddon
+                    Update-DltGameinfoOwnership $taskState $taskBefore $taskBeforeHash (Get-DltBytesHash $taskPathPlan.Bytes) $taskPathPlan.AddedAddon
                     $taskMetadataTemp=$taskManifest+'.repair-'+[Guid]::NewGuid().ToString('N')+'.tmp'
                     try{
                         [IO.File]::WriteAllText($taskMetadataTemp,($taskState|ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
@@ -112,7 +114,7 @@ if($Action -eq 'Repair'){
 if(-not(Test-Path -LiteralPath $taskPackage)){throw 'Place this script next to dlt_translate_dir.vpk.'}
 $taskOwnPaths=@(Read-VpkPaths $taskPackage)
 $taskExact=@();$taskRelated=@()
-foreach($taskFile in @(Get-ChildItem -LiteralPath $taskAddons -Filter '*.vpk' -File -ErrorAction SilentlyContinue)){
+foreach($taskFile in @(Get-ChildItem -LiteralPath $taskAddons -Filter '*_dir.vpk' -File -ErrorAction SilentlyContinue)){
     $taskPaths=@(Read-VpkPaths $taskFile.FullName)
     if(Test-DltQolPackage $taskPaths){Write-DltInstallTrace 'conflict-scan' $taskFile.FullName 'qol-ignored';continue}
     $taskCollisions=@($taskPaths | Where-Object {$_ -in $taskOwnPaths})
@@ -141,12 +143,12 @@ $taskTarget=$null
 foreach($taskIndex in 90..199){$taskCandidate=Join-Path $taskAddons ('pak{0:D2}_dir.vpk' -f $taskIndex);if(-not(Test-Path -LiteralPath $taskCandidate)){$taskTarget=$taskCandidate;break}}
 if(-not $taskTarget){throw 'No unused VPK slot found.'}
 $taskBefore=[IO.File]::ReadAllBytes($taskGameinfo)
-$taskBeforeHash=Get-DltHash $taskGameinfo
-$taskPathPlan=Get-DltSearchPathsPlan $taskBefore -EnsureAddons
+$taskBeforeHash=Get-DltBytesHash $taskBefore
+$taskPathPlan=Get-DltInstallPathsPlan $taskBefore $GamePath $ChatPriority
 $taskChanged=$taskPathPlan.Changed
 $taskInstalledVersion=$null;$taskEdition=$null
 foreach($taskMetadataName in @('package-manifest.json','build-manifest.json')){if(Test-Path -LiteralPath (Join-Path $PackageFolder $taskMetadataName)){$taskMetadata=Get-Content -LiteralPath (Join-Path $PackageFolder $taskMetadataName) -Raw -Encoding UTF8|ConvertFrom-Json;$taskInstalledVersion=$taskMetadata.version;$taskEdition=$taskMetadata.edition;break}}
-$taskState=[ordered]@{target=$taskTarget;vpkHash=(Get-FileHash -LiteralPath $taskPackage).Hash;version=$taskInstalledVersion;runtimeFolder=[IO.Path]::GetFullPath($PackageFolder);gameinfoChanged=($taskChanged -and $taskPathPlan.AddedAddon);gameinfoBefore=[Convert]::ToBase64String($taskBefore);gameinfoAfterHash=$null}
+$taskState=[ordered]@{target=$taskTarget;vpkHash=(Get-FileHash -LiteralPath $taskPackage).Hash;version=$taskInstalledVersion;runtimeFolder=[IO.Path]::GetFullPath($PackageFolder);gameinfoChanged=($taskChanged -and ($taskPathPlan.AddedAddon -or $taskPathPlan.ChatOrderChanged));gameinfoBefore=[Convert]::ToBase64String($taskBefore);gameinfoAfterHash=$null}
 if($taskEdition -eq 'lite'){$taskState.edition='lite';$taskState.releaseTag=$taskMetadata.releaseTag}
 $taskVpkCommitted=$false;$taskGiCommitted=$false
 $taskBackup=$taskGameinfo+'.dlt-before-install-'+[Guid]::NewGuid().ToString('N')+'.bak'
@@ -156,7 +158,7 @@ try{
     if($taskChanged -and $taskCheck.blocking){Throw-DltFault $taskCheck.code 'install-gameinfo' $taskGameinfo $taskCheck.message $taskCheck.remedy}
     Write-DltAtomic $taskTarget ([IO.File]::ReadAllBytes($taskPackage)) -ExpectedHash '-' -Stage 'install-vpk';$taskVpkCommitted=$true
     if($taskChanged){Write-DltAtomic $taskGameinfo $taskPathPlan.Bytes -ExpectedHash $taskBeforeHash -Backup $taskBackup -AllowReadOnly:$AllowReadOnlyGameinfo -Stage 'install-gameinfo';$taskGiCommitted=$true}
-    $taskState.gameinfoAfterHash=(Get-FileHash -LiteralPath $taskGameinfo).Hash
+    $taskState.gameinfoAfterHash=Get-DltBytesHash $taskPathPlan.Bytes
     Write-DltAtomic $taskManifest ([Text.UTF8Encoding]::new($false).GetBytes(($taskState|ConvertTo-Json -Depth 3))) -ExpectedHash '-' -Stage 'install-record'
 }catch{
     $taskFailure=$_;$taskRollback=@()

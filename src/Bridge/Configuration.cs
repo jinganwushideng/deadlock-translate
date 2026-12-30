@@ -10,6 +10,8 @@ public record Settings {
     public bool QuickNoThinking { get; init; } = true;
     public bool CodexEnabled { get; init; }
     public string CodexModel { get; init; } = "";
+    public string CodexHotkey { get; init; } = HotkeyChord.Default;
+    public bool CodexFallbackLlm { get; init; }
     public string Mode { get; init; } = "hybrid";
     public string FastProvider { get; init; } = "bing";
     public bool BuildTextAutoEnabled { get; init; }
@@ -162,6 +164,10 @@ public sealed class ConfigStore {
             var migrated = false;
             if(forceModelOnly && !HasProperty(document.RootElement,"outgoingHotkey"))
                 settings=settings with { OutgoingHotkey="Enter" };
+            if(!HasProperty(document.RootElement,"codexHotkey") && settings.CodexEnabled && settings.OutgoingHotkey=="Enter") {
+                settings=settings with { CodexHotkey="Enter" };
+                migrated=true;
+            }
             if (!HasProperty(document.RootElement, "llmIndependentProfiles")) {
                 settings = settings with { LlmIndependentProfiles = LlmProfiles.HasOverrides(settings) };
                 // Preserve the existing file until the user saves; infer once per load.
@@ -191,7 +197,7 @@ public sealed class ConfigStore {
         value=value with { DisabledTermSources=NormalizeDisabledSources(value.DisabledTermSources) };
         Validate(value);
         if (forceModelOnly) value = value with { ModelOnly=true };
-        value=value with{OutgoingHotkey=HotkeyChord.ParseSend(value.OutgoingHotkey).Canonical,QuickMessages=value.QuickMessages.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical}).ToArray(),OutgoingLanguageBindings=value.OutgoingLanguageBindings.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical,Name=q.Name.Trim(),Code=q.Code.Trim()}).ToArray()};
+        value=value with{OutgoingHotkey=HotkeyChord.ParseSend(value.OutgoingHotkey).Canonical,CodexHotkey=HotkeyChord.ParseSend(value.CodexHotkey).Canonical,QuickMessages=value.QuickMessages.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical}).ToArray(),OutgoingLanguageBindings=value.OutgoingLanguageBindings.Select(q=>q with{Hotkey=HotkeyChord.Parse(q.Hotkey).Canonical,Name=q.Name.Trim(),Code=q.Code.Trim()}).ToArray()};
         lock (gate) {
             if(expectedRevision!=null&&expectedRevision!=RevisionTag)throw new ConfigConflictException();
             var updated = new Dictionary<string,string>(secrets);
@@ -280,6 +286,7 @@ public sealed class ConfigStore {
         if(s.LlmKeepAliveSeconds is <60 or >1800)throw new ArgumentException("大模型保活间隔须为 60～1800 秒");
         if(s.OutgoingContextCount is <1 or >3 || s.OutgoingContextSeconds is <15 or >30)throw new ArgumentException("发送上下文须为 1～3 条、15～30 秒");
         HotkeyChord.ParseSend(s.OutgoingHotkey);
+        HotkeyChord.ParseSend(s.CodexHotkey);
         foreach(var name in new[]{s.IncomingCustomLanguage,s.OutgoingCustomLanguage})
             if(name==null||name.Length>80||name.Any(char.IsControl))throw new ArgumentException("自定义语言名称格式无效");
         foreach(var code in new[]{s.IncomingCustomLanguageCode,s.OutgoingCustomLanguageCode})

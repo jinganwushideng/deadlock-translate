@@ -73,15 +73,16 @@ async function exercise(browser, lite) {
         await delay(700);
         assert.equal(saves,0);
         assert.equal(probes,0);
-        assert.ok(await page.locator('#chatPrecisionOptions').isHidden());
-        await click('chatEnterPreset');
-        await saved(() => settings.outgoingHotkey === 'Enter' && settings.modelOnly);
-        assert.ok(settings.codexEnabled && settings.quickNoThinking);
+        await click('chatCodexPreset');
+        await saved(() => settings.codexHotkey === 'LAlt+Space' && settings.codexEnabled);
+        assert.equal(settings.outgoingHotkey, defaults.outgoingHotkey);
+        assert.equal(settings.modelOnly, false);
         for (const key of ['mode','outgoingMode','buildTextMode','fastProvider','outgoingFallbackFast',
             'llmThinkingEnabled','incomingThinking','outgoingThinking','llmBaseUrl','model']) {
             assert.equal(settings[key], defaults[key], key);
         }
         assert.ok(!settings.llmKey && !settings.azureKey);
+        if (!lite) await page.locator('[data-page="providers"]').click();
         await click('checkCodex');
         await page.locator('#codexStatus').filter({hasText:'未找到'}).waitFor();
         available = true;
@@ -93,20 +94,18 @@ async function exercise(browser, lite) {
         await saved(() => settings.codexModel==='example/test-v1');
         await open();
         assert.equal(await page.locator('#codexModel').inputValue(),'example/test-v1');
-        assert.ok(await page.locator('#quickNoThinking').isChecked());
-        assert.ok(await page.locator('#outgoingMode').isHidden());
+        assert.equal(await page.locator('#codexHotkey').inputValue(), 'LAlt+Space');
         if (!lite) {
             await page.locator('[data-page="providers"]').click();
-            assert.ok(await page.locator('#modelOnly').isChecked());
-            assert.ok(await page.locator('#fastProvider').isHidden());
+            assert.ok(await page.locator('#modelOnly').isVisible());
+            assert.ok(await page.locator('#codexEnabled').isChecked());
             await page.locator('[data-page="shortcuts"]').click();
-        } else assert.ok(await page.locator('#providerCard').isVisible());
+        } else assert.ok(await page.locator('#codexEnabled').isVisible());
         await click('chatStandardPreset');
-        await saved(() => settings.outgoingHotkey === 'LAlt+Space' && !settings.modelOnly);
+        await saved(() => settings.outgoingHotkey === 'LAlt+Space' && !settings.codexEnabled);
         assert.ok(!settings.codexEnabled);
         assert.equal(settings.outgoingMode,defaults.outgoingMode);
         assert.equal(settings.mode,defaults.mode);
-        assert.ok(await page.locator('#chatPrecisionOptions').isHidden());
         assert.deepEqual(errors,[]);
         console.log('PASS',lite?'Lite':'Full','profile presets, explicit probe, save/reload and original engine settings');
     } finally { await context.close(); }

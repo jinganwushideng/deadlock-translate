@@ -81,6 +81,12 @@ def main():
     (package / 'SOURCE.txt').write_text('本包包含与运行程序版本一致的可编辑公开源码；构建说明见源码 docs/BUILDING.md。\n源码不包含个人 API Key、配置或证书，也不包含游戏原始资源和外部编译工具。\n', encoding='utf-8-sig')
     manifest = dict(version=version, buildId=build_info['buildId'], featureRevision=version_info.get('featureRevision'), files=[dict(file=f.relative_to(package).as_posix(), bytes=f.stat().st_size, sha256=sha(f))
                     for f in sorted(package.rglob('*')) if f.is_file()])
+    # The framework-dependent assistant rebuild needs the exact embedded
+    # lexicon. Publish its digest, never the user's local profile or raw source.
+    chat = json.loads((built / 'chat-terms-provenance.json').read_bytes())
+    if chat['mode'] != 'community+client' or chat['output'] != 'MessageTerms.tsv':
+        raise ValueError('A release needs the complete chat lexicon')
+    manifest['chatTerms'] = dict(sha256=chat['outputSha256'], bytes=chat['outputBytes'], rows=chat['rows'])
     if args.lite:
         manifest.update(edition='lite', releaseTag=build_info['releaseTag'])
     (package / 'package-manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')

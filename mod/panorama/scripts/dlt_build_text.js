@@ -7,6 +7,14 @@ function DLTBuildTextAction() {
     }
 }
 
+function DLTCloseNativeBuildCopyPopup(root) {
+    for (var panel = root; panel; panel = panel.GetParent && panel.GetParent()) {
+        try {
+            if (panel.RemoveClass) panel.RemoveClass('ShowBuildControlsContainer');
+        } catch (_) {}
+    }
+}
+
 function DLTPositionBuildTranslation(original, output) {
     try {
         var parent = output.GetParent();
@@ -512,8 +520,24 @@ function DLTChineseBuildTitle(title) {
                         job.sourceDeadline = now + (job.manualCapture ? 125000 : 35000);
                         job.bg.captureManual = job.manualCapture;
                         job.bg.captureDeadline = job.sourceDeadline;
-                        try { if (!job.manualCapture) $.DispatchEvent('CitadelCopySelectedBuildContentsToClipboard', 0); }
-                        catch (_) { job.failed = 1; job.finishedAt = now; }
+                        try {
+                            if (!job.manualCapture) {
+                                // Match the native CopyToClipboardBuildButton handler.
+                                // Without removing this class, the build-browser copy
+                                // sheet remains over the shop and blocks the next action.
+                                DLTCloseNativeBuildCopyPopup(root);
+                                $.DispatchEvent('CitadelCopySelectedBuildContentsToClipboard', 0);
+                            }
+                        }
+                        catch (_) {
+                            job.failed = 1;
+                            job.sourceStatus = 'export-format';
+                            job.finishedAt = now;
+                            job.bg.failed = true;
+                            job.bg.ended = true;
+                            job.pending = null;
+                            try { state.owner.cancel(); } catch (_) {}
+                        }
                     } else if (capture && capture.source) {
                         acceptSource(job, capture);
                     } else if (capture && capture.pending) {

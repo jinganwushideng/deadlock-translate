@@ -24,6 +24,7 @@ await CliProcessTests.Run(folder, Check);
 var legacy = new Settings
 {
     CodexEnabled = true,
+    CodexFallbackLlm = true,
     Mode = "smart",
     OutgoingMode = "auto",
     OutgoingFallbackFast = true,

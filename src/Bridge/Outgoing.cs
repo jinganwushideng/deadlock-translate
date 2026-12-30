@@ -348,22 +348,23 @@ public sealed class OutgoingService : IAsyncDisposable {
             if(enterChat && settings.ModelOnly && settings.QuickNoThinking)
                 settings=settings with { LlmThinkingEnabled=false, OutgoingThinking=false };
             var localChat=enterChat && !config.ApiOnly && settings.Mode=="smart" && settings.OutgoingMode=="auto";
-            var useCli=enterChat && currentSettings.ModelOnly && currentSettings.CodexEnabled && currentSettings.OutgoingHotkey=="Enter" && settings.CodexEnabled && job.CodexRequested && settings.OutgoingTargetLanguage=="en"
-                && job.Input.Text.Any(c=>c is >= '\u3400' and <= '\u9fff');
+            var useCli=currentSettings.CodexEnabled && settings.CodexEnabled && job.CodexRequested;
             try{
                 if(useCli) {
                     var cliBudget=(int)Math.Clamp(remaining-4000,200,14000);
                     english=TranslateWithCli is { } custom
                         ?await custom(job.Input.Text,config.DirectoryPath,ct.Token,cliBudget)
                         :await LocalCodex.TranslateGuided(job.Input.Text,config.DirectoryPath,ct.Token,cliBudget,
-                            rosterTranslator?.PreciseHints(job.Input.Text,settings,job.Input.TermSelection)??[],settings.CodexModel);
+                            rosterTranslator?.PreciseHints(job.Input.Text,settings,job.Input.TermSelection)??[],TranslationLanguages.Outgoing(settings),settings.CodexModel);
                 }
                 else english=(packetChat!=null||job.Input.TermSelection!=null)&&rosterTranslator!=null
                     ?await rosterTranslator.TranslateOutgoing(job.Input.Text,job.Context,settings,localChat,ct.Token,packetChat,job.Input.TermSelection)
                     :translateContext==null?await translate(job.Input.Text,settings,localChat,ct.Token):await translateContext(job.Input.Text,job.Context,settings,localChat,ct.Token);}
-            catch when(!ct.IsCancellationRequested && (useCli || (!config.ApiOnly && !settings.ModelOnly && !localChat && settings.OutgoingFallbackFast))){
-                // CLI can fall back to the configured API. Only standard mode may opt into a fast fallback.
-                var allowFast=!config.ApiOnly && !settings.ModelOnly;
+            catch when(!ct.IsCancellationRequested && ((useCli && settings.CodexFallbackLlm) || (!config.ApiOnly && !settings.ModelOnly && !localChat && settings.OutgoingFallbackFast))){
+                // Codex falls back to the configured large model only when the explicit switch is enabled.
+                var cliFallback=useCli&&settings.CodexFallbackLlm;
+                var allowFast=cliFallback?false:!config.ApiOnly && !settings.ModelOnly;
+                if(cliFallback)settings=settings with{ModelOnly=true,OutgoingMode="quality"};
                 (currentSettings,currentRevision)=config.Snapshot();
                 if(!currentSettings.HeroNameCorrection)settings=settings with{HeroNameCorrection=false};
                 if(!settings.HeroNameCorrection||job.RosterSettingsRevision!=currentRevision)packetChat=null;

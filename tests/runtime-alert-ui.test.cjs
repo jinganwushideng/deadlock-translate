@@ -13,7 +13,7 @@ const server=http.createServer((req,res)=>{
  else if(url==='/api/terms')res.end('[]');
  else if(url==='/api/outgoing')res.end(JSON.stringify({items:[],hotkey:status.diagnostics.hotkey,hotkeyAvailable:true}));
  else if(url==='/api/admin-restart'){adminCalls++;res.end('{}');}
- else if(url==='/api/launch-options')res.end(JSON.stringify({normal:'"D:\\Apps\\DeadlockTranslate\\DeadlockTranslate.exe" --steam-game %command%',admin:'"D:\\Apps\\DeadlockTranslate\\DeadlockTranslate.exe" --admin-compatible --steam-game %command%'}));
+ else if(url==='/api/launch-options')res.end(JSON.stringify({normal:'"D:\\Apps\\DeadlockTranslate\\DeadlockTranslate.exe" --steam-game %command% -condebug',admin:'"D:\\Apps\\DeadlockTranslate\\DeadlockTranslate.exe" --admin-compatible --steam-game %command% -condebug'}));
  else if(url==='/api/diagnostics/export'){exportCount++;res.end(JSON.stringify({file:'fixture-log.zip'}));}
  else if(url==='/api/voice'){res.statusCode=503;res.end('{}');}
  else serveSettingsPage(url,res);
@@ -23,7 +23,7 @@ const server=http.createServer((req,res)=>{
  const browser=await chromium.launch({channel:'msedge',headless:true});
  try{
   const page=await browser.newPage({viewport:{width:1120,height:850}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(base+'/in-game/test');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));
+  await page.goto(base+'/in-game/test?windowProtocol=2');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));
   check(await page.locator('#runtimeAlerts').isHidden(),'healthy settings do not show a problem banner');
   status.diagnostics.buildId=version+'-aaaaaaaaaaaa';status.diagnostics.clientBuildId=status.diagnostics.buildId;status.diagnostics.clientVersion='0.6.25';
   await page.evaluate(()=>document.getElementById('checkConnection').click());await page.waitForFunction(()=>document.querySelector('#diagnosticsSummary').textContent.includes('0.6.25'));
@@ -40,7 +40,7 @@ const server=http.createServer((req,res)=>{
   await page.locator('[data-page="providers"]').click();check(await page.locator('[data-issue="privilege"]').isVisible(),'warning remains visible across settings tabs');
   await page.evaluate(()=>{window.savedAction=document.querySelector('[data-issue="privilege"] [data-help-action="admin"]');window.savedAction.focus();});
   await page.waitForTimeout(1300);check(await page.evaluate(()=>window.savedAction===document.querySelector('[data-issue="privilege"] [data-help-action="admin"]')&&document.activeElement===window.savedAction),'unchanged poll preserves focused warning actions');
-  await page.locator('[data-issue="privilege"] [data-help-action="copy-launch"]').click();await page.waitForFunction(()=>document.querySelector('#adminLaunchCommand').value.endsWith(' --steam-game %command%'));check((await page.locator('#adminLaunchCommand').inputValue()).endsWith(' --steam-game %command%')&&!(await page.locator('#adminLaunchCommand').inputValue()).includes('--admin-compatible'),'copy action selects the unified launch option');
+  await page.locator('[data-issue="privilege"] [data-help-action="copy-launch"]').click();await page.waitForFunction(()=>document.querySelector('#adminLaunchCommand').value.endsWith(' --steam-game %command% -condebug'));check((await page.locator('#adminLaunchCommand').inputValue()).endsWith(' --steam-game %command% -condebug')&&!(await page.locator('#adminLaunchCommand').inputValue()).includes('--admin-compatible'),'copy action selects the unified launch option');
   await page.locator('[data-issue="privilege"] [data-help-action="admin"]').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('等待你确认'));check(adminCalls===1,'elevation request only occurs after the explicit action');
   status.diagnostics.gamePrivileges.sameUser=false;await page.waitForSelector('[data-issue="different-user"]');check(await page.locator('[data-issue="different-user"] [data-help-action="admin"]').count()===0,'cross-user problem never offers an elevation shortcut');
   status=healthy();status.diagnostics.gamePrivileges={detected:true,elevated:null,sameUser:null};status.diagnostics.phase='game-stale';await page.waitForSelector('[data-issue="unknown-permission"]');check(await page.locator('[data-issue="privilege"]').count()===0,'unknown token state is not declared an administrator mismatch');
@@ -51,7 +51,7 @@ const server=http.createServer((req,res)=>{
   await page.waitForTimeout(500);check((await page.title()).startsWith('DLTSETTINGS:reconnect:'),'native recovery title is held long enough for the game poll');
   check(adminCalls===1,'reconnect action does not restart or elevate the backend');
   await page.goto(base+'/');await page.waitForSelector('[data-issue="bridge"]');check(await page.locator('[data-help-action="reconnect"]').count()===0,'ordinary browser does not pretend it can control the native game bridge');
-  status=healthy();await page.goto(base+'/in-game/test');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));
+  status=healthy();await page.goto(base+'/in-game/test?windowProtocol=2');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:'));
   status=healthy();status.diagnostics.certificate.state='untrusted';await page.waitForSelector('[data-issue="certificate"]');check((await page.locator('[data-issue="certificate"]').innerText()).includes('完整退出并重启 Steam'),'untrusted certificate gives the Steam restart instruction');
   status=healthy();status.diagnostics.clientVersion='0.0.1';await page.waitForSelector('[data-issue="version"]');check((await page.locator('[data-issue="version"]').innerText()).includes('同时更新后台和游戏 VPK'),'version mismatch requires a complete update');
   for(const [code,message] of [['ReasoningBudget','思考耗尽'],['OutputTruncated','被截断'],['NameMismatch','未保留游戏专名']]){status=healthy();status.diagnostics.sending={state:'failed',failureCode:code};await page.waitForFunction(msg=>document.querySelector('[data-issue="sending"]')?.textContent.includes(msg),message);check((await page.locator('[data-issue="sending"]').innerText()).includes(message),'sending output failure is specific: '+code);}

@@ -3,8 +3,19 @@
     "citadel_gc_hero_names_english.txt": "d270ce41b8b4bcc1b92f5657301d0634701cb28dbd85d303f4e0bc65292c6e9b",
     "citadel_gc_hero_names_schinese.txt": "cd44ec0fd0810333a4a052015187cdf450769f655294acdf919bdceec6b241c8",
     "hero-data-only.vdata": "f3fb8c6c42bb14555e22f9bf268eb863324e2b825246c4c4213e6abb43865b90",
-    "build_hero_correction.py": "d899ac1e74df24fa2e8a3ad31fb46f2db4e88d419d7893c2c56b41c83a4b8963",
-    "term_extensions.py": "edd81c0966cfa71e80f2aee7dc59f8df01ce5f8c655ca184d992f6229ea5f780"
+    "build_hero_correction.py": "764949153df3524f6d558a2d4f5db2b78630aef3fc1a3fae151de9cdebb53b9c",
+    "term_extensions.py": "80df94678ca0e5c14d18ad85299016fbf874af750da6854c3b88aabd6c0e5773"
+  },
+  "localizedOnly": {
+    "Akimbo": "阿金驳",
+    "Boho": "波米",
+    "Fathom": "海魇",
+    "Raven": "渡鸦",
+    "Shield Guy": "盾男",
+    "Skyrunner": "御空行者",
+    "Swan": "天鹅舞伶",
+    "Trapper": "陷阱师",
+    "Wrecker": "破坏王"
   },
   "heroes": [
     {
@@ -46,6 +57,17 @@
           "source": "阿波罗",
           "pinyin": "ā|bō|luō",
           "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Baba",
+      "chinese": "婆婆",
+      "forms": [
+        {
+          "source": "婆婆",
+          "pinyin": "pó|pó",
+          "contextOnly": true
         }
       ]
     },
@@ -452,6 +474,16 @@
           "source": "亥芮护士",
           "pinyin": "hài|ruì|hù|shì",
           "contextOnly": false
+        },
+        {
+          "source": "护士",
+          "pinyin": "hù|shì",
+          "contextOnly": true
+        },
+        {
+          "source": "骇瑞护士",
+          "pinyin": "hài|ruì|hù|shì",
+          "contextOnly": false
         }
       ]
     },
@@ -523,9 +555,19 @@
       "chinese": "鼠王",
       "forms": [
         {
+          "source": "老鼠",
+          "pinyin": "lǎo|shǔ",
+          "contextOnly": true
+        },
+        {
           "source": "鼠王",
           "pinyin": "shǔ|wáng",
-          "contextOnly": false
+          "contextOnly": true
+        },
+        {
+          "source": "鼠鼠",
+          "pinyin": "shǔ|shǔ",
+          "contextOnly": true
         }
       ]
     },
@@ -720,6 +762,17 @@
           "source": "飞天狙",
           "pinyin": "fēi|tiān|jū",
           "contextOnly": false
+        }
+      ]
+    },
+    {
+      "english": "Violet",
+      "chinese": "阿紫",
+      "forms": [
+        {
+          "source": "阿紫",
+          "pinyin": "ā|zǐ",
+          "contextOnly": true
         }
       ]
     },
@@ -956,6 +1009,7 @@
     "pào": "㘐㯡䶌奅泡炮疱皰砲礟礮麭",
     "pái": "䱝俳徘排棑牌犤猅簰簲輫",
     "pèi": "㤄㧩㳈㾦䊃伂佩姵嶏帔斾旆沛浿珮蓜轡辔配霈馷",
+    "pó": "㨇㩯嘙婆櫇皤蔢謈鄱",
     "pǔ": "㹒圃圑普暜朴樸檏氆浦溥烳諩譜谱蹼鐠镨",
     "qiú": "㕤㛏㞗㟈㤹㥢㧨㭝㷕㺫䊵䎿䜪䟵䣇䤛俅叴唒囚崷巯巰扏梂殏毬求汓泅浗渞湭煪犰玌球璆皳盚紌絿肍莍虬虯蛷蝤裘觓觩訄訅賕赇逎逑遒酋醔釓釚釻銶鮂鯄鰽鼽",
     "qiāng": "㳾㾤䤌呛嗆嗴嶈戕戗戧斨枪椌槍溬牄猐獇玱瑲篬羌羗羫腔蜣謒跄蹌蹡錆鎗鏘锖锵镪",

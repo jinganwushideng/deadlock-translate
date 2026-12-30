@@ -1,6 +1,6 @@
 # GUI 安装、更新与维护
 
-使用安装器 `DeadlockTranslate-Setup-0.7.8.1.exe` 或 `DeadlockTranslate-Lite-Setup-0.1.4.1.exe`。安装器内置 Windows x64 程序和游戏 Mod，可离线安装。翻译服务需要联网。
+使用安装器 `DeadlockTranslate-Setup-0.7.9.exe` 或 `DeadlockTranslate-Lite-Setup-0.1.5.exe`。安装器内置 Windows x64 程序和游戏 Mod，可离线安装。翻译服务需要联网。
 
 ## 体检和恢复
 
@@ -61,10 +61,10 @@
 优先由安装器按实际位置生成。手动方式：Steam → 库 → 右键 Deadlock → 属性 → 通用 → 启动选项。示例必须替换为自己的完整路径：
 
 ```text
-"D:\Apps\DeadlockTranslate\DeadlockTranslate.exe" --steam-game %command%
+"D:\Apps\DeadlockTranslate\DeadlockTranslate.exe" --steam-game %command% -condebug
 ```
 
-已有 `-novid` 等普通参数保留在末尾。已有别的 `%command%` 启动器时不要嵌套，安装器会拒绝盲目改写，需人工协调。
+保留原有的 -novid 等参数，末尾补上 -condebug。已有该参数时无需重复添加。从 Steam 重新启动游戏后，控制台日志保存在游戏目录的 game/citadel/console.log。自动卸载时，安装器只移除能确认由它补上且命令仍未改变的日志参数。已有别的 `%command%` 启动器时不要嵌套，安装器会拒绝盲目改写，需人工协调。
 
 启动项会自动匹配本次游戏的权限。游戏需要管理员权限时，请由当前 Windows 用户确认 UAC。旧版启动项可在「启动项管理」重新预览并应用，原有游戏参数会保留。
 
@@ -84,7 +84,7 @@
 
 ### 0.6.17 的安装前检查
 
-检查页会列出程序文件、游戏 VPK、`gameinfo.gi`、安装记录和所选 Steam 账号的检查结果。检查页不写入游戏配置；开始执行前再次检查，并用自动删除的临时文件验证目标目录的写入权限。自动配置启动项时先验证所选账号的 VDF 结构和现有包装器；缺少 Deadlock 记录时提示切换正确账号或手动配置，不创建猜测的 Apps 区块。
+检查页会列出程序文件、游戏 VPK、`gameinfo.gi`、安装记录和所选 Steam 账号的检查结果。检查页不写入游戏配置；执行前会自动复检，并用自动删除的临时文件验证目标目录的写入权限。Steam 仅刷新游玩时间等无关信息时，安装会继续并保留最新信息。启动项、安装记录、游戏配置或资源冲突发生变化时，安装器会更新预览，等你核对后再执行。自动配置启动项时先验证所选账号的 VDF 结构和现有包装器；缺少 Deadlock 记录时提示切换正确账号或手动配置，不创建猜测的 Apps 区块。
 
 `gameinfo.gi` 为只读时，默认不安装。可明确勾选“临时解除只读”，仅处理这一个文件，提交后恢复属性；不更改 ACL、不解除整目录保护。旧后台占用程序文件时，更新器先正常停止已验证身份的后台，再检查这些文件。占用、权限或空间问题未解决时停止写入。
 

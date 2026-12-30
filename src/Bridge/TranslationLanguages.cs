@@ -38,7 +38,10 @@ public static class TranslationLanguages {
     internal static bool Han(Rune r)=>r.Value is >=0x3400 and <=0x9fff or >=0xf900 and <=0xfaff or >=0x20000 and <=0x323af;
     internal static bool SkipChineseIncoming(string text, Settings settings, string? detectedLanguage = null)
     {
-        if (!settings.IncomingSkipChinese || !IsChinese(Incoming(settings))) return false;
+        // Pure Chinese input already matches a Chinese target and must not reach
+        // a provider just because the optional mixed-language switch is off.
+        // The switch still controls mixed Chinese plus foreign/game-token text.
+        if (!IsChinese(Incoming(settings))) return false;
         if (!string.IsNullOrEmpty(detectedLanguage))
             return detectedLanguage.Split('-')[0].Equals("zh", StringComparison.OrdinalIgnoreCase);
 
@@ -56,6 +59,7 @@ public static class TranslationLanguages {
             else if(r.Value is not (0x110f or 0x1112))return false; // Korean ㅋㅋ and ㅎㅎ, not Korean words
         }
         if(!han || !latin)return han;
+        if (!settings.IncomingSkipChinese) return false;
 
         // A real foreign token even in a long Chinese sentence (e.g. "wait")
         // must survive. Hero vocabulary comes from the shipped correction index.

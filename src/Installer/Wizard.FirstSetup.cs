@@ -286,7 +286,8 @@ public sealed partial class Wizard
         next.Text = guidePage switch
         {
             GuidePage.Loading => guideOperation == GuideOperation.Load ? "正在连接…" : "重新连接",
-            GuidePage.Languages or GuidePage.Sending => "下一步",
+            GuidePage.Languages => "设置按键",
+            GuidePage.Sending => "选择翻译服务",
             GuidePage.Service => "检查设置",
             GuidePage.Review => "确认保存",
             _ => "继续并打开教学"

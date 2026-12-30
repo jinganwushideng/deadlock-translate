@@ -221,7 +221,60 @@ public sealed partial class Terms
         }
         return false;
     }
-    private static bool IsStandalone(Term term, string text, int start, int length) =>
-        term.OutgoingStandalone && term.English.Length > 0 && text.AsSpan(0, start).Trim().IsEmpty &&
-        text.AsSpan(start + length).Trim().TrimEnd("!?.！？。").Trim().IsEmpty;
+    private const string CalloutBreaks = "，,、/＋+。.!！?？；;:：|&…~～()（）[]【】";
+    private static readonly Regex HeroStatus = new(
+        @"^(?:(?:[来來]了|在哪[里裡]?|呢|[没沒]了)(?:$|[\s，,。.!！?？、；;]|快|小心|撤|跑)|[来來]支援|在(?:左[边邊]|右[边邊]|前面|后面|後面|野区|河道)|没闪|交大|开大招|[来來]中路|快撤|别上|回防|(?:is\s+)?(?:coming|here|left|right|mid|flanking|rotating)\b)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex HeroLead = new(
+        @"(?:对面|敌方|我方|对方|队友|盯住|保一下|抓一下|选了?|换成|保护|先秒|先打|打)(?:的)?\s*$",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
+    private static readonly Regex PendingHeroStatus = new(
+        @"^(?:[来來]|[没沒有]|[残殘丝絲]血?|在[左右中前后後野河哪]?|[交开]大?|回|快|别|no(?: u(?:lt?)?)?|is(?: c(?:o(?:m(?:in?)?)?)?)?)$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
+
+    // Spaces alone do not turn "my pocket is empty" into a list. Require an
+    // adjacent, complete addressable name, including for lists joined with 和.
+    private static bool AdjacentHero(Snapshot snapshot, ReadOnlySpan<char> side, bool forward)
+    {
+        if (side.IsEmpty) return false;
+        const string joins = "和跟与及、,， \t　";
+        var part = forward ? side.TrimStart(joins) : side.TrimEnd(joins);
+        if (part.IsEmpty || part.Length == side.Length) return false;
+        var bucket = forward ? snapshot.CalloutStarts[DraftInitial(part[0])] : snapshot.CalloutEnds[DraftInitial(part[^1])];
+        foreach (var name in bucket)
+        {
+            if (forward ? !part.StartsWith(name, StringComparison.OrdinalIgnoreCase) :
+                          !part.EndsWith(name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (part.Length == name.Length) return true;
+            var edge = forward ? part[name.Length] : part[part.Length - name.Length - 1];
+            if (joins.Contains(edge) || CalloutBreaks.Contains(edge)) return true;
+            if (forward && (HeroStatus.IsMatch(part[name.Length..]) || HasGameContextAt(part.ToString(), 0, name.Length))) return true;
+        }
+        return false;
+    }
+
+    // Preview and send must agree about a complete occurrence. Only drafts may
+    // keep the card during an unfinished callout or purchase request.
+    private static bool ResolvesAmbiguity(Snapshot snapshot, Term term, string text, int start, int length,
+        bool outgoing, bool draft = false)
+    {
+        if (!term.Ambiguous) return true;
+        if (term.Kind != "name") return false;
+        if (HasGameContextAt(text, start, length)) return true;
+        if (!snapshot.HeroCallouts.Contains(term.Source)) return false;
+        var before = text.AsSpan(0, start);
+        var after = text.AsSpan(start + length);
+        var left = before.TrimEnd();
+        var right = after.TrimStart();
+        var command = HeroLead.IsMatch(left);
+        var addressed = left.IsEmpty || CalloutBreaks.Contains(left[^1]) || command;
+        var ends = right.IsEmpty || CalloutBreaks.Contains(right[0]);
+        var status = HeroStatus.IsMatch(right);
+        if (command && ends || addressed && status) return true;
+        if (!outgoing) return left.IsEmpty && ends && right.TrimEnd().TrimEnd("!?！？.。…").IsEmpty;
+        if (!addressed && !AdjacentHero(snapshot, before, false)) return false;
+        return ends || status || draft && PendingHeroStatus.IsMatch(right.TrimEnd()) ||
+            AdjacentHero(snapshot, after, true) ||
+            HeroNameCorrection.HasLoadoutContext(after, snapshot.Protection, draft);
+    }
 }

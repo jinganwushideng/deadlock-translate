@@ -34,5 +34,5 @@ const server = http.createServer((req, res) => {
         res.end(JSON.stringify({ id: 'fake-' + calls, choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content } }] }));
     });
 });
-server.listen(port, '127.0.0.1', () => console.log('fake-llm listening on http://127.0.0.1:' + port));
+server.listen(port, '127.0.0.1', () => console.log('fake-llm listening on http://127.0.0.1:' + server.address().port));
 process.on('SIGTERM', () => server.close(() => process.exit(0)));

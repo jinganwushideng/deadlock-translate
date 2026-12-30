@@ -1,4 +1,4 @@
-import argparse, hashlib, json, pathlib, re, secrets, subprocess, shutil, os
+import argparse, hashlib, json, pathlib, re, secrets, subprocess, shutil, os, sys
 import xml.etree.ElementTree as ET
 from collections import Counter
 from vpk import Vpk
@@ -263,8 +263,16 @@ def conflicts():
     targets.add('panorama/layout/dlt_voice_captions.vxml_c')
     targets.update(BUILD_TEXT_RESOURCES)
     results=[]
-    for file in (game/'addons').glob('*.vpk'):
-        vpk=Vpk(file)
+    # Steam keeps split data chunks beside the directory VPKs.  They are not
+    # standalone VPKs and the lightweight conflict reader cannot parse them.
+    # Restrict the scan to directory archives and keep unrelated malformed
+    # workshop archives from blocking a build.
+    for file in sorted((game/'addons').glob('*_dir.vpk')):
+        try:
+            vpk=Vpk(file)
+        except (OSError,ValueError) as exc:
+            print(f'Skipping unreadable VPK during conflict scan: {file} ({exc})', file=sys.stderr)
+            continue
         exact=sorted(targets & vpk.entries.keys())
         related=[p for p in vpk.entries if ('chattranslat' in p.lower() or 'chat_translat' in p.lower() or 'top_bar_chat.vcss' in p.lower())]
         if exact or related: results.append({'file':str(file),'sha256':hashlib.sha256(file.read_bytes()).hexdigest(),'exact':exact,'related':related})

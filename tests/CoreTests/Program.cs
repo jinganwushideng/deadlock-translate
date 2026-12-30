@@ -88,12 +88,13 @@ await using(var localChat=new JobEngine(glossaryConfig,glossaryTranslator)){
     Check(await glossaryTranslator.TranslateOutgoing("ez",glossaryConfig.Current,false,CancellationToken.None)=="ez" &&
         capturedHttp.Body==lastRequest,"an English shortcut sent to English issues no model request");
 
-    Check(!glossaryConfig.Current.IncomingSkipChinese,"Chinese skip defaults off");
+    Check(!glossaryConfig.Current.IncomingSkipChinese,"mixed-language Chinese skip remains opt-in");
     glossaryConfig.Save(glossaryConfig.Current with{Mode="quality",OutgoingUseContext=true});
     localChat.Exchange("local-chat",[new("off","先去中路集合。","","team")],[]);
     await Poll(localChat,"local-chat",["off"],views=>views[0].Done);
-    Check(capturedHttp.Body!=lastRequest,"already-Chinese incoming text is eligible for translation when the switch is off");
-    lastRequest=capturedHttp.Body;
+    var skippedView = localChat.Exchange("local-chat",[],["off"]).Single();
+    Check(capturedHttp.Body==lastRequest && skippedView.Stage=="skipped",
+        "pure Chinese incoming text is skipped without a provider request");
     glossaryConfig.Save(glossaryConfig.Current with{IncomingSkipChinese=true});
     var skippedChinese=localChat.Exchange("local-chat",[new("on","中文为主的队伍报点，等CD。","","team")],[]);
     Check(skippedChinese[0] is { Done:true, Stage:"skipped" } && capturedHttp.Body==lastRequest &&
@@ -256,16 +257,21 @@ Check(!NativeHotkey.AllowsCapture(false,true,hotkeyNow,hotkeyNow),"disabling sen
 // Local fake Chat Completions service: verifies the outgoing English path without any real key.
 var fakeDir=Path.Combine(temp,"fake-llm");Directory.CreateDirectory(fakeDir);
 var fakeConfig=new ConfigStore(fakeDir);
-fakeConfig.Save(fakeConfig.Current with{Mode="quality",OutgoingMode="quality",LlmBaseUrl="http://127.0.0.1:17870/v1",Model="fake-local",LlmKey="local-test-key"});
+var requestedPort=Environment.GetEnvironmentVariable("DLT_FAKE_LLM_PORT");
+var fakePort=requestedPort==null?17870:int.Parse(requestedPort);
+if(fakePort is < 1 or > 65535)throw new ArgumentOutOfRangeException(nameof(fakePort));
+var fakeOrigin="http://127.0.0.1:"+fakePort;
+fakeConfig.Save(fakeConfig.Current with{Mode="quality",OutgoingMode="quality",LlmBaseUrl=fakeOrigin+"/v1",Model="fake-local",LlmKey="local-test-key"});
 using var fakeHttp=new HttpClient{Timeout=TimeSpan.FromSeconds(5)};
 var fakeTranslators=new Translators(fakeConfig,new Terms(fakeDir,Path.Combine(root,"src/Bridge/data/terms.json")),fakeHttp);
-bool fakeUp=false;try{using var probe=await fakeHttp.GetAsync("http://127.0.0.1:17870/none");fakeUp=probe.StatusCode==System.Net.HttpStatusCode.NotFound;}catch{fakeUp=false;}
+bool fakeUp=false;try{using var probe=await fakeHttp.GetAsync(fakeOrigin+"/none");fakeUp=probe.StatusCode==System.Net.HttpStatusCode.NotFound;}catch{fakeUp=false;}
 if(fakeUp){
     var english=await fakeTranslators.TranslateOutgoing("等我大招，别打。",fakeConfig.Current,false,CancellationToken.None);
     Check(english=="Wait for my ultimate, don't attack.","outgoing English reaches the configured Chat Completions service");
     var composed=OutgoingService.BuildSendText("等我大招，别打。",english,"bilingual");
     Check(composed=="等我大招，别打。 | "+english,"composed bilingual send text uses the service result");
-}else Console.WriteLine("SKIP: local fake Chat Completions service is not running on 17870");
+}else if(requestedPort!=null)throw new InvalidOperationException("Local test server is unavailable");
+else Console.WriteLine("SKIP: local fake Chat Completions service is not running on 17870");
 
 
 File.WriteAllText(Path.Combine(root,"artifacts/core-tests.json"),JsonSerializer.Serialize(new{passed,at=DateTime.UtcNow},ConfigStore.Json));Console.WriteLine($"TOTAL {passed} passed");
