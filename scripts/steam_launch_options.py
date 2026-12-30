@@ -34,13 +34,32 @@ def locate(text):
     if len(values)>1: raise ValueError('Duplicate LaunchOptions')
     return (values[0] if values else None),end
 
+def has_condebug(options):
+    quoted=False
+    start=slashes=0
+    found=False
+    for i,char in enumerate(options+' '):
+        if not quoted and char.isspace():
+            if options[start:i].lower() in ('-condebug','"-condebug"'): found=True
+            start=i+1
+        elif char=='"' and slashes%2==0:
+            quoted=not quoted
+        slashes=slashes+1 if char=='\\' else 0
+    if quoted: raise ValueError('Unmatched double quote in Steam launch options')
+    return found
+
 def plan(text, executable):
     value,end=locate(text)
     before=decode(value.group()) if value else ''
     prefix='"'+str(executable)+'" --steam-game %command%'
-    if before==prefix or before.startswith(prefix+' '): return text,before,before
-    if '%command%' in before.lower(): raise ValueError('Existing wrapper launch options need manual integration')
-    after=prefix+(' '+before if before else '')
+    extra=before
+    if '%command%' in before.lower():
+        old=re.fullmatch(r'\s*"[^"\r\n]*[\\/]DeadlockTranslate\.exe"\s+(?:--admin-compatible\s+)?--steam-game\s+%command%(?:\s+(.*))?\s*',before,re.I)
+        if not old or before.lower().count('%command%')!=1: raise ValueError('Existing wrapper launch options need manual integration')
+        extra=old.group(1) or ''
+    after=prefix+(' '+extra if extra else '')
+    if not has_condebug(extra): after+=' -condebug'
+    if before==after: return text,before,before
     encoded='"'+after.replace('\\','\\\\').replace('"','\\"')+'"'
     if value: updated=text[:value.start()]+encoded+text[value.end():]
     else:

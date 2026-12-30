@@ -38,7 +38,7 @@
 <section id="incoming" class="page"><article class="card">
 <label class="switch-line">启用接收翻译<input id="enabled" type="checkbox"></label>
 <label>译文语言<select id="incomingTargetLanguage"></select></label>
-<label class="switch-line">接收目标为中文时跳过中文聊天<input id="incomingSkipChinese" type="checkbox"></label>
+<label class="switch-line">中英混合消息也跳过翻译<input id="incomingSkipChinese" type="checkbox"></label>
 <div id="incomingCustomFields" class="grid" hidden>
 <label>自定义语言名称<input id="incomingCustomLanguage" maxlength="80"></label>
 <label>免费服务语言代码<input id="incomingCustomLanguageCode" maxlength="32" placeholder="如 nl"></label>
@@ -62,23 +62,19 @@
 <label>免费服务语言代码<input id="outgoingCustomLanguageCode" maxlength="32" placeholder="如 nl"></label>
 </div>
 <label class="switch-line">纯 API 模式<input type="checkbox" id="modelOnly"></label>
+<label class="switch-line">启用 Codex CLI 发送翻译<input type="checkbox" id="codexEnabled"></label>
+<label>Codex 模型名<input id="codexModel" maxlength="100" autocomplete="off" spellcheck="false" placeholder="留空使用 CLI 默认模型"></label>
+<label class="switch-line">CLI 失败回退大模型<input type="checkbox" id="codexFallbackLlm"></label>
+<div class="toolbar"><button id="checkCodex" type="button">检测本机 Codex</button></div>
+<p id="codexStatus" class="hint" role="status"></p>
+
 <p class="hint">开启后，接收和发送翻译只使用已配置的大模型。免费翻译服务暂停，关闭后恢复原设置。缺少密钥或请求失败时不自动发送原文。</p>
 <div class="toolbar">
 <button type="button" id="chatStandardPreset">标准 · 左 Alt＋空格</button>
-<button type="button" id="chatEnterPreset">Enter 快译＋Ctrl＋Enter 精翻</button>
+<button type="button" id="chatCodexPreset">Codex CLI · 左 Alt＋空格</button>
 </div>
-<p class="hint">快译预设会开启纯 API 和本机 Codex 精翻，保留现有模型和目标语言。精翻只处理发往英语的中文消息，内容会交给本机 Codex CLI 调用模型，可能消耗账号额度。</p>
+<p class="hint">右侧预设只设置 Codex CLI 翻译快捷键并打开 Codex 开关，不会改动普通发送快捷键。Codex 目标语言跟随发送设置，失败时按翻译服务中的回退开关处理。</p>
 <p class="hint" id="chatModeSummary" role="status"></p>
-<div id="chatPrecisionOptions" hidden>
-<label class="switch-line">Enter 快译关闭思考<input id="quickNoThinking" type="checkbox"></label>
-<label class="switch-line">Ctrl＋Enter 使用 Codex 精翻<input id="codexEnabled" type="checkbox"></label>
-<div id="codexDetails" hidden>
-<p class="hint" id="codexTargetHint" hidden>发送译文语言设为英语后，Codex 精翻才会生效。</p>
-<label>Codex 模型名<input id="codexModel" maxlength="100" autocomplete="off" spellcheck="false" placeholder="留空使用 CLI 默认模型"></label>
-<div class="toolbar"><button id="checkCodex" type="button">检测本机 Codex</button></div>
-<p id="codexStatus" class="hint" role="status"></p>
-</div>
-</div>
 <input id="outgoingHotkey" type="hidden">
 <div class="grid">
 <label>Ctrl<select id="sendCtrl"></select></label>
@@ -88,7 +84,8 @@
 </div>
 <div class="toolbar"><button id="recordSendKey" type="button">录制快捷键</button><button id="resetSendKey" type="button">恢复默认</button></div>
 <p class="hint" id="sendKeyStatus" role="status"></p>
-<p class="hint">打开游戏聊天框输入文字，再按已保存的快捷键收起聊天框并发送译文。使用 Enter 预设时，Shift＋Enter 保留游戏原有行为。</p>
+<label>Codex CLI 翻译快捷键<input id="codexHotkey" value="LAlt+Space" autocomplete="off" placeholder="默认左 Alt＋空格"></label><div class="grid"><label>Ctrl<select id="codexCtrl"></select></label><label>Alt<select id="codexAlt"></select></label><label>Shift<select id="codexShift"></select></label><label>主键<select id="codexKey"></select></label></div><div class="toolbar"><button id="recordCodexHotkey" type="button">录制 Codex 快捷键</button><button id="resetCodexHotkey" type="button">恢复默认</button></div><p id="codexKeyStatus" class="hint" role="status"></p>
+<p class="hint">打开游戏聊天框输入文字，再按已保存的快捷键收起聊天框并发送译文。Codex CLI 与普通发送冲突时按运行时优先级处理，未命中 Codex 时沿用普通发送。</p>
 <label>翻译引擎<select id="outgoingMode"><option value="fast">免费翻译</option><option value="quality">大模型翻译</option></select></label>
 <label>大模型发送语气
 <select id="outgoingTone"><option value="none">不调整</option><option value="polite">礼貌合作</option><option value="casual">自然随意</option><option value="concise">简短战术</option><option value="assertive">坚定直接</option><option value="playful">轻松诙谐</option><option value="custom">自定义</option></select>

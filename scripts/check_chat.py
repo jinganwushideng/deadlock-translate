@@ -25,6 +25,8 @@ def main():
         run(sys.executable, "scripts/build_terms.py")
         run(sys.executable, "scripts/build_hero_labels.py")
         run(sys.executable, "scripts/build_chat_terms.py")
+        run(sys.executable, "scripts/verify_lexicon_consistency.py",
+            "--chat", "artifacts/chat/MessageTerms.tsv")
     else:
         run(sys.executable, "scripts/build_chat_terms.py", "--community-only")
         if (ROOT / "artifacts/chat/MessageTerms.tsv").exists():

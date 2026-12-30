@@ -1,8 +1,9 @@
 # 同频精简版
 
-退出 Deadlock 后运行精简版安装器。正常从 Steam 启动游戏，安装器会为所选账号配置统一启动项。在「翻译设置」里可以打开接收翻译、发送翻译、游戏词库和作者信息。
+退出 Deadlock 后运行精简版安装器。正常从 Steam 启动游戏，安装器会为所选账号配置统一启动项，保留原有参数并补上 -condebug，方便排查问题。旧用户可在「启动项管理」中更新，从 Steam 重启游戏后生效。在「翻译设置」里可以打开接收翻译、发送翻译、游戏词库和作者信息。
 
 - 文字收发默认使用免费翻译。需要大模型时，在收发页面选择对应引擎。首次配置服务时填写 API 密钥。
+- 需要通过本机 Codex CLI 发送消息时，请先阅读[发送翻译与 Codex CLI 设置](CHAT-TRANSLATION.md)。这项功能及失败回退均默认关闭。
 - 大模型接收风格和发送语气可分别选择「自定义」并填写提示词。
 - 接收译文跟随原消息，打开聊天记录可回看。
 - 「发送翻译」里的「输入时显示词条提示」默认开启。输入「蓝牛 铜皮铁骨」时，聊天框上方会并排显示亚伯兰（Abrams）和铜皮铁骨（Metal Skin）的图文卡片。只在本机匹配，不会自动发出消息。
@@ -17,6 +18,6 @@
 
 ## 下载与发布
 
-当前正式版为 0.1.4.1，下载安装器 `DeadlockTranslate-Lite-Setup-0.1.4.1.exe`。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.4.1) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.4.1)
+当前正式版为 0.1.5，下载安装器 `DeadlockTranslate-Lite-Setup-0.1.5.exe`。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.5) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.5)
 
 精简版发布标签采用 `lite-v` 前缀，安装器使用 `DeadlockTranslate-Lite-Setup-版本号.exe` 并附校验文件。完整版和精简版沿用各自的更新通道。

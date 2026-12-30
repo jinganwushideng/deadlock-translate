@@ -45,6 +45,7 @@ internal sealed record GameLogSnapshot(List<GameErrorExcerpt> Excerpts, List<Gam
         var supplemental = new Dictionary<string, string>();
         var excerpts = new List<GameErrorExcerpt>();
         var consolePresent = false;
+        var consoleRecent = false;
         var unreadable = false;
         foreach (var name in new[] { "console.log", "console.log.1" })
         {
@@ -57,6 +58,7 @@ internal sealed record GameLogSnapshot(List<GameErrorExcerpt> Excerpts, List<Gam
                 if (!info.Exists) continue;
                 consolePresent = true;
                 if (info.LastWriteTimeUtc < cutoff) continue;
+                consoleRecent = true;
                 using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var errors = ReadErrors(file, dlt);
                 if (errors.Length > 0)
@@ -67,8 +69,9 @@ internal sealed record GameLogSnapshot(List<GameErrorExcerpt> Excerpts, List<Gam
         }
         var gameNote = excerpts.Count > 0 ? "已筛选过去 7 天内更新的控制台日志。每个文件读取末尾 1 MiB，最多保留 150 条固定错误片段。"
             : unreadable ? "控制台日志不可读取或路径含链接，已跳过。可以仅导出同频诊断。"
-            : consolePresent ? "最近 7 天的控制台日志中没有可安全导出的错误片段。可以仅导出同频诊断。"
-            : "未找到 Deadlock 控制台日志。游戏未生成日志时可仅导出同频诊断。";
+            : consoleRecent ? "最近 7 天的控制台日志中没有可安全导出的错误片段。可以仅导出同频诊断。"
+            : (consolePresent ? "Deadlock 控制台日志已超过 7 天未更新。" : "未找到 Deadlock 控制台日志。")
+              + "请在安装器的「启动项管理」确认有 -condebug，从 Steam 重启游戏并复现问题后再导出。当前可仅导出同频诊断。";
         supplemental["mod-install-state.json"] = InstallState(game);
         if (dlt.Count > 0) supplemental["dlt-mod-console.log"] = string.Join("\n", dlt) + "\n";
         var (dumps, dumpNote) = includeDumpPreview ? ScanDumps(game, cutoff, cancellation) : (new List<DumpCandidate>(), "");
@@ -138,7 +141,7 @@ internal sealed record GameLogSnapshot(List<GameErrorExcerpt> Excerpts, List<Gam
         try
         {
             NoLinks(addons);
-            foreach (var file in Directory.EnumerateFiles(addons, "*.vpk").Take(4096))
+            foreach (var file in Directory.EnumerateFiles(addons, "*_dir.vpk").Take(4096))
             {
                 if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0) continue;
                 var name = Path.GetFileName(file);

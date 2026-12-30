@@ -94,7 +94,7 @@ function Get-DltGameVpkState($Record,[string]$Addons,[string]$Runtime) {
     $size=if($taskAtRecorded){(Get-Item -LiteralPath $target).Length}else{$null};$oldRuntime=if($Runtime){Join-Path $Runtime 'dlt_translate_dir.vpk'}else{$null}
     if($null -eq $size -and $oldRuntime -and (Test-Path -LiteralPath $oldRuntime -PathType Leaf)){Assert-DltNoLinks $oldRuntime;if((Get-DltHash $oldRuntime) -eq $Record.vpkHash.ToLowerInvariant()){$size=(Get-Item -LiteralPath $oldRuntime).Length}}
     $taskHashMatches=@();$timer=[Diagnostics.Stopwatch]::StartNew();$inspected=0
-    foreach($file in @(Get-ChildItem -LiteralPath $Addons -Filter '*.vpk' -File -ErrorAction SilentlyContinue)){
+    foreach($file in @(Get-ChildItem -LiteralPath $Addons -Filter '*_dir.vpk' -File -ErrorAction SilentlyContinue)){
         if($file.Name -notmatch '^pak\d{2,3}_dir\.vpk$' -or ($size -ne $null -and $file.Length -ne $size) -or ($size -eq $null -and $file.Length -gt 16777216)){continue}
         if(++$inspected -gt 512 -or $timer.ElapsedMilliseconds -gt 5000){Throw-DltFault 'vpk-search-limited' 'vpk-preflight' $Addons '已达到 VPK 身份搜索限额，不能确认旧包不存在。' '导出诊断人工核对；不自动重装以免重复加载。'}
         Assert-DltNoLinks $file.FullName
@@ -178,7 +178,8 @@ function Get-DltVpkResources([string]$Path) {
         function ReadString {
             $bytes=[Collections.Generic.List[byte]]::new();while($reader.BaseStream.Position -lt $end){$b=$reader.ReadByte();if($b -eq 0){return [Text.Encoding]::UTF8.GetString($bytes.ToArray())};$bytes.Add($b);if($bytes.Count -gt 1024){throw 'Invalid VPK string'}};throw 'Unterminated VPK tree'
         }
-        while(($extension=ReadString) -ne ''){while(($directory=ReadString) -ne ''){while(($name=ReadString) -ne ''){
+        # A valid Source 2 tree may end exactly at the final empty directory string.
+        while($reader.BaseStream.Position -lt $end -and ($extension=ReadString) -ne ''){while($reader.BaseStream.Position -lt $end -and ($directory=ReadString) -ne ''){while($reader.BaseStream.Position -lt $end -and ($name=ReadString) -ne ''){
             $null=$reader.ReadUInt32();$preload=$reader.ReadUInt16();$null=$reader.BaseStream.Seek(12+$preload,1);if($reader.BaseStream.Position -gt $end){throw 'Truncated VPK entry'}
             "$directory/$name.$extension"
         }}}
@@ -186,7 +187,7 @@ function Get-DltVpkResources([string]$Path) {
 }
 function Assert-DltRecoveryConflicts([string]$Addons,[string]$PackageVpk,[string]$OwnedPath) {
     $own=@(Get-DltVpkResources $PackageVpk)
-    foreach($file in @(Get-ChildItem -LiteralPath $Addons -Filter '*.vpk' -File -ErrorAction SilentlyContinue)){
+    foreach($file in @(Get-ChildItem -LiteralPath $Addons -Filter '*_dir.vpk' -File -ErrorAction SilentlyContinue)){
         if($file.FullName -ieq $OwnedPath){continue}
         try{$resources=@(Get-DltVpkResources $file.FullName)}catch{Throw-DltFault 'vpk-unreadable-conflict' 'vpk-recovery' $file.FullName '无法检查资源包，不能安全恢复翻译。' '使用安装器预检确认具体冲突包，或先在 Mod 管理器中处理。'}
         if(Test-DltQolPackage $resources){Write-DltInstallTrace 'conflict-scan' $file.FullName 'qol-ignored';continue}

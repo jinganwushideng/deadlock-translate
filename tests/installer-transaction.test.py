@@ -336,7 +336,19 @@ class TransactionTests(unittest.TestCase):
         apply = self.f.call('apply', transactionId=self.transaction, reviewFingerprint=preview['data']['reviewFingerprint'])
         self.assertFalse(apply['ok'], apply)
         self.assertEqual(apply['failure']['code'],'file-changed')
+        self.assertEqual(apply['failure']['stage'],'review')
+        self.assertFalse(self.folder.exists())
         self.assertFalse(self.f.target.exists())
+
+    def test_new_conflict_after_idle_needs_review_before_transaction(self):
+        preview=self.f.call('plan')['data']
+        other=self.f.target.parent/'pak45_dir.vpk'
+        other.write_bytes(self.f.vpk)
+        result=self.f.call('apply',transactionId=self.transaction,reviewFingerprint=preview['reviewFingerprint'])
+        self.assertFalse(result['ok'],result)
+        self.assertEqual((result['failure']['code'],result['failure']['stage']),('file-changed','review'))
+        self.assertEqual(other.read_bytes(),self.f.vpk)
+        self.assertFalse(self.folder.exists())
 
     def test_steam_only_failure_preserves_core_and_can_be_resolved(self):
         self.f.account(1, launch='foreign-wrapper %command%')

@@ -12,6 +12,7 @@
     [string]$ErrorResultFile,
     [switch]$PreviewRuntime,
     [string]$ExpectedReviewHash,
+    [string]$ExpectedLaunchHash,
     [string]$InstallerReceiptFile
 )
 $ErrorActionPreference='Stop'
@@ -52,21 +53,44 @@ function Launch-Locate([string]$text){
     if($taskLaunch.Count -gt 1){throw 'Duplicate LaunchOptions; refusing automatic edit'}
     return [pscustomobject]@{value=if($taskLaunch.Count){$taskLaunch[0].token}else{$null};end=$taskFound[0].end}
 }
+function Test-LaunchCondebug([string]$options){
+    # A quoted value like +name "test -condebug here" is one argument.
+    $quoted=$false;$slashes=0;$start=0;$found=$false
+    for($i=0;$i -le $options.Length;$i++){
+        if($i -eq $options.Length -or (-not $quoted -and [char]::IsWhiteSpace($options[$i]))){
+            if($options.Substring($start,$i-$start) -in @('-condebug','"-condebug"')){$found=$true}
+            $start=$i+1
+        }elseif($options[$i] -eq '"' -and $slashes%2 -eq 0){$quoted=-not $quoted}
+        if($options[$i] -eq '\'){$slashes++}else{$slashes=0}
+    }
+    if($quoted){throw 'Steam 启动项中的英文双引号不成对，请先核对原有参数。'}
+    return $found
+}
+function Launch-CommandHash([string]$command){Launch-Hash ([Text.Encoding]::UTF8.GetBytes($command))}
 function Launch-Plan([string]$text,[string]$executable){
     $taskBlock=Launch-Locate $text;$taskBefore=if($taskBlock.value){Launch-Decode $taskBlock.value.Value}else{''}
     if($AdministratorCompatibility -and $NormalPermissions){throw 'Choose either AdministratorCompatibility or NormalPermissions'}
     $taskExtra=$taskBefore
     if($taskBefore -match '%command%'){
-        $taskOld=[regex]::Match($taskBefore,'^\s*"([^"\r\n]+DeadlockTranslate\.exe)"\s+(?:(--admin-compatible)\s+)?--steam-game\s+%command%(?:\s+(.*))?\s*$',[Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        $taskOld=[regex]::Match($taskBefore,'^\s*"([^"\r\n]*[\\/]DeadlockTranslate\.exe)"\s+(?:(--admin-compatible)\s+)?--steam-game\s+%command%(?:\s+(.*))?\s*$',[Text.RegularExpressions.RegexOptions]::IgnoreCase)
         if($RemoveTranslator -and -not $taskOld.Success -and $taskBefore.IndexOf($executable,[StringComparison]::OrdinalIgnoreCase) -lt 0){return [pscustomobject]@{before=$taskBefore;after=$taskBefore;text=$text}}
         if(-not $taskOld.Success -or ([regex]::Matches($taskBefore,'%command%',[Text.RegularExpressions.RegexOptions]::IgnoreCase)).Count -ne 1){throw 'Another launch wrapper exists; do not overwrite it automatically'}
         $taskExtra=$taskOld.Groups[3].Value
         if($RemoveTranslator -and $taskOld.Groups[1].Value -ine $executable){return [pscustomobject]@{before=$taskBefore;after=$taskBefore;text=$text}}
     }
     elseif($RemoveTranslator){return [pscustomobject]@{before=$taskBefore;after=$taskBefore;text=$text}}
+    # Only undo an automatic addition when the entire command still matches our receipt.
+    $ownsLog=$taskLogHash -and $taskLogHash -ceq (Launch-CommandHash $taskBefore)
     $taskPrefix='"'+$executable+'" --steam-game %command%'
     $taskAfter=$taskPrefix+$(if($taskExtra){' '+$taskExtra}else{''})
-    if($RemoveTranslator){$taskAfter=$taskExtra}
+    if($RemoveTranslator){
+        $taskAfter=$taskExtra
+        if($ownsLog){$taskAfter=$taskExtra -creplace '(^| )-condebug\z',''}
+        $ownsLog=$false
+    }elseif(-not (Test-LaunchCondebug $taskExtra)){
+        $taskAfter+=' -condebug'
+        $ownsLog=$true
+    }
     if($taskBefore -ceq $taskAfter){return [pscustomobject]@{before=$taskBefore;after=$taskAfter;text=$text}}
     $taskEncoded='"'+$taskAfter.Replace('\','\\').Replace('"','\"')+'"'
     if($taskBlock.value){$taskUpdated=$text.Substring(0,$taskBlock.value.Index)+$taskEncoded+$text.Substring($taskBlock.value.Index+$taskBlock.value.Length)}else{
@@ -75,7 +99,7 @@ function Launch-Plan([string]$text,[string]$executable){
     }
     $taskChecked=Launch-Locate $taskUpdated
     if(-not $taskChecked.value -or (Launch-Decode $taskChecked.value.Value) -cne $taskAfter){throw 'VDF plan validation failed'}
-    [pscustomobject]@{before=$taskBefore;after=$taskAfter;text=$taskUpdated}
+    [pscustomobject]@{before=$taskBefore;after=$taskAfter;text=$taskUpdated;ownsLog=$ownsLog}
 }
 function Launch-SteamRunning([string]$root){
     $taskProcesses=@(Get-CimInstance Win32_Process -Filter "Name='steam.exe'" -ErrorAction Stop)
@@ -100,8 +124,13 @@ if(-not $UserId){
 }
 $taskFile=Join-Path $SteamPath ('userdata\'+$UserId+'\config\localconfig.vdf');Launch-NoLinks $taskFile
 if(-not(Test-Path -LiteralPath $taskFile -PathType Leaf)){throw 'This UserId has no localconfig.vdf; confirm the account'}
+$taskBackupRoot=Join-Path $env:LOCALAPPDATA 'DeadlockTranslate\backups\steam-launch'
+$taskLogReceipt=Join-Path $taskBackupRoot ('condebug-'+(Launch-CommandHash $taskFile.ToLowerInvariant())+'.sha256')
+Launch-NoLinks $taskLogReceipt
+$taskLogHash=if([IO.File]::Exists($taskLogReceipt) -and (Get-Item -LiteralPath $taskLogReceipt).Length -eq 64){[IO.File]::ReadAllText($taskLogReceipt)}
 $taskOriginal=Launch-Read $taskFile;$taskPlan=Launch-Plan $taskOriginal.text $taskExecutable
 if($ExpectedReviewHash -and (Launch-Hash $taskOriginal.bytes) -ne $ExpectedReviewHash){throw 'Steam 配置在预览后变化，请重新检查。'}
+if($ExpectedLaunchHash -and (Launch-CommandHash ($taskPlan.before+[char]0+$taskPlan.after)) -cne $ExpectedLaunchHash){throw 'Deadlock 启动项在预览后变化，已保留最新设置。'}
 $taskChanged=$taskPlan.text -cne $taskOriginal.text;$taskBackup=$null;$taskStopped=$false;$taskRestarted=$false
 if($Apply -and $taskChanged){
     Test-DltStop
@@ -117,10 +146,12 @@ if($Apply -and $taskChanged){
         $taskStopped=$true
     }
     # Normal Steam exit can flush settings. Build the plan again from those final bytes.
+    $reviewedPlan=$taskPlan
     $taskOriginal=Launch-Read $taskFile;$taskPlan=Launch-Plan $taskOriginal.text $taskExecutable
+    if($taskPlan.before -cne $reviewedPlan.before -or $taskPlan.after -cne $reviewedPlan.after){throw 'Steam 退出期间 Deadlock 启动项已变化，已保留最新设置。'}
     $taskChanged=$taskPlan.text -cne $taskOriginal.text
     if($taskChanged){
-        $taskBackupRoot=Join-Path $env:LOCALAPPDATA 'DeadlockTranslate\backups\steam-launch';Launch-NoLinks $taskBackupRoot
+        Launch-NoLinks $taskBackupRoot
         New-Item -ItemType Directory -Path $taskBackupRoot -Force|Out-Null
         $taskBackup=Join-Path $taskBackupRoot ('localconfig-'+$UserId+'-'+[Guid]::NewGuid().ToString('N')+'.vdf')
         [IO.File]::WriteAllBytes($taskBackup,$taskOriginal.bytes)
@@ -132,6 +163,12 @@ if($Apply -and $taskChanged){
             [IO.File]::WriteAllBytes($taskTemporary,$taskEncoded)
             Write-DltAtomic $taskFile $taskEncoded -ExpectedHash (Launch-Hash $taskOriginal.bytes) -Stage 'steam-launch-options'
             if((Launch-Hash ([IO.File]::ReadAllBytes($taskFile))) -ne (Launch-Hash $taskEncoded)){throw 'Persisted VDF hash mismatch'}
+            if($taskPlan.ownsLog){
+                $receiptBytes=[Text.Encoding]::ASCII.GetBytes((Launch-CommandHash $taskPlan.after))
+                Write-DltAtomic $taskLogReceipt $receiptBytes -ExpectedHash (Get-DltJournalHash $taskLogReceipt) -Stage 'steam-log-receipt'
+            }elseif($taskLogHash -cmatch '^[a-f0-9]{64}$'){
+                Remove-DltTrackedFile $taskLogReceipt (Launch-Hash ([Text.Encoding]::ASCII.GetBytes($taskLogHash))) 'steam-log-receipt'
+            }
         }finally{if(Test-Path -LiteralPath $taskTemporary){Remove-Item -LiteralPath $taskTemporary}}
     }
     if($RestartSteam -and $taskStopped){$null=Start-Process -FilePath (Join-Path $SteamPath 'Steam.exe') -WindowStyle Hidden -PassThru;$taskRestarted=$true}

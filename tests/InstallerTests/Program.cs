@@ -52,6 +52,11 @@ else
  Check(history.Entries.Any(e=>e.Version=="0.5.0")&&history.Entries.Any(e=>e.Version=="0.4.0"),"earlier release and source-only records remain available");
 }
 Check(typeof(ReleaseNotesWindow).Assembly.GetManifestResourceNames().Contains("community-qr.png"),"feedback QR is embedded for offline display");
+for (int chapter = 0; chapter < 4; chapter++)
+{
+    using var art = typeof(StepNavigation).Assembly.GetManifestResourceStream($"story/scene{chapter}.png");
+    Check(art is { Length: > 0 }, $"installer navigation scene {chapter} is embedded");
+}
 using(var maintenance=typeof(ReleaseNotesWindow).Assembly.GetManifestResourceStream("scripts/Backup-Maintenance.ps1")){
  Check(maintenance!=null,"backup maintenance helper is embedded in the offline installer");
  using var reader=new StreamReader(maintenance!);Check(reader.ReadToEnd().Contains("function Invoke-DltBackupCleanup"),"embedded helper contains the shared cleanup policy");
@@ -134,6 +139,10 @@ Check(Wizard.ShouldOfferFirstSetup(JsonSerializer.SerializeToElement(new{mode="i
     "optional Steam work does not suppress successful first core installation");
 Check(new[]{"install","repair","uninstall"}.All(mode=>!Wizard.ShouldOfferFirstSetup(JsonSerializer.SerializeToElement(new{mode,coreDone=mode!="install",firstSetup=true}))),
     "failed core installs, repairs and uninstall results cannot open first setup");
+Check(new[]{0x0005,0x0006,0x0018,0x0047,0x007E,0x0085,0x0086,0x001A,0x02E0,0x031E,0x031F,0x0320,0x0321}.All(Wizard.IsChromeRefreshMessage),
+    "size, activation, non-client paint, display, DPI and DWM messages refresh the dark chrome");
+Check(!new[]{0x0083,0x0084,0x0100,0x0101}.Any(Wizard.IsChromeRefreshMessage),
+    "non-client hit testing and ordinary key messages do not trigger chrome refresh");
 using (var fixture = new Package()) {
     Directory.CreateDirectory(fixture.Scripts);
     var script=Path.Combine(fixture.Scripts,"Installer-Workflow.ps1");
@@ -154,6 +163,7 @@ File.WriteAllText(Path.Combine(root,"artifacts","gui-package-tests.json"),JsonSe
 Exception? uiError=null;
 var uiThread=new Thread(()=>{
  try{
+  ReviewRefreshFixture.Run(Check);
   using var wizard=new Wizard(preview:true);var preview=Path.Combine(temp,"installer-ui.png");wizard.SavePreview(preview);
   using var layout=JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(preview,"layout.json")));
   Check(layout.RootElement.GetProperty("row").GetProperty("Height").GetInt32()>0,"input rows retain height after responsive layout");

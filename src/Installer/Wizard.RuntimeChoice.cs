@@ -5,6 +5,7 @@ namespace DeadlockTranslate.Setup;
 public sealed partial class Wizard
 {
     private JsonElement runtimeChoice;
+    private bool reviewUpdated;
 
     private void ShowRuntimeChoice(JsonElement result)
     {
@@ -34,18 +35,27 @@ public sealed partial class Wizard
         Note(section, "选择后进入预览。确认执行时才会写入文件。");
     }
 
-    private Task PlanInstallation(string? chosen = null, string? recordHash = null) => Work(async () =>
+    private Task PlanInstallation(string? chosen = null, string? recordHash = null) =>
+        Work(() => LoadInstallationPlan(chosen, recordHash));
+
+    private async Task LoadInstallationPlan(string? chosen = null, string? recordHash = null, bool refresh = false)
     {
         runtimeChoice = default;
+        reviewUpdated = false;
         if (chosen != null) runtime.Text = chosen;
         var request = Request("plan");
+        if (refresh) BindReviewedRuntime(request);
         if (recordHash != null)
         {
             request["runtimeChoice"] = "current";
             request["runtimeChoicePath"] = chosen;
             request["runtimeChoiceRecordHash"] = recordHash;
         }
+        var hadExternalChat = Flag(Field(plan, "externalChat"), "enabled");
         plan = await runner!.Run(request);
+        operationCancellation?.Token.ThrowIfCancellationRequested();
+        var externalChat = Field(plan, "externalChat");
+        if (Flag(externalChat, "enabled") && (!refresh || !hadExternalChat)) preferTongpinChat.Checked = true;
         if (Field(plan, "runtimeChoice").ValueKind == JsonValueKind.Object)
         {
             ShowRuntimeChoice(plan);
@@ -53,6 +63,7 @@ public sealed partial class Wizard
         }
         if (Flag(plan, "reinstallSuggested"))
         {
+            step = 1;
             errorMessage = "没有可验证的安装记录。请先在本页恢复安装记录，再预览卸载。";
             Log(errorMessage);
             return;
@@ -69,12 +80,15 @@ public sealed partial class Wizard
             Log("成套修复需要有效的本机证书，请在第一步准备或重新检测。");
             return;
         }
-        conflicts.Items.Clear();
+        conflicts.ClearChoices();
         foreach (var item in Items(Field(plan, "conflicts")))
-            conflicts.Items.Add(new Conflict(Str(item, "file"), Str(item, "hash"), Str(item, "kind"),
-                string.Join(", ", Items(Field(item, "resources")).Select(value => value.GetString()))), false);
+            conflicts.AddChoice(
+                new Conflict(Str(item, "file"), Str(item, "hash"), Str(item, "kind"),
+                    string.Join(", ", Items(Field(item, "resources")).Select(value => value.GetString()))),
+                locked: Str(item, "kind") is "related" or "unreadable");
+        reviewUpdated = refresh;
         step = 2;
-    });
+    }
 
     private void BindReviewedRuntime(Dictionary<string, object?> request)
     {

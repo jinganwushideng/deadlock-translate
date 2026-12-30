@@ -1,49 +1,36 @@
-// Shared by the full and Lite settings pages. Only the explicit preset changes
-// multiple fields. The user's per-feature engine choices remain in the draft.
+// Shared by the full and Lite settings pages. Presets only change the selected
+// shortcut profile. Service switches remain independently editable.
 function refreshChatProfile() {
     const read = (id: string) => $<HTMLInputElement>(id);
-    const only = read('modelOnly').checked;
-    const enter = read('outgoingHotkey').value.trim().toLowerCase() === 'enter';
-    const en = read('outgoingTargetLanguage').value === 'en';
-    const precise = read('codexEnabled').checked;
-    const active = only && enter;
-    $('chatPrecisionOptions').hidden = !active;
-    $('codexDetails').hidden = !active || !precise;
-    $('chatModeSummary').textContent = !enter
-        ? '按发送快捷键翻译，普通 Enter 由游戏处理。'
-        : (only ? 'Enter 用大模型 API 快译。' : 'Enter 使用当前发送引擎。') +
-          (only && precise && en ? 'Ctrl＋Enter 用 Codex 精翻中文，失败时尝试已配置的 API。'
-              : 'Ctrl＋Enter 与 Enter 使用同一引擎。') +
-          'Shift＋Enter 交给游戏处理。输入法选词时暂停拦截。';
-    $('codexTargetHint').hidden = en;
-    for (const key of ['mode', 'outgoingMode', 'buildTextMode', 'outgoingFallbackFast']) {
-        const control = document.getElementById(key);
-        if (!control) continue;
-        const row = control.closest('label');
-        if (row) row.hidden = only;
-    }
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>('[data-api-only]'))) el.hidden = !only;
-    const standard = document.getElementById('standardProviders');
-    if (standard) standard.hidden = only;
+    const codex = read('codexEnabled').checked;
+    const fallback = read('codexFallbackLlm').checked;
+    const outgoing = read('outgoingHotkey').value.trim() || 'LAlt+Space';
+    const codexHotkey = read('codexHotkey').value.trim() || 'LAlt+Space';
+    $('chatModeSummary').textContent = codex
+        ? `Codex CLI 使用 ${codexHotkey}，优先于普通发送 ${outgoing}。目标语言跟随发送设置。` +
+          (fallback ? 'CLI 失败时回退已配置的大模型。' : 'CLI 失败时保留原文并报错。')
+        : `普通发送使用 ${outgoing}。Codex CLI 未启用。`;
 }
 
-function setupChatProfile(setHotkey: (value: string) => void, refresh: () => void) {
+function setupChatProfile(setHotkey: (value: string) => void, setCodexHotkey: (value: string) => void, refresh: () => void) {
     const read = (id: string) => $<HTMLInputElement>(id);
-    async function preset(quick: boolean) {
+    async function preset(codex: boolean) {
         await stopRecording();
-        read('modelOnly').checked = quick;
-        read('codexEnabled').checked = quick;
-        if (quick) read('quickNoThinking').checked = true;
-        setHotkey(quick ? 'Enter' : 'LAlt+Space');
+        if (codex) {
+            read('codexEnabled').checked = true;
+            setCodexHotkey('LAlt+Space');
+            notice('已选择 Codex CLI 翻译。默认快捷键为左 Alt＋空格，目标语言跟随发送设置。');
+        } else {
+            read('codexEnabled').checked = false;
+            setHotkey('LAlt+Space');
+            notice('已恢复普通发送快捷键，Codex CLI 已关闭。');
+        }
         refreshChatProfile();
         refresh();
-        notice(quick
-            ? '已选择 Enter 快译。请确认发送翻译已开启，并在翻译服务中配置 API 密钥。'
-            : '已恢复左 Alt＋空格和之前的翻译引擎设置。');
     }
-    bind('chatEnterPreset', () => preset(true));
+    bind('chatCodexPreset', () => preset(true));
     bind('chatStandardPreset', () => preset(false));
-    for (const id of ['modelOnly', 'codexEnabled', 'outgoingHotkey', 'outgoingTargetLanguage']) {
+    for (const id of ['codexEnabled', 'codexFallbackLlm', 'outgoingHotkey', 'codexHotkey', 'outgoingTargetLanguage']) {
         $(id).addEventListener('change', () => { refreshChatProfile(); refresh(); });
     }
     bind('checkCodex', async () => {
@@ -53,7 +40,7 @@ function setupChatProfile(setHotkey: (value: string) => void, refresh: () => voi
             const result = await api('codex/status');
             status.textContent = result.available
                 ? '已找到 Codex CLI。检测只检查程序文件，未验证账号或调用模型。'
-                : '未找到 Codex CLI。请安装后重新检测。精翻暂时使用 API。';
+                : '未找到 Codex CLI。请安装后重新检测。';
         } catch {
             status.textContent = '无法连接本地后台，请确认同频正在运行。';
         }

@@ -1,6 +1,6 @@
 # 从源码构建
 
-开发分支的 [Enter 快译、Ctrl＋Enter 精翻与纯 API 设置](CHAT-TRANSLATION.md) 支持完整版和精简版，已有用户可以保留标准快捷键。
+[发送翻译与 Codex CLI 设置](CHAT-TRANSLATION.md) 适用于完整版和精简版。Codex CLI 默认关闭，升级后可继续使用原来的快捷键。
 
 ## 环境
 
@@ -143,7 +143,7 @@ API 配置诊断测试：`dotnet run --project tests/ApiConfigurationTests -c Re
 
 ## 气泡生命周期（0.6.18）
 
-运行 `node tests/bubble-lifecycle.test.cjs` 验证独立容器重建、原生父子树替换、标签删除/清空、过期气泡、晚到结果、面板复用与并发气泡。测试替身模拟最新版 MessageWrapper 层级，统计树访问，不能证明真实 Panorama 样式/淡出或 FPS。使用 Source 2 Viewer 检查本机当前气泡资源，不把解编译的游戏原始资源纳入公开源码/VPK。VPK 仍仅九个翻译资源。
+运行 `node tests/bubble-lifecycle.test.cjs` 验证独立容器重建、原生父子树替换、标签删除/清空、过期气泡、晚到结果、面板复用与并发气泡。测试替身模拟最新版 MessageWrapper 层级，统计树访问，不能证明真实 Panorama 样式/淡出或 FPS。使用 Source 2 Viewer 检查本机当前气泡资源，不把解编译的游戏原始资源纳入公开源码/VPK。完整版和精简版分别打包 24 项和 15 项资源。
 
 
 0.6.18 发送样式与统计补完的离线测试：`dotnet run --project tests/StyleMetricsTests -c Release`，以及设置页编译后 `node tests/outgoing-style-ui.test.cjs`。没有真实网络或游戏输入；语气数据不应进入 LogFields/导出摘要。英文大小写应始终在名称校验后处理，缓存保存规范译文，队列配置按入队快照。
@@ -233,3 +233,7 @@ dotnet run --project tests/ReceiveBurstTests -c Release
 ```
 
 本地 Windows 开发环境的 `scripts/release_gate.py` 为两版分别启动隔离后台并执行 `tests/packed-chat.cjs`。脚本从构建产物读取聊天脚本，用模拟面板输入中文，通过回环地址请求真实词条提示。检查覆盖连续输入、屏蔽单个别名、显示语言、开关、场景切换和配置同步。测试专用目录与端口由发版脚本创建，不能对正在使用的后台运行此测试。通过结果不代表已完成游戏实机验证。
+
+## 双版离线发布检查
+
+在 Windows 上把环境变量 CSDK_GAME 设为本机 Source 2 SDK 的 game 目录，其中需要有 bin/win64/resourcecompiler.exe、core 和 citadel/bin。准备好前文的 VPKEdit、Source 2 Viewer、本地游戏目录及项目依赖后执行 `python -B scripts/release_gate.py --output <新的检查目录>`。设置该变量后，脚本分别调用 build.ps1 编译两个版本的资源，核对 VPK 全部条目并解码聊天、设置和适用的出装脚本。默认使用离线测试，不启动游戏。没有设置 CSDK_GAME 时，历史增量构建仍依赖兼容的旧版资源，无法替代本次完整编译。

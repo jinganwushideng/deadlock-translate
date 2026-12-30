@@ -96,6 +96,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/install-safety.test.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/ysb-compat.test.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/native-vpk-identity.test.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/qol-compatibility.test.py

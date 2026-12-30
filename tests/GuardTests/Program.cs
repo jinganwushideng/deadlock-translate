@@ -93,7 +93,8 @@ var peerText = await Receive("Got it", "收到");
 Check(peerText.Stage == "quality" && peerText.Text == "收到", "B01 teammate treated as a real incoming message");
 using var roster = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root, "src", "Bridge", "data", "hero-correction.json")));
 int heroCases = 0, heroMissed = 0;
-foreach (var row in roster.RootElement.GetProperty("heroes").EnumerateArray())
+var correctionHeroes = roster.RootElement.GetProperty("heroes");
+foreach (var row in correctionHeroes.EnumerateArray())
 {
     var zh = row.GetProperty("chinese").GetString(); var en = row.GetProperty("english").GetString();
     foreach (var sentence in new[] { zh + "没大", en + "没大", "打" + en, "先不要冲" + en + "，等我们所有人都活了再上", en + " has no ult" })
@@ -103,7 +104,8 @@ foreach (var row in roster.RootElement.GetProperty("heroes").EnumerateArray())
         heroCases++; if (actual != expectedChinese) heroMissed++;
     }
 }
-Check(heroCases == 210 && heroMissed == 0, "B04 heroes " + (heroCases - heroMissed) + "/" + heroCases);
+Check(correctionHeroes.GetArrayLength() >= 44 && heroCases == correctionHeroes.GetArrayLength() * 5 && heroMissed == 0,
+    "B04 heroes " + (heroCases - heroMissed) + "/" + heroCases);
 foreach (var phrase in new[] { "先撤退", "快逃🚀", "打Mid Boss", "等我CD", "大招CD", "他们在打boss", "来gank", "来拿buff", "別來，Abrams沒大", "我去中路@SuperPlayer", "快撤 https://example.com", "他们来了ㅋㅋ", "别急 ｗｗｗ", "打Ｍｏ ＆ Ｋｒｉｌｌ", "先不要冲Deadman Danny，等我们所有人都活了再上" })
 {
     var count = mock.Calls; var r = await Receive(phrase, "这是中文");
@@ -113,7 +115,7 @@ foreach (var phrase in new[] { "go 中", "别打，wait", "他们要跑，chase"
 {
     Check(!TranslationLanguages.SkipChineseIncoming(phrase, settings), "B04 keep foreign content " + phrase);
 }
-Check(!TranslationLanguages.SkipChineseIncoming("先撤", settings with { IncomingSkipChinese = false }), "B04 opt out retained");
+Check(TranslationLanguages.SkipChineseIncoming("先撤", settings with { IncomingSkipChinese = false }), "B04 pure Chinese remains skipped when mixed-language opt-in is off");
 Check(!TranslationLanguages.SkipChineseIncoming("先撤", settings with { IncomingTargetLanguage = "en" }), "B04 target English retained");
 foreach (var sentence in new[] { "Enemy is on the roof", "hold position", "hello fine" })
 {

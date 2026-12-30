@@ -161,13 +161,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$taskRuntimeFolder\Mana
 Steam 库 → Deadlock → 右键属性 → 通用 → 启动选项。内容是 **实际 EXE 绝对路径**：
 
 ```text
-"D:\DeadlockTranslate\DeadlockTranslate-0.6.3\DeadlockTranslate.exe" --steam-game %command%
+"D:\DeadlockTranslate\DeadlockTranslate-0.6.3\DeadlockTranslate.exe" --steam-game %command% -condebug
 ```
 
-有普通参数时放在后面，例如：
+保留原有游戏参数，在末尾补一份 -condebug 供游戏记录本地日志。已有这个参数时无需重复添加。
 
 ```text
-"D:\DeadlockTranslate\DeadlockTranslate-0.6.3\DeadlockTranslate.exe" --steam-game %command% -novid -dev
+"D:\DeadlockTranslate\DeadlockTranslate-0.6.3\DeadlockTranslate.exe" --steam-game %command% -novid -dev -condebug
 ```
 
 - 引号只包住 EXE 路径，使用英文双引号；不能把整条命令都放进引号。

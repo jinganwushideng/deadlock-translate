@@ -18,7 +18,8 @@ public sealed partial class Terms
         public readonly OutgoingTerm[] Outgoing;
         public readonly Dictionary<string, Term> Canonical;
         public readonly ILookup<char, Term> DraftCandidates;
-        public readonly HashSet<string> ItemAliases;
+        public readonly HashSet<string> ItemAliases, HeroCallouts;
+        public readonly ILookup<char, string> CalloutStarts, CalloutEnds;
         public readonly ILookup<char, string> ItemStarts, ItemEnds, HeroStarts;
         public readonly Lazy<HeroNameCorrection.ProtectionIndex> Protection;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Regex> patterns = new(StringComparer.OrdinalIgnoreCase);
@@ -52,7 +53,7 @@ public sealed partial class Terms
                 .GroupBy(t => t.English, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.FirstOrDefault(t => t.Source.Equals(g.Key, StringComparison.OrdinalIgnoreCase)) ?? g.First(),
                 StringComparer.OrdinalIgnoreCase);
-            ItemAliases = Items.Where(t => t.OutgoingStandalone && t.Kind == "name" && !HeroNameCorrection.IsCanonical(t.English))
+            ItemAliases = Items.Where(t => t.OutgoingStandalone && t.Kind == "name" && HeroNameCorrection.LocalizedName(t.English) == null)
                 .Select(t => t.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // A full name, a shorthand and its English spelling can all be the other
             // end of a counterplay relation. Never use a hero as an equipment anchor.
@@ -64,13 +65,24 @@ public sealed partial class Terms
             ItemEnds = names.ToLookup(s => DraftInitial(s[^1]));
             HeroStarts = Outgoing.Where(t => t.Chinese.Length >= 2 && !t.Ambiguous && HeroNameCorrection.IsCanonical(t.English))
                 .ToLookup(t => DraftInitial(t.Chinese[0]), t => t.Chinese);
-            DraftCandidates = Items.Where(t => t.English.Length > 0)
-                .Concat(Outgoing.Where(t => !Exact.ContainsKey(t.Chinese))
-                .Select(t => Canonical[t.English] with { Source = t.Chinese, Ambiguous = t.Ambiguous, OutgoingStandalone = false }))
-                .ToLookup(t => DraftInitial(t.Source[0]));
+            var candidates = Items.Where(t => t.English.Length > 0)
+                .Concat(Outgoing.Where(t => !Exact.ContainsKey(t.Chinese)).Select(OutgoingCandidate)).ToArray();
+            DraftCandidates = candidates.ToLookup(t => DraftInitial(t.Source[0]));
+            // A complete hero name addresses a teammate even if the word also
+            // has an everyday meaning. Do not transfer that privilege to 7/gt.
+            HeroCallouts = candidates.Where(t => t.Kind == "name" &&
+                    HeroNameCorrection.LocalizedName(t.English) is { } zh &&
+                    (!t.Ambiguous || t.OutgoingStandalone || t.Source == zh ||
+                        t.Source.Equals(t.English, StringComparison.OrdinalIgnoreCase)))
+                .Select(t => t.Source).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            CalloutStarts = HeroCallouts.ToLookup(s => DraftInitial(s[0]));
+            CalloutEnds = HeroCallouts.ToLookup(s => DraftInitial(s[^1]));
             // Even a muted nickname must be shielded from fuzzy hero correction.
             Protection = new(() => new HeroNameCorrection.ProtectionIndex(AllItems));
         }
+        public Term OutgoingCandidate(OutgoingTerm name) =>
+            Exact.TryGetValue(name.Chinese, out var direct) && direct.Kind == "name" && direct.English == name.English
+                ? direct : new Term(name.Chinese, name.Chinese, name.English, "name", name.Ambiguous);
         // The keys come from the snapshot's validated entries and the fixed hero catalog.
         // Avoid the process-wide 15-regex cache thrashing on messages with many names.
         public Regex Matcher(string source) => patterns.GetOrAdd(source, s => new Regex(Pattern(s), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50)));

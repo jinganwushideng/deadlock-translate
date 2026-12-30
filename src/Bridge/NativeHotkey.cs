@@ -62,14 +62,14 @@ public sealed class NativeHotkey : IDisposable {
     private readonly HotkeyNoiseSummary noise=new();
     private readonly HotkeyRecorder recorder;
     private volatile bool settingsOpen;private long lastSettingsSeen;
-    private HotkeyChord binding;private volatile bool outgoingEnabled,chatOpen,stopping,versionedCapture;
+    private HotkeyChord binding;private HotkeyChord codexBinding;private volatile bool outgoingEnabled,codexEnabled,chatOpen,stopping,versionedCapture;
     private IntPtr hook;private uint threadId;private long lastSeen,sequence,triggerAt,acknowledged,ackTimeouts,rejected,reinitialized,testDetected,testUntil,lastRejectedAt,foregroundAt;
     private long lastTimedOut;private int installError,foregroundBusy,reinitializePending;
     private volatile uint foregroundPid;private volatile bool foregroundGame,foregroundBrowser;private bool? gameElevated,gameSameUser;private readonly bool? backendElevated;
     private long lastTestUtcTicks;private string? lastRejection;
     public bool Available=>Volatile.Read(ref hook)!=IntPtr.Zero&&thread.IsAlive;
     public NativeHotkey(ConfigStore config,DiagnosticLog? log=null){
-        this.config=config;this.log=log;binding=HotkeyChord.ParseSend(config.Current.OutgoingHotkey);outgoingEnabled=config.Current.OutgoingEnabled;backendElevated=Elevated((uint)Environment.ProcessId);
+        this.config=config;this.log=log;binding=HotkeyChord.ParseSend(config.Current.OutgoingHotkey);codexBinding=HotkeyChord.ParseSend(config.Current.CodexHotkey);codexEnabled=config.Current.CodexEnabled;outgoingEnabled=config.Current.OutgoingEnabled;backendElevated=Elevated((uint)Environment.ProcessId);
         recorder=new(view=>log?.Record("hotkey",LogKind.HotkeyRecordingFinished,new(Stage:"recording",Reason:view.State=="expired"?LogReason.Timeout:view.State=="failed"?LogReason.Other:LogReason.None,Binding:view.State=="completed"?view.Binding:null,Flag:view.State=="completed")));
         if(!BuildInfo.IsLite)Dictation = new(() => Languages.Current);
         Dictation?.Configure(config.Current);
@@ -79,8 +79,8 @@ public sealed class NativeHotkey : IDisposable {
     private Settings? registeredSettings;
     private readonly object configurationGate=new();
     private void Configure(){lock(configurationGate){var settings=config.Current;var old=registeredSettings;Hints.Configure(settings);Languages.Configure(settings);Dictation?.Configure(settings);
-        if(old!=null&&old.OutgoingHotkey==settings.OutgoingHotkey&&old.OutgoingEnabled==settings.OutgoingEnabled&&old.QuickMessages.SequenceEqual(settings.QuickMessages))return;
-        registeredSettings=settings;Volatile.Write(ref binding,HotkeyChord.ParseSend(settings.OutgoingHotkey));outgoingEnabled=settings.OutgoingEnabled;quick.Configure(settings);Reinitialize();}}
+        if(old!=null&&old.OutgoingHotkey==settings.OutgoingHotkey&&old.CodexHotkey==settings.CodexHotkey&&old.CodexEnabled==settings.CodexEnabled&&old.OutgoingEnabled==settings.OutgoingEnabled&&old.QuickMessages.SequenceEqual(settings.QuickMessages))return;
+        registeredSettings=settings;Volatile.Write(ref binding,HotkeyChord.ParseSend(settings.OutgoingHotkey));Volatile.Write(ref codexBinding,HotkeyChord.ParseSend(settings.CodexHotkey));codexEnabled=settings.CodexEnabled;outgoingEnabled=settings.OutgoingEnabled;quick.Configure(settings);Reinitialize();}}
     public void UpdateQuickSession(string session,bool compatible,string channel){quick.Session(session,compatible,channel);Languages.Session(session);versionedCapture=compatible;}
     public QuickMessage[] TakeQuickMessages(string session)=>quick.Take(session,Environment.TickCount64);
     public void UpdateFocus(bool open){var previous=chatOpen;chatOpen=open;Interlocked.Exchange(ref lastSeen,Environment.TickCount64);if(open&&!previous)Reinitialize();}
@@ -139,7 +139,7 @@ public sealed class NativeHotkey : IDisposable {
         if(code<0||l==IntPtr.Zero)return CallNextHookEx(hook,code,w,l);
         try{
             var key=Marshal.ReadInt32(l);var scan=Marshal.ReadInt32(l,4);var flags=Marshal.ReadInt32(l,8);var message=w.ToInt32();var down=message is 0x100 or 0x104;var up=message is 0x101 or 0x105;
-            var now=Environment.TickCount64;var b=Volatile.Read(ref binding);
+            var now=Environment.TickCount64;var b=Volatile.Read(ref binding);var c=Volatile.Read(ref codexBinding);
             var foregroundWindow=GetForegroundWindow();GetWindowThreadProcessId(foregroundWindow,out var currentPid);
             var record=recorder.Process(key,scan,flags,down,up,now,foregroundWindow,SettingsFresh(now));
             if(record.BlockSending||record.Suppress){keys.Process(b,key,scan,flags,down,up,new(false,false,false,false,false,false));quick.Process(key,scan,flags,down,up,now,false);Languages.Process(key,flags,down,up,keys.Held,false);var voiceRelease=Dictation?.Process(key,flags,down,up,keys.Held,false)==true;return record.Suppress||voiceRelease?(IntPtr)1:CallNextHookEx(hook,code,w,l);}
@@ -150,15 +150,20 @@ public sealed class NativeHotkey : IDisposable {
                 if(ticket>0)Languages.Capture(Interlocked.Increment(ref eventSequence),DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),key-48,ticket);
                 return (IntPtr)1;
             }
-            if(Dictation?.Process(key,flags,down,up,keys.Held,game&&!settings&&!test&&keys.SwallowedKey==0)==true)return (IntPtr)1;
-            if(Languages.Process(key,flags,down,up,keys.Held,versionedCapture&&keys.SwallowedKey==0&&!quick.HasSuppressedKey&&outgoingEnabled&&game&&!settings&&!test&&AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen))))return (IntPtr)1;
-            if(quick.Process(key,scan,flags,down,up,now,outgoingEnabled&&game&&!chatOpen&&!settings&&!test&&AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen))))return (IntPtr)1;
-            var decision=keys.Process(b,key,scan,flags,down,up,new(outgoingEnabled,chatOpen,AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen)),game&&!settings,testAllowed,test,game && key==13 && ime?.Active(foregroundWindow,now)==true));
-            if(decision.Action==HotkeyAction.Trigger){if(!versionedCapture)chatOpen=false;Interlocked.Exchange(ref triggerAt,now);var seq=Interlocked.Increment(ref eventSequence);Interlocked.Exchange(ref sequence,seq);Languages.Capture(seq,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),preciseSend:decision.Codex,guarded:b.Canonical=="Enter");log?.Record("hotkey",LogKind.HotkeyTriggered,new(Binding:decision.Codex?"Ctrl+Enter":b.Canonical));return (IntPtr)1;}
+            // A settings-window focus switch can happen between two low-level
+            // hook callbacks.  Re-read the physical modifiers immediately
+            // before evaluating the main key so a missed Alt key-up/down cannot
+            // strand the sender in ModifiersMismatch until the next reinstall.
+            if(down && (key==b.VirtualKey || key==c.VirtualKey)) keys.ResyncModifiers(ReadModifiers());
+            var decision=keys.Process(b,c,codexEnabled,key,scan,flags,down,up,new(outgoingEnabled,chatOpen,AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen)),game&&!settings,testAllowed,test,game && key==13 && ime?.Active(foregroundWindow,now)==true));
+            if(decision.Action==HotkeyAction.Trigger){if(!versionedCapture)chatOpen=false;Interlocked.Exchange(ref triggerAt,now);var seq=Interlocked.Increment(ref eventSequence);Interlocked.Exchange(ref sequence,seq);Languages.Capture(seq,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),preciseSend:decision.Codex,guarded:(decision.Codex?c:b).Canonical=="Enter");log?.Record("hotkey",LogKind.HotkeyTriggered,new(Binding:decision.Codex?c.Canonical:b.Canonical));return (IntPtr)1;}
             if(decision.Action==HotkeyAction.Test){Interlocked.Increment(ref testDetected);Interlocked.Exchange(ref lastTestUtcTicks,DateTime.UtcNow.Ticks);log?.Record("hotkey",LogKind.HotkeyTest,new(Binding:b.Canonical));return (IntPtr)1;}
             if(decision.Action==HotkeyAction.Suppress)return (IntPtr)1;
             if(game&&down&&key==b.VirtualKey&&HotkeyNoiseSummary.IsNoise(decision.Reason,keys.Held,chatOpen))noise.Observe(decision.Reason,now);
             else if(game&&down&&key==b.VirtualKey&&decision.Reason!=LogReason.None&&now-Interlocked.Read(ref lastRejectedAt)>1000){Interlocked.Exchange(ref lastRejectedAt,now);Interlocked.Increment(ref rejected);Volatile.Write(ref lastRejection,decision.Reason.ToString());log?.Record("hotkey",LogKind.HotkeyRejected,new(Reason:decision.Reason,Binding:b.Canonical));}
+            if(Languages.Process(key,flags,down,up,keys.Held,versionedCapture&&keys.SwallowedKey==0&&!quick.HasSuppressedKey&&outgoingEnabled&&game&&!settings&&!test&&AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen))))return (IntPtr)1;
+            if(quick.Process(key,scan,flags,down,up,now,outgoingEnabled&&game&&!chatOpen&&!settings&&!test&&AllowsCapture(true,true,now,Interlocked.Read(ref lastSeen))))return (IntPtr)1;
+            if(Dictation?.Process(key,flags,down,up,keys.Held,game&&!settings&&!test&&keys.SwallowedKey==0)==true)return (IntPtr)1;
         }catch{}
         return CallNextHookEx(hook,code,w,l);
     }

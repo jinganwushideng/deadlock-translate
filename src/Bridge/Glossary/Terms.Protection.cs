@@ -4,6 +4,11 @@ namespace DeadlockTranslate;
 
 public sealed partial class Terms
 {
+    private bool ControllerAlias(Term term, bool inputDevices) => inputDevices && term.Kind=="name"
+        && (term.English=="Mo & Krill" || term.English=="Armor Piercer")
+        && term.Source.ToLowerInvariant() is "m&k" or "mnk" or "m+k" or "mkb" or "m & k"
+        && defaultTerms.TryGetValue(term.Source,out var stock) && stock==term;
+
     public (string Text, Dictionary<string, string> Map) Protect(string text, bool bilingual, bool resolveContext = false, bool namesOnly = false, bool chinese = true)
     {
         var p = Prepare(text, bilingual, resolveContext, namesOnly, chinese);
@@ -29,7 +34,7 @@ public sealed partial class Terms
         // Protect against the original text: converting 狼女 to ambiguous "Silver" first
         // would lose the certainty supplied by that nickname. Include Chinese canonical names.
         return Match(text, snapshot)
-            .Concat(MatchOutgoing(text, snapshot).Select(t => new Term(t.Chinese, t.Chinese, t.English, "name", t.Ambiguous)))
+            .Concat(MatchOutgoing(text, snapshot).Select(snapshot.OutgoingCandidate))
             .DistinctBy(t => t.Source, StringComparer.OrdinalIgnoreCase).OrderByDescending(t => t.Source.Length).ToArray();
     }
 
@@ -47,27 +52,30 @@ public sealed partial class Terms
         TermSelection? selection = null)
     {
         bool inputDevices = IsInputDeviceChat(text);
-        bool controllerAlias(Term term) => inputDevices && term.Kind=="name"
-            && (term.English=="Mo & Krill" || term.English=="Armor Piercer")
-            && term.Source.ToLowerInvariant() is "m&k" or "mnk" or "m+k" or "mkb" or "m & k"
-            && defaultTerms.TryGetValue(term.Source,out var stock) && stock==term;
+        bool controllerAlias(Term term) => ControllerAlias(term, inputDevices);
         var map = new Dictionary<string, string>();
         var preview = new List<TermMatchPreview>();
         var spans = new List<(int Start, int Length, Term Term)>();
-        foreach (var t in matched)
+        var identifiers = outgoing ? DraftIdentifiers.Matches(text) : null;
+        bool IsIdentifier(Match match) => identifiers != null &&
+            identifiers.Any(m => match.Index < m.Index + m.Length && m.Index < match.Index + match.Length);
+        // Mirror the draft's personal-override priority while preserving the
+        // existing longest-first order among candidates of the same priority.
+        var ordered = outgoing ? matched.OrderByDescending(t => IsPersonal(snapshot, t)).AsEnumerable() : matched;
+        foreach (var t in ordered)
         {
             if (controllerAlias(t)) continue;
             foreach (Match match in snapshot.Matcher(t.Source).Matches(text))
             {
+                if (IsIdentifier(match)) continue;
                 var itemAlias = outgoing && snapshot.ItemAliases.Contains(t.Source);
                 if (itemAlias && !ItemCallout(snapshot, text, match.Index, match.Length)) continue;
-                var standalone = itemAlias || outgoing && (IsStandalone(t, text, match.Index, match.Length) ||
-                    t.OutgoingStandalone && HeroNameCorrection.HasLoadoutContext(text.AsSpan(match.Index + match.Length), snapshot.Protection, false));
                 var hintOnly = namesOnly && (t.Kind != "name" || outgoing && string.IsNullOrWhiteSpace(t.English));
                 var action = spans.Any(s => match.Index < s.Start + s.Length && match.Index + match.Length > s.Start)
                     ? "overlap"
                 :
-                hintOnly ? "hint" : t.Ambiguous && (!resolveContext || t.Kind != "name" || !standalone && !HasGameContextAt(text, match.Index, match.Length)) ? "ambiguous" : "protected";
+                hintOnly ? "hint" : t.Ambiguous && (!resolveContext || t.Kind != "name" ||
+                    !itemAlias && !ResolvesAmbiguity(snapshot, t, text, match.Index, match.Length, outgoing)) ? "ambiguous" : "protected";
                 if (collectPreview && preview.Count < 120) preview.Add(new(t.Source, t.Target, Display(t, bilingual, chinese), action, match.Index, match.Length));
                 if (action != "protected") continue;
                 spans.Add((match.Index, match.Length, t));
@@ -101,7 +109,7 @@ public sealed partial class Terms
         output.Append(text, end, text.Length - end);
         // Resolved names are already in current/requiredNames. Only uncovered phrases
         // and unresolved ambiguities need model hints; never hint a shorter overlapping name.
-        var hints = matched.Where(t => !controllerAlias(t) && (!outgoing || !snapshot.ItemAliases.Contains(t.Source)) && selection?.Disabled(t.English) != true && snapshot.Matcher(t.Source).Matches(text).Any(m => !spans.Any(s => m.Index >= s.Start && m.Index + m.Length <= s.Start + s.Length))).ToArray();
+        var hints = matched.Where(t => !controllerAlias(t) && (!outgoing || !snapshot.ItemAliases.Contains(t.Source)) && selection?.Disabled(t.English) != true && snapshot.Matcher(t.Source).Matches(text).Any(m => !IsIdentifier(m) && !spans.Any(s => m.Index >= s.Start && m.Index + m.Length <= s.Start + s.Length))).ToArray();
         return new(output.ToString(), map, hints, snapshot.Revision, preview.ToArray());
     }
     private static readonly Regex TokenMatcher = new(@"DL\s*TERM\s*(\d+)\s*X", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));

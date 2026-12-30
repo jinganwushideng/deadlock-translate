@@ -1,6 +1,6 @@
 {
-  "version": "0.7.8.1",
-  "liteVersion": "0.1.4.1",
+  "version": "0.7.9",
+  "liteVersion": "0.1.5",
   "chatPipelineFix": "native-parent-size-nudge",
-  "featureRevision": "translation-profiles-and-tactical-chat"
+  "featureRevision": "chat-profiles-hero-preview-and-installer-refresh"
 }

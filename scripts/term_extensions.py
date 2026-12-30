@@ -33,7 +33,7 @@ ALIASES = {
     'Graves': ['darcy', 'darcy graves', 'necro', 'ghoul girl', '死灵女', '墓女', 'грейвса'],
     'Holliday': ['holli', 'holiday', 'astro', 'doc holliday', 'cowgirl', 'lasso girl', '牛仔女', '女警长', '套索女', 'холидей'],
     'Mina': ['mina ha', 'vampire girl', 'umbrella girl', '撑伞女', '吸血鬼大小姐', 'мины'],
-    'Paige': ['bookworm', 'book girl', 'storyteller', 'dragon girl', '书妹', '读书妹', 'пейдж'],
+    'Paige': ['peggy', 'bookworm', 'book girl', 'storyteller', 'dragon girl', '书妹', '读书妹', '书虫', '奶妈', 'пейдж'],
     'Raven': ['umbrella guy', 'russian spy', 'bird guy', '乌鸦男', '特工男', 'ворона'],
     'Rem': ['sleepy boy', 'pillow guy', 'lil helpers', '枕头娃', '小睡神', 'дрёма'],
     'Sinclair': ['the magnificent sinclair', 'bunny guy', 'hex guy', 'magician', '魔术师', '兔子魔术师', '变兔男', 'синклер'],
@@ -46,6 +46,14 @@ ALIASES = {
     # Supplied by players; canonical spelling/translation still comes from game resources.
     # Silver is localized as 西尔芙 in this build; 希尔芙 is accepted as an alternate spelling.
     'Silver': ['lila', 'lila silver', '狼女', '希尔芙', '希爾芙', '西尔芙', '西爾芙', 'wolf girl', 'wolf-girl', 'wolfgirl', 'wolf', 'werewolf', 'сильвера', 'сильверу', 'сильвером', 'волчица', 'волчицы', 'волчицу', 'волчице', 'волчицей', 'оборотень', 'оборотня'],
+    # Hero Labs experimental heroes. Keep the Chinese nicknames useful for
+    # outgoing game chat while the ordinary nouns remain context-gated below.
+    'Baba': ['奶奶', '婆婆', 'Baba Yaga'],
+    'Violet': ['阿紫', '啊紫', '画家', '神笔'],
+    'Nurse Harrow': ['Harrow', 'Nurse', '护士', '骇瑞护士', '亥瑞护士', '亥芮护士'],
+    'Rat King': ['Ratking', '鼠鼠', '老鼠', '鼠王'],
+    'Deadman Danny': ['Danny', '丹尼', '飞行员'],
+    'Solomon': ['棋手', '下棋哥'],
     # 武器系装备（Weapon）
     'High-Velocity Rounds': ['hvr', 'hvm', 'high velocity', '高速弹匣'],
     'Close Quarters': ['cq', 'close quarter'],
@@ -166,6 +174,7 @@ AMBIGUOUS_ALIASES = {
     'necro', 'cowgirl', 'bookworm', 'storyteller', 'lila', 'magician',
     'pest control', 'exterminator', 'priest', '神父', 'vic', 'frankenstein',
     '缝合怪', 'kali', 'snake', 'snek', 'wreck', 'wolf', 'werewolf',
+    '奶奶', '婆婆', '护士', '鼠鼠', '老鼠',
     'волчица', 'волчицы', 'волчицу', 'волчице', 'волчицей', 'оборотень', 'оборотня',
     # 装备歧义简称 / MOBA 类比 / 常见日常词
     '地鼠', '鼹鼠', '老头弓', '大锤',
@@ -250,8 +259,21 @@ for item,group in ITEM_CALLOUTS.items():
     existing.extend(a for a in group if a not in existing)
 AMBIGUOUS_ALIASES.update(STANDALONE_ITEM_ALIASES)
 
-# Confirmed by players. In outgoing chat a message containing only the nickname is a callout.
-STANDALONE_HERO_ALIASES = {'女巫', '警长', '警長', '刀姐', '门卫'}
+# Shared by exact chat protection and model hints. Search tags can point to
+# multiple heroes (e.g. 奶奶), so never import the game's search field wholesale.
+ALIASES['Ivy'].append('石像鬼妹')
+ALIASES['Viscous'].extend(['黏液人', '粘液人', '绿球', '绿泥'])
+
+# A nickname on its own can address a teammate. It remains ambiguous in prose.
+# Keep numerical and overloaded abbreviations (7, gt, lady, etc.) contextual.
+STANDALONE_HERO_ALIASES = {
+    '女巫', '警长', '警長', '刀姐', '门卫', '暗影', '守望者', '警察', '弓箭手',
+    '老头弓', '鼹鼠', '地鼠', '双雄', '黏液', '教授', '手提箱', '飞机头', '机器人',
+    '睡魔', '摔跤手', '剑客', '山羊', '独角兽', '流浪汉', '鱼人', '门童', '神父', '缝合怪',
+    'peggy', 'bookworm', '书虫', '奶妈', '婆婆', '阿紫', '啊紫', '画家', '神笔',
+    'Nurse', '护士', '鼠王', '鼠鼠', '老鼠', 'Danny', '丹尼', '飞行员', '棋手', '下棋哥',
+    '石像鬼妹', '黏液人', '粘液人', '绿球', '绿泥', '亥瑞护士',
+}
 AMBIGUOUS_ALIASES.update(STANDALONE_HERO_ALIASES)
 
 # Preferred historical Chinese name first, then alternate spellings. These are

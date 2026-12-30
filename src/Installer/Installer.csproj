@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
-    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>DeadlockTranslate-Setup</AssemblyName><Version>0.7.8.1</Version>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>DeadlockTranslate-Setup</AssemblyName><Version>0.7.9</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest><EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Art/scene*.png" LogicalName="story/%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="InstallerTests" />
     <InternalsVisibleTo Include="FirstSetupBridgeTests" />
     <Compile Include="../Bridge/GameLogSnapshot.cs" Link="GameLogSnapshot.cs" />

@@ -7,11 +7,26 @@ let nativeBackgroundAvailable=inGame&&new URLSearchParams(location.search).get('
 function backgroundSuffix(){return nativeBackgroundAvailable?':background:'+((window.DltSettingsBackground?.mode())||'static'):'';}
 function refreshSettingsBackground(){window.DltSettingsBackground?.apply($<HTMLSelectElement>('settingsBackgroundMode').value||'static',{nativeAvailable:inGame&&nativeBackgroundAvailable});}
 let gameRecoveryUntil=0,surfaceProbeUntil=0,surfaceProbeSequence=0;
-function publishSettingsState(state:'ready'|'offline'|'error'|'reconnect'){if(settingsReloadRequested)return;if(state==='ready'&&Date.now()<gameRecoveryUntil)return;if(state==='reconnect')gameRecoveryUntil=Date.now()+1200;if(inGame&&!settingsClosing){if(nativeEditorSession?.id)publishNativeGeometry(true);else document.title='DLTSETTINGS:'+(surfaceProbeUntil>Date.now()&&state==='ready'?'surfaceprobe:'+surfaceProbeSequence:state+':'+(++settingsSignal))+backgroundSuffix()+saveSuffix()+windowLoadSuffix();}}
+function publishSettingsState(state:'ready'|'offline'|'error'|'reconnect'){
+ if(settingsReloadRequested||!inGame||settingsClosing)return;
+ if(state==='ready'&&Date.now()<gameRecoveryUntil)return;
+ if(state==='reconnect')gameRecoveryUntil=Date.now()+1200;
+ if(nativeEditorSession?.id){publishNativeGeometry();return;}
+ const suffix=backgroundSuffix()+saveSuffix()+windowLoadSuffix();
+ if(surfaceProbeUntil>Date.now()&&state==='ready'){
+  const probe='DLTSETTINGS:surfaceprobe:'+surfaceProbeSequence+suffix;
+  if(document.title!==probe)document.title=probe;
+  return;
+ }
+ // The inline editor owns the title while open. Compare the actual title
+ // so cancelling an edit restores ready even when the saved state is unchanged.
+ const prefix='DLTSETTINGS:'+state+':';
+ if(document.title!==prefix+settingsSignal+suffix)document.title=prefix+(++settingsSignal)+suffix;
+}
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 type ModelProfile='common'|'incoming'|'outgoing';
 let activeModelProfile:ModelProfile='common';
-const fields=['modelOnly','quickNoThinking','codexEnabled','codexModel','voiceInputEnabled','voiceInputTeamKey','voiceInputAllKey','voiceInputTranslateKey','voiceInputChannelKey','voiceInputDevice','voiceInputLanguage','deepSeekCostPopup','buildTextAutoEnabled','buildTextContextChars','buildTextMaxTokens','buildTextMode','buildTextTargetLanguage','buildTextCustomLanguage','buildTextCustomLanguageCode','buildTextFastProvider','buildTextModel','buildTextThinking','settingsBackgroundMode','llmKeepAliveEnabled','llmKeepAliveSeconds','llmIndependentProfiles','incomingModel','outgoingModel','incomingThinking','outgoingThinking','outgoingSeparateBilingual','outgoingSplitLong','incomingTone','incomingCustomTone','incomingShowOwnTranslations','incomingShowHeroName','incomingShowAccountName','incomingHeroNamePosition','incomingOpacity','incomingFeedWidth','incomingFeedPosition','incomingFeedOffsetX','incomingFeedOffsetY','incomingDisplayMode','incomingFeedSeconds','incomingFeedLines','incomingTargetLanguage','incomingSkipChinese','incomingCustomLanguage','incomingCustomLanguageCode','outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','enabled','incomingScope','mode','fastProvider','azureRegion','llmPreset','llmCustomBaseUrl','llmCustomModel','llmCustomIncomingModel','llmCustomOutgoingModel','llmCustomBuildTextModel','llmBaseUrl','model','llmMaxTokens','llmThinkingEnabled','llmThinkingApi','llmStreaming','outgoingUseContext','outgoingContextCount','outgoingContextSeconds','fontSize','bilingualNames','chineseNameStyle','heroNameCorrection','scanIntervalMs','llmConcurrency','fastConcurrency','outgoingConcurrency','outgoingQueueLimit','fastTimeoutSeconds','llmTimeoutSeconds','transport','outgoingEnabled','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier','outgoingHotkey','reserveSendSlot','outgoingMode','outgoingDisplayMode','outgoingTone','outgoingCustomTone','outgoingEnglishCase','outgoingTimeoutSeconds','outgoingFallbackFast'];
+const fields=['modelOnly','codexEnabled','codexModel','codexHotkey','codexFallbackLlm','voiceInputEnabled','voiceInputTeamKey','voiceInputAllKey','voiceInputTranslateKey','voiceInputChannelKey','voiceInputDevice','voiceInputLanguage','deepSeekCostPopup','buildTextAutoEnabled','buildTextContextChars','buildTextMaxTokens','buildTextMode','buildTextTargetLanguage','buildTextCustomLanguage','buildTextCustomLanguageCode','buildTextFastProvider','buildTextModel','buildTextThinking','settingsBackgroundMode','llmKeepAliveEnabled','llmKeepAliveSeconds','llmIndependentProfiles','incomingModel','outgoingModel','incomingThinking','outgoingThinking','outgoingSeparateBilingual','outgoingSplitLong','incomingTone','incomingCustomTone','incomingShowOwnTranslations','incomingShowHeroName','incomingShowAccountName','incomingHeroNamePosition','incomingOpacity','incomingFeedWidth','incomingFeedPosition','incomingFeedOffsetX','incomingFeedOffsetY','incomingDisplayMode','incomingFeedSeconds','incomingFeedLines','incomingTargetLanguage','incomingSkipChinese','incomingCustomLanguage','incomingCustomLanguageCode','outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','enabled','incomingScope','mode','fastProvider','azureRegion','llmPreset','llmCustomBaseUrl','llmCustomModel','llmCustomIncomingModel','llmCustomOutgoingModel','llmCustomBuildTextModel','llmBaseUrl','model','llmMaxTokens','llmThinkingEnabled','llmThinkingApi','llmStreaming','outgoingUseContext','outgoingContextCount','outgoingContextSeconds','fontSize','bilingualNames','chineseNameStyle','heroNameCorrection','scanIntervalMs','llmConcurrency','fastConcurrency','outgoingConcurrency','outgoingQueueLimit','fastTimeoutSeconds','llmTimeoutSeconds','transport','outgoingEnabled','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier','outgoingHotkey','reserveSendSlot','outgoingMode','outgoingDisplayMode','outgoingTone','outgoingCustomTone','outgoingEnglishCase','outgoingTimeoutSeconds','outgoingFallbackFast'];
 type QuickMessage={id:string,text:string,hotkey:string,channel:string,enabled:boolean};
 let quickMessages:QuickMessage[]=[];
 type LanguageBinding={id:string,language:string,name:string,code:string,hotkey:string,enabled:boolean};
@@ -90,7 +105,7 @@ $('llmBaseUrl').addEventListener('input',()=>{
 bind('deepseekGetKey',async()=>{
  await api('providers/deepseek/key','POST',{});notice('已在系统默认浏览器打开 DeepSeek 平台。');
 });
-function loadFields(data:any){resetPresetModels();current={modelOnly:false,quickNoThinking:true,codexEnabled:false,codexModel:"",voiceInputEnabled:false,voiceInputTeamKey:'',voiceInputAllKey:'',voiceInputTranslateKey:'',voiceInputChannelKey:'',voiceInputDevice:'',voiceInputLanguage:'zh',deepSeekCostPopup:true,llmPreset:'auto',llmCustomBaseUrl:'',llmCustomModel:'',llmCustomIncomingModel:'',llmCustomOutgoingModel:'',llmCustomBuildTextModel:'',llmBaseUrl:DEEPSEEK_URL,model:'deepseek-flash',buildTextAutoEnabled:false,buildTextContextChars:6000,buildTextMaxTokens:8192,buildTextMode:'fast',buildTextTargetLanguage:'zh-Hans',buildTextCustomLanguage:'',buildTextCustomLanguageCode:'',buildTextFastProvider:'common',buildTextModel:'',buildTextThinking:null,settingsBackgroundMode:'static',llmKeepAliveEnabled:false,llmKeepAliveSeconds:120,llmIndependentProfiles:!!(data.settings.incomingModel||data.settings.outgoingModel||data.settings.incomingThinking!=null||data.settings.outgoingThinking!=null),incomingModel:'',outgoingModel:'',incomingThinking:null,outgoingThinking:null,outgoingSeparateBilingual:false,outgoingSplitLong:false,incomingTone:'none',incomingCustomTone:'',incomingShowOwnTranslations:true,incomingShowHeroName:true,incomingShowAccountName:true,incomingHeroNamePosition:'before',incomingOpacity:90,incomingFeedWidth:340,incomingFeedPosition:'center-left',incomingFeedOffsetX:28,incomingFeedOffsetY:0,incomingDisplayMode:'native',incomingFeedSeconds:8,incomingFeedLines:3,outgoingTone:'none',outgoingCustomTone:'',outgoingEnglishCase:'normal',llmMaxTokens:4096,llmThinkingEnabled:true,llmThinkingApi:'auto',llmStreaming:true,outgoingUseContext:false,outgoingContextCount:3,outgoingContextSeconds:30,chineseNameStyle:'current',outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection:true,outgoingHotkey:'LAlt+Space',incomingTargetLanguage:'zh-Hans',incomingCustomLanguage:'',incomingCustomLanguageCode:'',outgoingTargetLanguage:'en',outgoingCustomLanguage:'',outgoingCustomLanguageCode:'',...data.settings};current.llmPreset=resolveLlmPreset(current.llmPreset,String(current.llmBaseUrl));keepVoiceDevice(String(current.voiceInputDevice||''));for(const key of fields){const input=$<HTMLInputElement>(key);if(input.type==='checkbox')input.checked=!!current[key];else input.value=current[key]==null?'':String(current[key]);}$<HTMLInputElement>('azureKey').placeholder=data.hasAzureKey?'已保存 · 留空保持不变':'尚未配置';$<HTMLInputElement>('llmKey').placeholder=data.hasLlmKey?'已保存 · 留空保持不变':'尚未配置';quickMessages=Array.isArray(data.settings.quickMessages)?data.settings.quickMessages.map((q:QuickMessage)=>({...q})):[];drawQuickMessages();outgoingLanguageBindings=clone(data.settings.outgoingLanguageBindings||[]);drawLanguageBindings();refreshSettingsBackground();refreshPreview();refreshIncomingDisplay();refreshLanguageFields();refreshBuildTextProfile();syncChordOptions();refreshContextFields();refreshToneFields();refreshIncomingToneFields();refreshModelTabs();refreshLlmPreset();refreshDeepSeekVisibility();refreshVoiceInputSetup();rememberLoadedConfig(data);}
+function loadFields(data:any){resetPresetModels();current={modelOnly:false,quickNoThinking:true,codexEnabled:false,codexModel:"",codexHotkey:'LAlt+Space',codexFallbackLlm:false,voiceInputEnabled:false,voiceInputTeamKey:'',voiceInputAllKey:'',voiceInputTranslateKey:'',voiceInputChannelKey:'',voiceInputDevice:'',voiceInputLanguage:'zh',deepSeekCostPopup:true,llmPreset:'auto',llmCustomBaseUrl:'',llmCustomModel:'',llmCustomIncomingModel:'',llmCustomOutgoingModel:'',llmCustomBuildTextModel:'',llmBaseUrl:DEEPSEEK_URL,model:'deepseek-flash',buildTextAutoEnabled:false,buildTextContextChars:6000,buildTextMaxTokens:8192,buildTextMode:'fast',buildTextTargetLanguage:'zh-Hans',buildTextCustomLanguage:'',buildTextCustomLanguageCode:'',buildTextFastProvider:'common',buildTextModel:'',buildTextThinking:null,settingsBackgroundMode:'static',llmKeepAliveEnabled:false,llmKeepAliveSeconds:120,llmIndependentProfiles:!!(data.settings.incomingModel||data.settings.outgoingModel||data.settings.incomingThinking!=null||data.settings.outgoingThinking!=null),incomingModel:'',outgoingModel:'',incomingThinking:null,outgoingThinking:null,outgoingSeparateBilingual:false,outgoingSplitLong:false,incomingTone:'none',incomingCustomTone:'',incomingShowOwnTranslations:true,incomingShowHeroName:true,incomingShowAccountName:true,incomingHeroNamePosition:'before',incomingOpacity:90,incomingFeedWidth:340,incomingFeedPosition:'center-left',incomingFeedOffsetX:28,incomingFeedOffsetY:0,incomingDisplayMode:'native',incomingFeedSeconds:8,incomingFeedLines:3,outgoingTone:'none',outgoingCustomTone:'',outgoingEnglishCase:'normal',llmMaxTokens:4096,llmThinkingEnabled:true,llmThinkingApi:'auto',llmStreaming:true,outgoingUseContext:false,outgoingContextCount:3,outgoingContextSeconds:30,chineseNameStyle:'current',outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection:true,outgoingHotkey:'LAlt+Space',incomingTargetLanguage:'zh-Hans',incomingCustomLanguage:'',incomingCustomLanguageCode:'',outgoingTargetLanguage:'en',outgoingCustomLanguage:'',outgoingCustomLanguageCode:'',...data.settings};current.llmPreset=resolveLlmPreset(current.llmPreset,String(current.llmBaseUrl));keepVoiceDevice(String(current.voiceInputDevice||''));for(const key of fields){const input=$<HTMLInputElement>(key);if(input.type==='checkbox')input.checked=!!current[key];else input.value=current[key]==null?'':String(current[key]);}$<HTMLInputElement>('azureKey').placeholder=data.hasAzureKey?'已保存 · 留空保持不变':'尚未配置';$<HTMLInputElement>('llmKey').placeholder=data.hasLlmKey?'已保存 · 留空保持不变':'尚未配置';quickMessages=Array.isArray(data.settings.quickMessages)?data.settings.quickMessages.map((q:QuickMessage)=>({...q})):[];drawQuickMessages();outgoingLanguageBindings=clone(data.settings.outgoingLanguageBindings||[]);drawLanguageBindings();refreshSettingsBackground();refreshPreview();refreshIncomingDisplay();refreshLanguageFields();refreshBuildTextProfile();syncChordOptions();syncCodexOptions();refreshContextFields();refreshToneFields();refreshIncomingToneFields();refreshModelTabs();refreshLlmPreset();refreshDeepSeekVisibility();refreshVoiceInputSetup();rememberLoadedConfig(data);}
 const titles:Record<string,string>={overview:'概览',incoming:'接收翻译',outgoing:'发送翻译',buildText:'出装翻译',shortcuts:'快捷键与短语',providers:'翻译服务',glossary:'游戏词库',appearance:'显示样式',performance:'性能与队列',diagnostics:'诊断与日志'};
 let navigationIntent=0;
 async function selectPage(page:string,section?:string){
@@ -215,7 +230,11 @@ function renderDiagnostics(d:any){
 bind('checkConnection',async()=>{renderDiagnostics(await api('diagnostics'));notice('连接检查已更新；没有调用翻译 API。');});
 bind('copyDiagnostics',async()=>{const d=await api('diagnostics');await copyText(JSON.stringify(d,null,2));notice('诊断已复制，不含聊天正文或 API 密钥。');});
 
-setInterval(()=>{if(!settingsClosing&&(inGame||!document.hidden)){refresh();if((!$('outgoing').hidden||!$('shortcuts').hidden))refreshOutgoing();}},1000);
+// Do not keep the embedded CEF page polling while it is backgrounded. The old
+// inGame shortcut continued status requests after focus changes and could
+// saturate long-lived game settings sessions.
+function settingsPageVisible(){return !document.hidden&&(!document.visibilityState||document.visibilityState==='visible');}
+setInterval(()=>{if(!settingsClosing&&settingsPageVisible()){refresh();if((!$('outgoing').hidden||!$('shortcuts').hidden))refreshOutgoing();}},1000);
 document.querySelector('[data-page="outgoing"]')?.addEventListener('click',refreshOutgoing);
 
 function refreshPreview(){
@@ -508,17 +527,21 @@ $('cleanBackups').addEventListener('click',async()=>{
  }catch(e){$('backupSummary').textContent=(e as Error).message;notice((e as Error).message,true);}finally{backupControls(false);}
 });
 bind('restartHotkey',async()=>{await api('hotkey/reinitialize','POST',{});notice('已请求重建快捷键监听；没有发送聊天。');});
-async function copySteamLaunch(){const launch=await api('launch-options'),command=launch.command||launch.normal;$<HTMLInputElement>('adminLaunchCommand').value=command;try{await copyText(command);notice('已复制 Steam 启动项，粘贴时保留原有游戏参数。');}catch{notice('启动项已显示在下方，可手动选择复制。');}}
+async function copySteamLaunch(){const launch=await api('launch-options'),command=launch.command||launch.normal;$<HTMLInputElement>('adminLaunchCommand').value=command;try{await copyText(command);notice('已复制 Steam 启动项。请保留原有游戏参数，日志参数 -condebug 只需一份。');}catch{notice('启动项已显示在下方，可手动选择复制。');}}
 bind('copyNormalLaunch',copySteamLaunch);
 async function restartAdmin(){await api('admin-restart','POST',{});notice('等待你确认 Windows UAC。只使用原 Windows 用户；确认后点击窗口“重新加载”，浏览器用户请重新打开 Settings.cmd。旧待发送任务不会补发。');}
 bind('adminRestart',restartAdmin);
 bind('testHotkey',async()=>{await save();const result=await api('hotkey/test','POST',{});hotkeyTestBaseline=result.count;hotkeyTestUntil=Date.now()+result.seconds*1000;notice('15 秒内按一次已保存的快捷键。浏览器或游戏设置窗口中的检测不会发送聊天。');await refreshOutgoing();});
 const chordKeys=[...Array.from({length:26},(_,i)=>String.fromCharCode(65+i)),...Array.from({length:10},(_,i)=>String(i)),'Space','Enter','Tab',...Array.from({length:12},(_,i)=>'F'+(i+1))];
 const chordLabels:Record<string,string>={Space:'空格',Enter:'Enter',Tab:'Tab'};
-for(const name of chordKeys){const option=document.createElement('option');option.value=name;option.textContent=chordLabels[name]||name;$('chordKey').append(option);}
+for(const name of chordKeys){const option=document.createElement('option');option.value=name;option.textContent=chordLabels[name]||name;$('chordKey').append(option);$('codexKey').append(option.cloneNode(true));}
 setupChatProfile(value => {
  $<HTMLInputElement>('outgoingHotkey').value=value;
  syncChordOptions();
+ markSettingsDraft();
+}, value => {
+ $<HTMLInputElement>('codexHotkey').value=value;
+ syncCodexOptions();
  markSettingsDraft();
 }, refreshBuildTextProfile);
 function syncChordOptions(){
@@ -527,13 +550,25 @@ function syncChordOptions(){
  for(const name of ['Ctrl','Alt','Shift']){const value=parts.slice(0,-1).find(p=>new RegExp('^(?:L|R)?'+name+'$','i').test(p));$<HTMLSelectElement>('chord'+name).value=value?value.slice(0,-name.length).toUpperCase()+name:'';}
  const key=chordKeys.find(v=>v.toLowerCase()===(parts[parts.length-1]||'').toLowerCase());if(key)$<HTMLSelectElement>('chordKey').value=key;
 }
+function syncCodexOptions(){
+ refreshChatProfile();
+ const parts=$<HTMLInputElement>('codexHotkey').value.split('+').map(v=>v.trim());
+ for(const name of ['Ctrl','Alt','Shift']){const value=parts.slice(0,-1).find(p=>new RegExp('^(?:L|R)?'+name+'$','i').test(p));$<HTMLSelectElement>('codex'+name).value=value?value.slice(0,-name.length).toUpperCase()+name:'';}
+ const key=chordKeys.find(v=>v.toLowerCase()===(parts[parts.length-1]||'').toLowerCase());if(key)$<HTMLSelectElement>('codexKey').value=key;
+ $('codexKeyStatus').textContent='已保存 '+String(current.codexHotkey||'LAlt+Space')+(current.codexEnabled===false?' · Codex CLI 未启用。':'');
+}
 for(const name of ['Ctrl','Alt','Shift','Key'])$('chord'+name).addEventListener('change',()=>{
  void stopRecording();const parts=['Ctrl','Alt','Shift'].map(k=>$<HTMLSelectElement>('chord'+k).value).filter(Boolean);parts.push($<HTMLSelectElement>('chordKey').value);
  $<HTMLInputElement>('outgoingHotkey').value=parts.join('+');markSettingsDraft();notice('已选择 '+parts.join('+')+'，将自动保存。');
 });
 $('outgoingHotkey').addEventListener('input',()=>{void stopRecording();syncChordOptions();});
+$('codexHotkey').addEventListener('input',()=>{void stopRecording();syncCodexOptions();});
+for(const name of ['Ctrl','Alt','Shift','Key'])$('codex'+name).addEventListener('change',()=>{
+ void stopRecording();const parts=['Ctrl','Alt','Shift'].map(k=>$<HTMLSelectElement>('codex'+k).value).filter(Boolean);parts.push($<HTMLSelectElement>('codexKey').value);
+ $<HTMLInputElement>('codexHotkey').value=parts.join('+');markSettingsDraft();syncCodexOptions();notice('已选择 Codex 快捷键 '+parts.join('+')+'，将自动保存。');
+});
 async function stopRecording(){
- const id=recordingId;recordingTarget='';recordingId='';recordingHotkey=false;++recordingGeneration;if(recordingTimer!==null)clearTimeout(recordingTimer);recordingTimer=null;putText($('recordHotkey'),'录制快捷键');
+ const id=recordingId;recordingTarget='';recordingId='';recordingHotkey=false;++recordingGeneration;if(recordingTimer!==null)clearTimeout(recordingTimer);recordingTimer=null;putText($('recordHotkey'),'录制快捷键');putText($('recordCodexHotkey'),'录制 Codex 快捷键');
  if(id)try{await api('hotkey/recording/'+id,'DELETE');}catch{}
 }
 async function pollRecording(generation:number,id:string){
@@ -543,7 +578,7 @@ async function pollRecording(generation:number,id:string){
   if(generation!==recordingGeneration)return;
   if(result.state==='completed'){
    if(typeof result.binding!=='string'||!result.binding.length||result.binding.length>64)throw new Error('录制返回无效，请使用按键选项。');
-   if(recordingTarget.startsWith('voice:')){$<HTMLInputElement>(recordingTarget.slice(6)).value=result.binding;refreshVoiceInputSetup();}else if(recordingTarget.startsWith('language:')){const item=outgoingLanguageBindings.find(q=>q.id===recordingTarget.slice(9));if(item)item.hotkey=result.binding;drawLanguageBindings();}else if(recordingTarget){const item=quickMessages.find(q=>q.id===recordingTarget);if(item)item.hotkey=result.binding;drawQuickMessages();}else{$<HTMLInputElement>('outgoingHotkey').value=result.binding;syncChordOptions();}
+   if(recordingTarget.startsWith('voice:')){$<HTMLInputElement>(recordingTarget.slice(6)).value=result.binding;refreshVoiceInputSetup();}else if(recordingTarget.startsWith('language:')){const item=outgoingLanguageBindings.find(q=>q.id===recordingTarget.slice(9));if(item)item.hotkey=result.binding;drawLanguageBindings();}else if(recordingTarget==='codex'){$<HTMLInputElement>('codexHotkey').value=result.binding;syncCodexOptions();}else if(recordingTarget){const item=quickMessages.find(q=>q.id===recordingTarget);if(item)item.hotkey=result.binding;drawQuickMessages();}else{$<HTMLInputElement>('outgoingHotkey').value=result.binding;syncChordOptions();}
    markSettingsDraft();void stopRecording();notice('已录制 '+result.label+'，将自动保存；没有发送聊天。');return;
   }
   if(!['arming','recording'].includes(result.state)){await stopRecording();notice(result.error||'已取消录制。',!!result.error);return;}
@@ -553,7 +588,7 @@ async function pollRecording(generation:number,id:string){
 }
 async function startRecording(target=''){
  if(recordingHotkey){await stopRecording();notice('已取消录制。');return;}
- recordingTarget=target;const generation=++recordingGeneration;recordingHotkey=true;putText($('recordHotkey'),'取消录制');notice('正在启用录制…');
+ recordingTarget=target;const generation=++recordingGeneration;recordingHotkey=true;putText($(target==='codex'?'recordCodexHotkey':'recordHotkey'),'取消录制');notice('正在启用录制…');
  try{
   const result=await api('hotkey/recording','POST',{inGame});
   if(typeof result.id!=='string'||!/^\w{32}$/.test(result.id))throw new Error('后台不支持可靠录制，请成套更新后台与 Mod，或使用按键选项。');
@@ -562,6 +597,7 @@ async function startRecording(target=''){
  }catch(e){if(generation!==recordingGeneration)return;await stopRecording();notice((e as Error).message+' 可直接使用下方按键选项。',true);}
 }
 bind('recordHotkey',()=>startRecording());
+bind('recordCodexHotkey',()=>startRecording('codex'));
 for(const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-record-voice]'))){
  button.onclick=async()=>{try{await commitNativeEditor();await startRecording('voice:'+button.dataset.recordVoice);}catch(e){notice((e as Error).message,true);}};
 }
@@ -592,6 +628,7 @@ document.querySelector('#voiceInputCard [data-goto-section]')?.addEventListener(
  document.querySelector<HTMLButtonElement>('[data-section="teammateVoiceCard"]')?.click();
 });
 bind('resetHotkey',async()=>{await stopRecording();$<HTMLInputElement>('outgoingHotkey').value='LAlt+Space';syncChordOptions();markSettingsDraft();notice('已恢复默认左 Alt＋空格，将自动保存。');});
+bind('resetCodexHotkey',async()=>{await stopRecording();$<HTMLInputElement>('codexHotkey').value='LAlt+Space';syncCodexOptions();markSettingsDraft();notice('已恢复 Codex 默认左 Alt＋空格，将自动保存。');});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)void stopRecording();});
 window.addEventListener('pagehide',()=>void stopRecording());
 

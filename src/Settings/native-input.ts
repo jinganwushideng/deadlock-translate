@@ -24,8 +24,9 @@ function publishNativeGeometry(force=false){
  const visible=Math.min(values[2]+values[4],values[8])-Math.max(values[2],values[6])>0&&Math.min(values[3]+values[5],values[9])-Math.max(values[3],values[7])>0;
  if(!visible)session.commitRequested=true;
  const geometry=(session.commitRequested?'1:':'0:')+values.join(',');
- if(!force&&geometry===session.geometry)return;
- session.geometry=geometry;document.title='DLTSETTINGS:edit:'+session.id+':'+(++settingsSignal)+':'+geometry+backgroundSuffix()+saveSuffix()+windowLoadSuffix();
+ const suffix=geometry+backgroundSuffix()+saveSuffix()+windowLoadSuffix();
+ if(!force&&suffix===session.geometry)return;
+ session.geometry=suffix;document.title='DLTSETTINGS:edit:'+session.id+':'+(++settingsSignal)+':'+suffix;
 }
 async function commitNativeEditor(){
  const session=nativeEditorSession;if(!session)return;

@@ -45,7 +45,8 @@ Check(owner.Length==64&&owner.All(Uri.IsHexDigit),"scope stores a hash rather th
 Check(StartupCompatibility.SameUser(Environment.ProcessId)==true&&StartupCompatibility.SameUser(int.MaxValue)==null,"token-owner diagnostic reads minimal rights and treats denied lookup as unknown");
 Check(StartupCompatibility.Scope(Path.Combine(root,"artifacts"))==StartupCompatibility.Scope(Path.Combine(root,"ARTIFACTS")+"\\"),"same Windows directory has stable scope");
 await Fault(()=>{StartupCompatibility.ValidateOwner(new string('0',64),owner);return Task.CompletedTask;},"different-user","another administrator account is rejected before accessing keys");
-var launchArgs=new[]{"--admin-compatible","--port","17868","--steam-game",Environment.ProcessPath!,"--admin-compatible","--data-dir","game argument","尾部\\","quote\"literal","& literal"};
+Check(StartupCompatibility.LaunchOption(Environment.ProcessPath!)==$"\"{Environment.ProcessPath}\" --steam-game %command% -condebug","copied Steam command enables game logging after the placeholder");
+var launchArgs=new[]{"--admin-compatible","--port","17868","--steam-game",Environment.ProcessPath!,"--admin-compatible","--data-dir","game argument","尾部\\","quote\"literal","& literal","-condebug"};
 var info=StartupCompatibility.ElevationInfo(Environment.ProcessPath!,launchArgs,Path.Combine(root,"artifacts","带空格"),owner);
 var forwarded=info.ArgumentList.ToArray();var split=SteamGameLaunch.Split(forwarded);
 Check(info.UseShellExecute&&info.Verb=="runas","opt-in delegates permission consent to Windows");

@@ -110,6 +110,12 @@ try {
         ReleaseUpdates.NewerVersion("0.7.8","0.7.8.1")=="0.7.8.1", "Full accepts the fourth component as an upgrade");
     Check(ReleaseUpdates.ReadRelease(patchLite.RootElement,true)?.Version=="0.1.4.1" &&
         ReleaseUpdates.NewerVersion("0.1.4.1","0.1.4")=="0.1.4.1", "Lite accepts the fourth component as an upgrade");
+    using var nextFull=JsonDocument.Parse(Fixture.Release(official).Replace("0.7.3.1","0.7.9"));
+    using var nextLite=JsonDocument.Parse(LiteReleases.Release("0.1.5"));
+    Check(ReleaseUpdates.ReadRelease(nextFull.RootElement)?.Version=="0.7.9" &&
+        ReleaseUpdates.NewerVersion("0.7.8.1","0.7.9")=="0.7.9", "Full upgrades from 0.7.8.1 to 0.7.9");
+    Check(ReleaseUpdates.ReadRelease(nextLite.RootElement,true)?.Version=="0.1.5" &&
+        ReleaseUpdates.NewerVersion("0.1.4.1","0.1.5")=="0.1.5", "Lite upgrades from 0.1.4.1 to 0.1.5");
     using var fullOnly=JsonDocument.Parse(Fixture.Release(official));
     var wrongTag=Fixture.Release(official).Replace("DeadlockTranslate-Setup-", "DeadlockTranslate-Lite-Setup-");
     using var liteOnly=JsonDocument.Parse(LiteReleases.Release("0.1.0"));

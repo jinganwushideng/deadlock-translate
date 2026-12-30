@@ -15,7 +15,8 @@
     [switch]$RequireEmptyRuntime,
     [switch]$RequireStoppedBackend,
     [switch]$InstallerProbe,
-    [string]$InstallerReceiptFile
+    [string]$InstallerReceiptFile,
+    [ValidateSet('preserve','tongpin','ysb')][string]$ChatPriority='preserve'
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Game-SearchPaths.ps1')
@@ -445,7 +446,7 @@ try{
     $taskGameinfo=Join-Path $GamePath 'game\citadel\gameinfo.gi';No-Links $taskGameinfo
     $taskOriginalGameinfo=[IO.File]::ReadAllBytes($taskGameinfo)
     $taskGameinfoHash=Hash-Bytes $taskOriginalGameinfo
-    $taskGameinfoPlan=Get-DltSearchPathsPlan $taskOriginalGameinfo -EnsureAddons
+    $taskGameinfoPlan=Get-DltInstallPathsPlan $taskOriginalGameinfo $GamePath $ChatPriority
     if($RequireStoppedBackend){Confirm-DltBackendStop @(Get-DltRunningBackends @($RuntimeFolder)) ''}
     else{Stop-Backend $RuntimeFolder}
     $taskProfileChanges=@();$taskProfileInputs=@()
@@ -569,9 +570,9 @@ try{
         if((Hash-File $taskTarget) -ne $taskNewVpkHash){throw '游戏 VPK 替换后校验失败。'}
         if($taskGameinfoPlan.Changed){
             if((Hash-File $taskGameinfo) -ne $taskGameinfoHash){throw '游戏搜索路径在更新期间变化，已停止。'}
-            Replace-Bytes $taskGameinfo $taskGameinfoPlan.Bytes;$taskGameinfoCommitted=$true
+            Replace-Bytes $taskGameinfo $taskGameinfoPlan.Bytes -ExpectedHash $taskGameinfoHash;$taskGameinfoCommitted=$true
             if((Hash-File $taskGameinfo) -ne (Hash-Bytes $taskGameinfoPlan.Bytes)){throw '游戏搜索路径修复后校验失败。'}
-            Update-DltGameinfoOwnership $taskInstall $taskOriginalGameinfo $taskGameinfoHash (Hash-File $taskGameinfo) $taskGameinfoPlan.AddedAddon
+            Update-DltGameinfoOwnership $taskInstall $taskOriginalGameinfo $taskGameinfoHash (Hash-Bytes $taskGameinfoPlan.Bytes) ($taskGameinfoPlan.AddedAddon -or $taskGameinfoPlan.ChatOrderChanged)
         }
         foreach($profileInput in $taskProfileInputs){
             if((Read-ProfileFile $profileInput.path).hash -ne $profileInput.hash){throw '个人设置、词库或密钥在安装期间变化，未迁移。'}
@@ -602,7 +603,7 @@ try{
         $taskFailure=$_;$taskRollbackErrors=@();$script:DltRestoring=$true
         foreach($taskStep in @($taskCommitted.ToArray())|Sort-Object -Property relative -Descending){try{if((Hash-File $taskStep.destination) -ne $taskStep.newHash){throw 'File changed after commit'};if($taskStep.beforeHash){Replace-Bytes $taskStep.destination ([IO.File]::ReadAllBytes($taskStep.backup))}elseif(Test-Path -LiteralPath $taskStep.destination){Remove-Item -LiteralPath $taskStep.destination}}catch{$taskRollbackErrors+=$taskStep.relative}}
         if($taskVpkCommitted){try{if((Hash-File $taskTarget) -ne $taskNewVpkHash){throw 'VPK changed after commit'};if($taskVpkExisted){Replace-Bytes $taskTarget $taskOriginalVpk}else{Remove-Item -LiteralPath $taskTarget};Write-DltInstallTrace 'rollback-vpk' $taskTarget 'restored'}catch{$taskRollbackErrors+='game-vpk';Write-DltInstallTrace 'rollback-vpk' $taskTarget 'failed'}}
-        if($taskGameinfoCommitted){try{if((Hash-File $taskGameinfo) -ne (Hash-Bytes $taskGameinfoPlan.Bytes)){throw 'gameinfo changed after repair'};Replace-Bytes $taskGameinfo $taskOriginalGameinfo}catch{$taskRollbackErrors+='gameinfo'}}
+        if($taskGameinfoCommitted){try{if((Hash-File $taskGameinfo) -ne (Hash-Bytes $taskGameinfoPlan.Bytes)){throw 'gameinfo changed after repair'};Replace-Bytes $taskGameinfo $taskOriginalGameinfo -ExpectedHash (Hash-Bytes $taskGameinfoPlan.Bytes)}catch{$taskRollbackErrors+='gameinfo'}}
         foreach($change in $taskProfileCommitted){
             try{
                 if($change.before.bytes){Write-DltAtomic $change.before.path $change.before.bytes -ExpectedHash $change.hash -Stage 'rollback-profile'}

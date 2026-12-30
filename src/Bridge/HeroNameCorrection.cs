@@ -14,7 +14,8 @@ internal static class HeroNameCorrection
 {
     private sealed record Form(string Source, string Pinyin, bool ContextOnly);
     private sealed record Hero(string English, string Chinese, Form[] Forms);
-    private sealed record Data(Hero[] Heroes, Dictionary<string, string> Syllables);
+    private sealed record Data(Hero[] Heroes, Dictionary<string, string> Syllables,
+        Dictionary<string, string>? LocalizedOnly = null);
     private sealed record HanName(Hero Hero, Form Form);
     private sealed record EnglishName(Hero Hero, string Spelling, int Words);
     private sealed record Candidate(int Start, int Length, Hero Hero, string Reason, Form? Form = null);
@@ -31,6 +32,7 @@ internal static class HeroNameCorrection
             new EnglishName(hero, hero.English.ToLowerInvariant(), LatinWords.Matches(hero.English).Count))
             .ToLookup(name => name.Words);
         public readonly Dictionary<string, Hero> Canonical = data.Heroes.ToDictionary(hero => hero.English, StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, string> LocalizedOnly = new(data.LocalizedOnly ?? [], StringComparer.OrdinalIgnoreCase);
         public readonly HashSet<string> Exact = data.Heroes
             .SelectMany(hero => hero.Forms.Select(form => form.Source).Append(hero.English).Append(hero.Chinese))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -176,6 +178,12 @@ internal static class HeroNameCorrection
 
     internal static bool IsCanonical(string? name) =>
         name != null && Names.Value?.Canonical.ContainsKey(name) == true;
+
+    // The exact-match vocabulary is wider than the active roster. Never use
+    // the additional localizations as roster evidence or spelling candidates.
+    internal static string? LocalizedName(string english) => Names.Value is { } index
+        ? index.Canonical.GetValueOrDefault(english)?.Chinese ?? index.LocalizedOnly.GetValueOrDefault(english)
+        : null;
 
     internal static bool IsCanonicalRoster(IReadOnlyCollection<string>? roster) =>
         Names.Value is { } names && IsValidRoster(roster, names.Canonical.Keys);

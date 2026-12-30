@@ -64,11 +64,9 @@ public sealed partial class Wizard
     private FirstSetupFlow GuideLanguageCard(FirstSetupDraft draft, FirstSetupDraft.Direction direction, string description)
     {
         var card = GuideSurface(FirstSetupColors.Inset, GuidePx(13));
-        var enabled = new FirstSetupCheck
+        var enabled = new DecisionRow(direction.Prefix + "Enabled", direction.Label + "翻译", "关闭", "开启", direction.Enabled)
         {
-            Name = direction.Prefix + "Enabled", Text = "开启" + direction.Label + "翻译",
-            Checked = direction.Enabled, Font = new Font(Font, FontStyle.Bold),
-            Margin = new Padding(0, 0, 0, GuidePx(3))
+            BackColor = card.BackColor, Margin = new Padding(0, 0, 0, GuidePx(6))
         };
         enabled.CheckedChanged += (_, _) => direction.Enabled = enabled.Checked;
         card.Controls.Add(enabled);

@@ -78,11 +78,11 @@ Check(await Send("试试这句离线测试用的话") == "synthetic fast" && moc
 terms.Save(terms.All.Append(new Term("my unique offline ping", "只在此测试出现", "", "phrase")).ToArray());
 Check(await Send("试试这句离线测试用的话") == "synthetic fast" && mock.Calls == 2, "glossary revision invalidates cache");
 Check(Local("my unique offline ping") == "只在此测试出现", "custom glossary first");
-var ctx = new HotkeyContext(true, true, true, true, false, false); var key = HotkeyChord.ParseSend("Enter");
+var ctx = new HotkeyContext(true, true, true, true, false, false); var key = HotkeyChord.ParseSend("Enter"); var codex = HotkeyChord.ParseSend("Enter");
 foreach (var flags in new[] { 0, 1 })
 {
     var keys = new HotkeyState();
-    HotkeyDecision Key(bool down, bool composing) => keys.Process(key, 13, 28, flags, down, !down, ctx with { Composing = composing });
+    HotkeyDecision Key(bool down, bool composing) => keys.Process(key, codex, true, 13, 28, flags, down, !down, ctx with { Composing = composing });
     Check(Key(true, true).Action == HotkeyAction.Pass, "candidate Enter goes to IME");
     Check(Key(true, false).Action == HotkeyAction.Pass, "repeat cannot steal candidate release");
     Check(Key(false, false).Action == HotkeyAction.Pass && Key(true, false).Action == HotkeyAction.Trigger, "next confirmed draft can send");

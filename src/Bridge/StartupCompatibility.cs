@@ -113,7 +113,7 @@ public static class StartupCompatibility {
         if(marker>=0)foreach(var arg in arguments[marker..])info.ArgumentList.Add(arg);
         return info;
     }
-    public static string LaunchOption(string executable)=>'"'+executable+'"'+" --steam-game %command%";
+    public static string LaunchOption(string executable)=>'"'+executable+'"'+" --steam-game %command% -condebug";
     public static string Message(Exception exception)=>exception switch {
         StartupFault fault=>fault.Message,
         Win32Exception {NativeErrorCode:1223}=>"已取消 Windows 的管理员权限确认。请从 Steam 重试，并在游戏需要管理员权限时使用当前 Windows 用户确认 UAC。",
@@ -122,7 +122,7 @@ public static class StartupCompatibility {
         UnauthorizedAccessException=>"无法访问翻译程序或用户数据目录。请使用安装时的 Windows 用户，检查目录权限；不要复制或删除加密密钥来解决。",
         FileNotFoundException=>"安装记录或程序文件缺失。请重新运行 Install.cmd 或成套覆盖更新；后台与游戏 VPK 必须来自同一包。",
         System.Security.Cryptography.CryptographicException=>"当前 Windows 用户无法读取加密配置或证书。请使用原安装用户启动，避免在 UAC 输入另一个管理员账户；不要删除密钥或重复安装证书。可运行 Export-Diagnostics.cmd 导出日志。",
-        ArgumentException=>"启动参数或安装记录无效。请检查 Steam 启动项：英文双引号包住程序完整路径，后接 --steam-game %command%。",
+        ArgumentException=>"启动参数或安装记录无效。请检查 Steam 启动项：英文双引号包住程序完整路径，后接 --steam-game %command% -condebug。",
         _=>"翻译后台启动失败。请运行 Export-Diagnostics.cmd 导出日志，检查证书、端口和安装记录。"
     };
     public static LogReason Reason(Exception exception)=>exception switch {

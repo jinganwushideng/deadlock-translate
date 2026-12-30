@@ -1,12 +1,12 @@
 # 同频 · Deadlock 聊天翻译
 
-开发分支的 [Enter 快译、Ctrl＋Enter 精翻与纯 API 设置](docs/CHAT-TRANSLATION.md) 支持完整版和精简版，已有用户可以保留标准快捷键。
+[发送翻译与 Codex CLI 设置](docs/CHAT-TRANSLATION.md) 适用于完整版和精简版。Codex CLI 默认关闭，升级后可继续使用原来的快捷键。
 
 **Deadlock翻译（死锁翻译）**：面向 Windows 的 Deadlock Chat Translator，支持游戏聊天翻译、队伍/全体双语发送和死锁术语适配。
 
 技术结构：Panorama 游戏界面＋本地 .NET 后台＋TypeScript 设置页。翻译调用云端服务，本地不运行翻译模型。
 
-当前正式版为完整版 **0.7.8.1** 和精简版 **0.1.4.1**。QQ 反馈群 **923443423**。 [完整版更新说明](docs/UPDATE-0.7.8.1.md) · [精简版更新说明](docs/LITE-CHANGELOG.md)
+当前正式版为完整版 **0.7.9** 和精简版 **0.1.5**。QQ 反馈群 **923443423**。 [完整版更新说明](docs/UPDATE-0.7.9.md) · [精简版更新说明](docs/LITE-CHANGELOG.md)
 
 翻译服务推荐、费用参考和模型 ID 填写要求见[使用说明](docs/USER-GUIDE.md)。
 
@@ -20,10 +20,10 @@
 
 ## 下载与安装
 
-- **完整版 0.7.8.1** · `DeadlockTranslate-Setup-0.7.8.1.exe` · [夸克网盘](https://pan.quark.cn/s/c1607fa70d06) · [百度网盘](https://pan.baidu.com/s/57AtWQ03EihtRa28UXVheCA) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/v0.7.8.1) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/v0.7.8.1)
-- **精简版 0.1.4.1** · `DeadlockTranslate-Lite-Setup-0.1.4.1.exe` · [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.4.1) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.4.1) · [使用说明](docs/LITE.md)
+- **完整版 0.7.9** · `DeadlockTranslate-Setup-0.7.9.exe` · [夸克网盘](https://pan.quark.cn/s/c1607fa70d06) · [百度网盘](https://pan.baidu.com/s/57AtWQ03EihtRa28UXVheCA) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/v0.7.9) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/v0.7.9)
+- **精简版 0.1.5** · `DeadlockTranslate-Lite-Setup-0.1.5.exe` · [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.5) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.5) · [使用说明](docs/LITE.md)
 
-使用网盘时优先打开上方对应版本的分享，按版本号和安装器文件名选择。完整版旧分享仅供手动备用。 [旧夸克](https://pan.quark.cn/s/edde8867941a) · [旧百度](https://pan.baidu.com/s/5vlaAkKuSSR2eTMtVUgCWdQ)
+GitHub 与 CNB 提供本版安装器和校验文件。网盘可能稍晚更新，请核对版本号和文件名。完整版旧分享仅供手动备用。 [旧夸克](https://pan.quark.cn/s/edde8867941a) · [旧百度](https://pan.baidu.com/s/5vlaAkKuSSR2eTMtVUgCWdQ)
 
 1. 退出 Deadlock，运行安装器；第 1 步先处理本机证书，请本人在电脑前确认 Windows 弹窗。已有有效证书自动跳过重复安装。
 2. 选择“安装 / 覆盖更新”。自动检测游戏、原程序目录和 Steam 账号；找不到时可手动选择或限时深层扫描。

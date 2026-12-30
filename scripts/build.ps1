@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory=$true)][string]$Compiler,
     [Parameter(Mandatory=$true)][string]$CorePath,
     [Parameter(Mandatory=$true)][string]$ModBinPath,
@@ -8,13 +8,23 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 function Get-BuildFileSha256([string]$Path) {
-    for ($attempt = 1; $attempt -le 6; $attempt++) {
-        try { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash }
-        catch {
-            if ($attempt -eq 6) { throw }
-            Start-Sleep -Milliseconds 700
+    # Use the same SHA-256 provider as the installer, independently of module autoload.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        for ($attempt = 1; $attempt -le 45; $attempt++) {
+            $stream = $null
+            try {
+                $stream = [IO.File]::OpenRead($Path)
+                return ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '')
+            } catch {
+                $cause = $_.Exception.GetBaseException()
+                if ($attempt -eq 45 -or ($cause.HResult -band 0xffff) -ne 32) { throw }
+                Start-Sleep -Seconds ([Math]::Min(10, $attempt))
+            } finally {
+                if ($stream) { $stream.Dispose() }
+            }
         }
-    }
+    } finally { $sha.Dispose() }
 }
 $taskRoot = Split-Path $PSScriptRoot -Parent
 $taskVersionInfo=Get-Content -LiteralPath (Join-Path $taskRoot 'version.json') -Raw|ConvertFrom-Json
@@ -37,6 +47,8 @@ try {
     if (-not (Test-Path -LiteralPath 'src\Bridge\data\term-icons.json')) { throw 'Missing term icon map.' }
     python scripts\build_chat_terms.py
     if ($LASTEXITCODE) { throw 'Chat terminology generation failed.' }
+    python scripts\verify_lexicon_consistency.py --chat artifacts\chat\MessageTerms.tsv
+    if ($LASTEXITCODE) { throw 'Generated lexicon consistency check failed.' }
     # The local correction catalog contributes to the shared build identity.
     python scripts\build_identity.py @taskEditionArgs
     if ($LASTEXITCODE) { throw 'Build identity failed.' }
@@ -97,6 +109,7 @@ try {
     Copy-Item -LiteralPath scripts\Manage-Mod.ps1,scripts\Install.cmd,scripts\Uninstall.cmd,scripts\Launch.cmd,scripts\Launch-Admin.cmd,scripts\Settings.cmd,scripts\打开浏览器设置.cmd,scripts\导出游戏日志.cmd,scripts\Trust-Local-Https.ps1,scripts\Trust-Local-Https.cmd,scripts\Renew-Local-Https.cmd -Destination $taskDist -Force
     Copy-Item -LiteralPath scripts\Configure-Steam.ps1,scripts\Find-Deadlock.ps1,scripts\Game-SearchPaths.ps1,scripts\Install-Safety.ps1,scripts\Installer-Transaction.ps1,scripts\Installer-Workflow.ps1,scripts\Vpk-Recovery.ps1,scripts\Backup-Maintenance.ps1,scripts\Repair-GameConfig.cmd,scripts\Export-Diagnostics.cmd -Destination $taskDist -Force
     Copy-Item -LiteralPath artifacts\term-sources.json -Destination (Join-Path $taskDist 'terms-provenance.json') -Force
+    Copy-Item -LiteralPath artifacts\chat\MessageTerms.provenance.json -Destination (Join-Path $taskDist 'chat-terms-provenance.json') -Force
     if(Test-Path docs\README.md){Copy-Item -LiteralPath docs\README.md -Destination (Join-Path $taskDist 'README.md') -Force}
     if(Test-Path docs\TEST-REPORT.md){Copy-Item -LiteralPath docs\TEST-REPORT.md -Destination (Join-Path $taskDist 'TEST-REPORT.md') -Force}
     python scripts\package_docs.py --output $taskDist @taskEditionArgs
@@ -105,7 +118,7 @@ try {
     foreach($taskDoc in @('UPDATE-0.2.2.md','CHECKLIST-0.2.2.md','REVIEW-FIX-0.2.3.md')){if(Test-Path ('docs\'+$taskDoc)){Copy-Item -LiteralPath ('docs\'+$taskDoc) -Destination $taskDist -Force}}
     $taskBuildInfo=Get-Content -LiteralPath (Join-Path $taskRoot 'build-info.json') -Raw|ConvertFrom-Json
     Copy-Item -LiteralPath (Join-Path $taskRoot 'build-info.json') -Destination (Join-Path $taskDist 'build-info.json') -Force
-    $taskManifest = [ordered]@{buildId=$taskBuildInfo.buildId;version=$taskVersion;featureRevision=$taskVersionInfo.featureRevision;chatPipelineFix=$taskVersionInfo.chatPipelineFix;builtUtc=[DateTime]::UtcNow.ToString('o');gamePath=$GamePath;compilerPath=$Compiler;compilerSha256=(Get-FileHash -LiteralPath $Compiler).Hash;viewerVersion=(Get-Item -LiteralPath $taskViewer).VersionInfo.ProductVersion;vpkeditRelease='v5.0.0.4';artifacts=@()}
+    $taskManifest = [ordered]@{buildId=$taskBuildInfo.buildId;version=$taskVersion;featureRevision=$taskVersionInfo.featureRevision;chatPipelineFix=$taskVersionInfo.chatPipelineFix;builtUtc=[DateTime]::UtcNow.ToString('o');gamePath=$GamePath;compilerPath=$Compiler;compilerSha256=(Get-BuildFileSha256 $Compiler);viewerVersion=(Get-Item -LiteralPath $taskViewer).VersionInfo.ProductVersion;vpkeditRelease='v5.0.0.4';artifacts=@()}
     $taskManifest.nativeBubbleTemplate=Get-Content -LiteralPath (Join-Path $taskRoot 'artifacts/native-bubble-provenance.json') -Raw -Encoding UTF8|ConvertFrom-Json
     $taskManifest.artifacts=@(Get-ChildItem -LiteralPath $taskDist -Recurse -File | Where-Object Name -ne 'build-manifest.json' | ForEach-Object {[ordered]@{file=$_.FullName.Substring($taskDist.Length+1).Replace('\','/');bytes=$_.Length;sha256=(Get-BuildFileSha256 $_.FullName)}})
     $taskManifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $taskDist 'build-manifest.json') -Encoding utf8

@@ -15,6 +15,10 @@ Check(!left.Matches(KeyModifiers.LeftAlt|KeyModifiers.LeftControl),"extra Ctrl n
 Check(!left.Matches(KeyModifiers.LeftAlt|KeyModifiers.LeftWindows),"Windows modifier never triggers binding");
 var context=new HotkeyContext(true,true,true,true,false,false);var state=new HotkeyState();state.Process(left,0x12,0,0,true,false,context);
 Check(state.Process(left,32,0,0,true,false,context).Action==HotkeyAction.Trigger,"modifier events drive capture without asynchronous callback polling");
+var resynced=new HotkeyState();resynced.Seed(KeyModifiers.RightAlt);resynced.ResyncModifiers(KeyModifiers.LeftAlt);Check(resynced.Process(left,32,0,0,true,false,context).Action==HotkeyAction.Trigger,"main key resynchronizes stale modifier state after focus changes");
+var codexState=new HotkeyState();codexState.Process(left,0x12,0,0,true,false,context);
+Check(codexState.Process(left,left,true,32,0,0,true,false,context).Codex,"Codex binding wins when it shares the normal send key");
+Check(codexState.Process(left,left,true,32,0,0,true,false,context).Action==HotkeyAction.Suppress,"Codex autorepeat remains suppressed");
 Check(state.Process(left,32,0,0,true,false,context).Action==HotkeyAction.Suppress,"autorepeat is suppressed, no second translation");
 Check(state.Process(HotkeyChord.Parse("Ctrl+Enter"),32,0,0,false,true,context with{GameForeground=false}).Action==HotkeyAction.Suppress,"release paired with old swallowed key across config and focus change");
 Check(state.SwallowedKey==0,"release clears state");
@@ -23,7 +27,7 @@ foreach(var denied in new[]{(context with{Enabled=false},LogReason.Disabled),(co
 }
 var injected=new HotkeyState();injected.Seed(KeyModifiers.LeftAlt);Check(injected.Process(left,32,0,0x10,true,false,context).Reason==LogReason.Injected,"software-injected main key is observable but not sent");
 var test=new HotkeyState();test.Seed(KeyModifiers.LeftAlt);Check(test.Process(left,32,0,0,true,false,new(false,false,false,false,true,true)).Action==HotkeyAction.Test,"explicit browser test does not send chat");test.RecoverRelease(false);Check(test.SwallowedKey==0,"recover missed keyup after a hook rebuild");
-var config=new ConfigStore(Path.Combine(temp,"config"));Check(config.Current.OutgoingHotkey==HotkeyChord.Default,"old config gets safe default");config.Save(config.Current with{OutgoingHotkey="Ctrl+Enter"});Check(new ConfigStore(config.DirectoryPath).Current.OutgoingHotkey=="Ctrl+Enter","custom binding persists");
+var config=new ConfigStore(Path.Combine(temp,"config"));Check(config.Current.OutgoingHotkey==HotkeyChord.Default&&config.Current.CodexHotkey==HotkeyChord.Default&&!config.Current.CodexFallbackLlm,"Codex defaults stay off with the normal Alt chord");config.Save(config.Current with{OutgoingHotkey="Ctrl+Enter",CodexHotkey="RAlt+Space",CodexEnabled=true,CodexFallbackLlm=true});var reloaded=new ConfigStore(config.DirectoryPath).Current;Check(reloaded.OutgoingHotkey=="Ctrl+Enter"&&reloaded.CodexHotkey=="RAlt+Space"&&reloaded.CodexEnabled&&reloaded.CodexFallbackLlm,"Codex binding and fallback persist");
 using var cancelled=new CancellationTokenSource(TimeSpan.FromSeconds(15));
 await using(var log=new DiagnosticLog(Path.Combine(temp,"logs-normal"),2048,3,4096)){
  var collect=new GameLogCollector(log);

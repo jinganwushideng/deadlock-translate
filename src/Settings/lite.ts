@@ -102,8 +102,11 @@ function publishSettingsState(state: 'ready' | 'error') {
     if (!inGame || settingsClosing) return;
     renderSaveBadge('config');
     renderSaveBadge('terms');
-    if (nativeEditorSession?.id) publishNativeGeometry(true);
-    else document.title = 'DLTSETTINGS:' + state + ':' + (++settingsSignal) + backgroundSuffix() + saveSuffix() + windowLoadSuffix();
+    if (nativeEditorSession?.id) { publishNativeGeometry(); return; }
+    const prefix = 'DLTSETTINGS:' + state + ':';
+    const suffix = backgroundSuffix() + saveSuffix() + windowLoadSuffix();
+    if (document.title !== prefix + settingsSignal + suffix)
+        document.title = prefix + (++settingsSignal) + suffix;
 }
 
 function markTermsDraft() {
@@ -169,7 +172,7 @@ function saveLiteTerms(retry = false) {
 }
 
 const fields = [
-    'modelOnly', 'quickNoThinking', 'codexEnabled', 'codexModel',
+    'modelOnly', 'codexEnabled', 'codexModel', 'codexHotkey', 'codexFallbackLlm',
     'enabled', 'incomingTargetLanguage', 'incomingSkipChinese', 'incomingCustomLanguage', 'incomingCustomLanguageCode', 'mode',
     'incomingTone', 'incomingCustomTone', 'outgoingTone', 'outgoingCustomTone',
     'outgoingEnabled','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier', 'outgoingTargetLanguage', 'outgoingCustomLanguage', 'outgoingCustomLanguageCode',
@@ -181,7 +184,7 @@ const sendOptions = [...modifiers, 'Key'];
 const chordKeys = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'Space', 'Enter', 'Tab',
     ...Array.from({length: 12}, (_, index) => 'F' + (index + 1))];
 const chordLabels: Record<string, string> = {Space:'空格'};
-for (const key of chordKeys) $<HTMLSelectElement>('sendKey').add(new Option(chordLabels[key] || key,key));
+for (const key of chordKeys) {$<HTMLSelectElement>('sendKey').add(new Option(chordLabels[key] || key,key));$<HTMLSelectElement>('codexKey').add(new Option(chordLabels[key] || key,key));}
 for (const name of modifiers) {
     const select = $<HTMLSelectElement>('send' + name);
     select.add(new Option('无',''));
@@ -198,6 +201,13 @@ function syncSendOptions(binding: string) {
         input('send' + name).value = pieces.slice(0,-1).find(piece => piece.endsWith(name)) || '';
     input('sendKey').value = pieces[pieces.length - 1];
 }
+function syncCodexOptions(binding: string) {
+    const pieces = binding.split('+');
+    for (const name of modifiers)
+        input('codex' + name).value = pieces.slice(0,-1).find(piece => piece.endsWith(name)) || '';
+    input('codexKey').value = pieces[pieces.length - 1];
+    $('codexKeyStatus').textContent = '已保存 ' + String(current.codexHotkey || 'LAlt+Space') + (current.codexEnabled === false ? ' · Codex CLI 未启用。' : '');
+}
 
 function displaySendKey() {
     const saved = String(current.outgoingHotkey || 'LAlt+Space');
@@ -213,6 +223,12 @@ function stageSendKey(binding: string) {
     markConfigDraft();
     displaySendKey();
 }
+function stageCodexHotkey(binding: string) {
+    input('codexHotkey').value = binding;
+    syncCodexOptions(binding);
+    refreshChatProfile();
+    markConfigDraft();
+}
 
 for (const name of sendOptions) input('send' + name).addEventListener('change', () => {
     if (!settingsInitialized) return;
@@ -227,6 +243,7 @@ async function stopRecording() {
     recordingGeneration++;
     clearTimeout(recordingTimer);
     $('recordSendKey').textContent = '录制快捷键';
+    $('recordCodexHotkey').textContent = '录制 Codex 快捷键';
     if (id) try { await api('hotkey/recording/' + id, 'DELETE'); } catch {}
 }
 
@@ -243,8 +260,9 @@ async function pollRecording(id: string, generation: number) {
     }
     if (generation !== recordingGeneration) return;
     if (result.state === 'completed' && typeof result.binding === 'string' && result.binding) {
+        const target = recordingTarget;
         void stopRecording();
-        stageSendKey(result.binding);
+        if (target === 'codex') stageCodexHotkey(result.binding); else stageSendKey(result.binding);
         await saveConfig().catch(() => {});
         return;
     }
@@ -258,13 +276,15 @@ async function pollRecording(id: string, generation: number) {
     recordingTimer = setTimeout(() => void pollRecording(id,generation),250);
 }
 
-bind('recordSendKey', async () => {
+let recordingTarget = '';
+async function startRecording(target = '') {
     if (!settingsInitialized) return;
     if (recordingActive) { await stopRecording(); notice('已取消录制。'); return; }
+    recordingTarget = target;
     await commitNativeEditor();
     const generation = ++recordingGeneration;
     recordingActive = true;
-    $('recordSendKey').textContent = '取消录制';
+    $(target === 'codex' ? 'recordCodexHotkey' : 'recordSendKey').textContent = '取消录制';
     try {
         const result = await api('hotkey/recording','POST',{inGame});
         if (typeof result.id !== 'string' || !/^[a-f0-9]{32}$/i.test(result.id)) throw new Error('录制未能启动，可使用下拉选项。');
@@ -276,9 +296,18 @@ bind('recordSendKey', async () => {
         await stopRecording();
         throw error;
     }
+}
+bind('recordSendKey', () => startRecording());
+bind('recordCodexHotkey', () => startRecording('codex'));
+for (const name of sendOptions) input('codex' + name).addEventListener('change', () => {
+    if (!settingsInitialized) return;
+    void stopRecording();
+    stageCodexHotkey(sendOptions.map(part => input('codex' + part).value).filter(Boolean).join('+'));
 });
-setupChatProfile(stageSendKey, refreshVisibility);
+input('codexHotkey').addEventListener('input', () => { void stopRecording(); syncCodexOptions(input('codexHotkey').value); });
+setupChatProfile(stageSendKey, stageCodexHotkey, refreshVisibility);
 bind('resetSendKey', async () => { await stopRecording(); stageSendKey('LAlt+Space'); });
+bind('resetCodexHotkey', async () => { await stopRecording(); stageCodexHotkey('LAlt+Space'); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) void stopRecording(); });
 window.addEventListener('pagehide', () => void stopRecording());
 
@@ -630,7 +659,7 @@ for (const button of pages) button.addEventListener('click', async () => {
 
 function loadConfigFields(settings: {settings: Record<string, unknown>; revision: string; hasLlmKey: boolean}) {
     loadSourcePreferences(settings.settings.disabledTermSources);
-    current = {modelOnly:false,quickNoThinking:true,codexEnabled:false,codexModel:'',outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection: true, ...settings.settings};
+    current = {modelOnly:false,quickNoThinking:true,codexEnabled:false,codexModel:'',codexHotkey:'LAlt+Space',codexFallbackLlm:false,outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection: true, ...settings.settings};
     settingsRevision = settings.revision;
     for (const key of fields) {
         const element = input(key);
@@ -640,6 +669,7 @@ function loadConfigFields(settings: {settings: Record<string, unknown>; revision
     }
     input('llmKey').placeholder = settings.hasLlmKey ? '已保存 · 留空保持不变' : '填写密钥';
     syncSendOptions(input('outgoingHotkey').value);
+    syncCodexOptions(input('codexHotkey').value);
     displaySendKey();
     refreshVisibility();
 }

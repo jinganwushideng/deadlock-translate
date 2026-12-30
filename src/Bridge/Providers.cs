@@ -103,7 +103,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
     private string? ExactIncoming(string text, Settings config, TranslationLanguage language)
     {
         var exact = language.Id == "en" ? terms.ExactChatPhrase(text, language) : null;
-        exact ??= terms.Exact(text, config.BilingualNames, language.ChineseGlossary);
+        exact ??= terms.ExactIncomingChat(text, config.BilingualNames, language.ChineseGlossary);
         return exact == null ? null : RenderIncoming(exact, text, config, language);
     }
 
