@@ -7,6 +7,7 @@ int passed=0;void Check(bool value,string label){if(!value)throw new Exception(l
 var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../"));var folder=Path.Combine(root,"artifacts","bing-redirect-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
 ConfigStore Config(string name){var config=new ConfigStore(Path.Combine(folder,name));config.Save(config.Current with{FastProvider="bing",Mode="fast",FastConcurrency=4,OutgoingMode="fast",IncomingTargetLanguage="en"});return config;}
 var terms=new Terms(folder,Path.Combine(root,"src/Bridge/data/terms.json"));
+if(terms.All.Length==0)terms.Save([new Term("Haze","岚梦","Haze","name",Ambiguous:false,LegacyTarget:"暗影"),new Term("нет ульты","没大招","","phrase"),new Term("отходим","撤退","","phrase")]);
 var source=new Uri("https://www.bing.com/translator");
 Check(Translators.BingRedirect(source,new Uri("https://cn.bing.com/translator?market=zh-CN"),false,out var selected)&&selected!.Host=="cn.bing.com","official regional HTTPS page accepted");
 Check(Translators.BingRedirect(source,new Uri("/translator?market=en",UriKind.Relative),false,out _),"relative official page redirect accepted");

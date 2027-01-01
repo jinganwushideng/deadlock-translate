@@ -1557,7 +1557,7 @@
     },
     {
       "file": "tests/BingRedirectTests/Program.cs",
-      "sha256": "8739a335fd2344bc6c1c270eacf9076fbecd892251fde3c50bd50baf3e2d25d3"
+      "sha256": "20c8dc4f68892dd3a88cd5ebefa9537cf94f75c447c50e232ec893a1aca0b7c7"
     },
     {
       "file": "tests/BuildCatalogTests/BuildCatalogTests.csproj",
