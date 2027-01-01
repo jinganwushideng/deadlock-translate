@@ -42,6 +42,8 @@ internal static class TranslationEndpoints
             if (config.ApiOnly && req.Provider=="fast")
                 return Results.Conflict(new { error=ConfigStore.DisabledTranslator });
             var (c, revision) = config.Snapshot();
+            if (req.ExpectedChatProvider != null && (req.Provider != "fast" || c.ChatProvider != req.ExpectedChatProvider || config.ApiOnly))
+                return Results.Conflict(new { error = "免费聊天服务已变更，请确认保存后重新试译。" });
             if (ctx.Request.Headers.TryGetValue(FirstSetupSession.Header, out var guided))
             {
                 if (!session.FirstSetup.IsActive(guided.ToString())) return FirstSetupSession.Gone();
@@ -68,7 +70,7 @@ internal static class TranslationEndpoints
             }
             catch (OperationCanceledException)
             {
-                audit.Record("translation", LogKind.TranslationFailed, new(Reason: LogReason.Timeout, Provider: req.Provider == "quality" ? "quality" : c.FastProvider, Stage: "provider-test", FailureType: "OperationCanceledException", ElapsedMs: timer.ElapsedMilliseconds));
+                audit.Record("translation", LogKind.TranslationFailed, new(Reason: LogReason.Timeout, Provider: req.Provider == "quality" ? "quality" : c.ChatProvider, Stage: "provider-test", FailureType: "OperationCanceledException", ElapsedMs: timer.ElapsedMilliseconds));
                 return Results.Json(new { error = "请求超时", elapsedMs = timer.ElapsedMilliseconds }, statusCode: 504);
             }
             catch (Exception ex)
@@ -80,7 +82,7 @@ internal static class TranslationEndpoints
                     : h?.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden ? LogReason.Unauthorized : h != null ? LogReason.Network : LogReason.Other);
                 audit.Record("translation", LogKind.TranslationFailed, new(
                     Reason: reason,
-                    Provider: req.Provider == "quality" ? "quality" : c.FastProvider,
+                    Provider: req.Provider == "quality" ? "quality" : c.ChatProvider,
                     Stage: failure?.Stage ?? "provider-test",
                     HttpStatus: (int?)h?.StatusCode,
                     FailureType: ex.GetType().Name,
@@ -90,7 +92,7 @@ internal static class TranslationEndpoints
                     error = failure?.Message ?? (ex is InvalidOperationException || (ex is InvalidDataException && ex.Message.StartsWith("大模型翻译"))
                         ? ex.Message
                         : h?.StatusCode != null ? "翻译服务 HTTP " + (int)h.StatusCode : "网络或服务返回异常，请检查服务配置"),
-                    provider = req.Provider == "quality" ? "quality" : c.FastProvider,
+                    provider = req.Provider == "quality" ? "quality" : c.ChatProvider,
                     stage = failure?.Stage ?? "provider-test",
                     httpStatus = (int?)h?.StatusCode,
                     failureType = ex.GetType().Name,

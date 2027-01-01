@@ -162,7 +162,7 @@ public sealed class JobEngine : IAsyncDisposable {
                         packetChat?.Prepared.Revision!=termRevision)packetChat=null;
                     var preparedInput=isQuality||packetChat==null?null:JsonSerializer.Serialize(new{packetChat.Input.Text,packetChat.Prepared});
                     var cacheKey = new FastCacheKey(Interlocked.Read(ref cacheEpoch),termRevision,settings.HeroNameCorrection,
-                        settings.FastProvider,settings.BilingualNames,settings.ChineseNameStyle,
+                        settings.ChatProvider,settings.BilingualNames,settings.ChineseNameStyle,
                         TranslationLanguages.Incoming(settings),job.Input.Text,preparedInput);
                     if(!isQuality && fastCache.TryGetValue(cacheKey,out var hit) && hit.Until>Environment.TickCount64) {
                         result=hit.Value;
@@ -207,7 +207,7 @@ public sealed class JobEngine : IAsyncDisposable {
         var reason=error==null?LogReason.None:providerFailure?.Reason??outputReason??(error.Contains("超时")?LogReason.Timeout:httpFailure?.StatusCode==System.Net.HttpStatusCode.TooManyRequests?LogReason.RateLimit:httpFailure?.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden?LogReason.Unauthorized:httpFailure!=null?LogReason.Network:LogReason.Other);
         lock(gate) {
             if(job.SessionToken.IsCancellationRequested || !jobs.TryGetValue(job.Input.Id,out var current) || !ReferenceEquals(current,job) || job.Remaining==0) return;
-            log?.Record("translation",error==null?LogKind.TranslationCompleted:LogKind.TranslationFailed,new(Reason:reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Provider:isQuality?"quality":job.Config.FastProvider,Stage:(httpFailure as ProviderNetworkException)?.Stage??providerFailure?.Stage??(isQuality?"quality":"fast"),HttpStatus:(int?)httpFailure?.StatusCode,FailureType:failureType,ElapsedMs:Environment.TickCount64-job.Created,NetworkError:httpFailure==null?null:ProviderNetworkFailure.Code(httpFailure),SocketError:httpFailure==null?null:(int?)ProviderNetworkFailure.SocketCode(httpFailure)));
+            log?.Record("translation",error==null?LogKind.TranslationCompleted:LogKind.TranslationFailed,new(Reason:reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Provider:isQuality?"quality":job.Config.ChatProvider,Stage:(httpFailure as ProviderNetworkException)?.Stage??providerFailure?.Stage??(isQuality?"quality":"fast"),HttpStatus:(int?)httpFailure?.StatusCode,FailureType:failureType,ElapsedMs:Environment.TickCount64-job.Created,NetworkError:httpFailure==null?null:ProviderNetworkFailure.Code(httpFailure),SocketError:httpFailure==null?null:(int?)ProviderNetworkFailure.SocketCode(httpFailure)));
             // One fallback, only for short smart calls. Never retry chargeable work.
             if(!isQuality && job.CanEscalate && error!=null && !shutdown.IsCancellationRequested) {
                 job.CanEscalate=false;

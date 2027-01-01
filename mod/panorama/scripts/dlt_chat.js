@@ -3,7 +3,7 @@
 // Separately maintained DeadlockTranslate implementation.
 // Independent Panorama adapter. No OCR, process memory access or console-based chat sending.
 // Pairing value is generated locally by the build; it is not a provider API key.
-var BUILD_ID = '0.7.9-64cd3a49107c';
+var BUILD_ID = '0.7.9.1-f7b1850c1a81';
 var LITE = false;
 var CLIENT_VERSION = BUILD_ID.split('-')[0];
 var DLTOpenSettings = function () {};
@@ -108,7 +108,7 @@ var DLTChatInputChanged = function () {};
         var stack = [panel], result = [], visited = 0;
         while (stack.length && visited++ < 32) {
             var item = stack.pop();
-            if (!valid(item) || has(item, 'DltTranslation') || has(item, 'DltBubbleTranslation')) continue;
+            if (!valid(item) || has(item, 'DltTranslationBox') || has(item, 'DltTranslation') || has(item, 'DltBubbleTranslation')) continue;
             var value = text(item);
             if (value) { result.push(value); continue; }
             for (var i = Math.min(count(item), 16) - 1; i >= 0; i--) stack.push(child(item, i));
@@ -1260,7 +1260,8 @@ var DLTChatInputChanged = function () {};
             }
             return;
         }
-        if (valid(row.__dltLabel)) { if (kind === 'hud') clearNativeHudLabel(row.__dltLabel); else row.__dltLabel.text = ''; }
+        if (valid(row.__dltLabel)) { if (kind === 'hud') clearNativeHudLabel(row.__dltLabel); else { row.__dltLabel.text = ''; row.__dltLabel.visible = false; } }
+        if (kind !== 'hud' && valid(row.__dltBox)) row.__dltBox.visible = false;
         row.__dltFingerprint = fingerprint; row.__dltSession = state.session; row.__dltRecord = null;
         if (role === 'self' && !roleAllowed(role)) state.metrics.skippedSelf++;
         if (role === 'unknown' && !roleAllowed(role)) state.metrics.skippedUnknown++;
@@ -1571,7 +1572,7 @@ var DLTChatInputChanged = function () {};
             for (var budget = 0; budget < 48 && stack.length; budget++) {
                 var item = stack.pop(); if (!valid(item)) continue;
                 if (item.id === 'MessageText' && !displayHidden(item)) { selected = item; break; }
-                if (has(item, 'DltBubbleTranslation')) continue;
+                if (has(item, 'DltNativeBubbleBox') || has(item, 'DltBubbleTranslation')) continue;
                 for (var i = Math.min(count(item), 16) - 1; i >= 0; i--) stack.push(child(item, i));
             }
             if (!selected) selected = first;
@@ -2273,6 +2274,7 @@ var DLTChatInputChanged = function () {};
             if (view.kind === 'hud') clearNativeHudLabel(row.__dltLabel);
             else if (valid(row.__dltLabel) && has(row.__dltLabel, 'DltTranslation')) {
                 row.__dltLabel.text = ''; row.__dltLabel.visible = false;
+                if (valid(row.__dltBox)) row.__dltBox.visible = false;
             }
         }
         // Keep an already active card's deadline. Never replay hidden backlog
@@ -2399,7 +2401,7 @@ var DLTChatInputChanged = function () {};
                 var title = $.CreatePanel('Label', panel, 'DltFeedTitle' + i), label = $.CreatePanel('Label', panel, 'DltFeedText' + i);
                 title.html = label.html = false; title.hittest = label.hittest = false;
                 feedStyle(title, { color: '#c7ae80', fontSize: '13px', width: '100%', maxHeight: '20px', textOverflow: 'ellipsis' });
-                feedStyle(label, { color: '#f0e5d0', width: '100%', height: 'fit-children', maxHeight: '70px', whiteSpace: 'normal', textOverflow: 'shrink' });
+                feedStyle(label, { color: '#f0e5d0', width: '100%', height: 'fit-children', maxHeight: '70px', whiteSpace: 'normal' });
                 state.feedSlots.push({ panel: panel, title: title, text: label, record: null, until: 0, shownAt: 0, revision: 0 });
             }
             for (var i = 0; i < previous.length; i++) {
@@ -2510,7 +2512,7 @@ var DLTChatInputChanged = function () {};
                 var title = $.CreatePanel('Label', card, 'DltPreviewTitle' + i), label = $.CreatePanel('Label', card, 'DltPreviewText' + i);
                 title.html = label.html = false; title.hittest = label.hittest = false;
                 feedStyle(title, { color: '#c7ae80', fontSize: '13px', width: '100%', textOverflow: 'ellipsis' });
-                feedStyle(label, { color: '#f0e5d0', width: '100%', maxHeight: '70px', whiteSpace: 'normal', textOverflow: 'shrink' });
+                feedStyle(label, { color: '#f0e5d0', width: '100%', maxHeight: '70px', whiteSpace: 'normal' });
                 root.samples.push({ panel: card, title: title, text: label });
             }
         }
@@ -2530,9 +2532,21 @@ var DLTChatInputChanged = function () {};
         if (Date.now() >= state.preview.until) { closeDisplayPreview(); return; }
         if (!valid(state.previewRoot)) drawDisplayPreview();
     }
+    function nativeBubbleBox(label) {
+        var parent = valid(label) ? label.GetParent() : null;
+        return valid(parent) && has(parent, 'DltNativeBubbleBox') ? parent : null;
+    }
+    function nativeBubbleHost(label) {
+        var box = nativeBubbleBox(label);
+        return valid(box) ? box.GetParent() : (valid(label) ? label.GetParent() : null);
+    }
     function ownHudLabelHidden(label) {
         if (!valid(label)) return false;
-        try { return label.visible === false || label.style.visibility === 'collapse' || label.style.visibility === 'hidden' || zeroOpacity(label.style.opacity); } catch (_) { return false; }
+        try {
+            var box = nativeBubbleBox(label);
+            if (valid(box) && (box.visible === false || box.style.visibility === 'collapse' || box.style.visibility === 'hidden' || zeroOpacity(box.style.opacity))) return true;
+            return label.visible === false || label.style.visibility === 'collapse' || label.style.visibility === 'hidden' || zeroOpacity(label.style.opacity);
+        } catch (_) { return false; }
     }
     function zeroOpacity(raw) {
         if (raw === undefined || raw === null || String(raw).trim() === '') return false;
@@ -2580,14 +2594,16 @@ var DLTChatInputChanged = function () {};
         var started = Date.now();
         try {
             if (!valid(label) || !has(label, 'DltNativeBubbleTemplate')) return 5;
+            var box = nativeBubbleBox(label);
             if (clear) {
                 // Keep the label in the engine layout: the idle class reserves no
                 // space, and a recycled row can use the first-pass path again.
                 if (text(label) !== '') label.text = '';
                 label.RemoveClass('DltNativeReady'); label.style.opacity = '0'; label.style.visibility = 'visible';
+                if (valid(box)) { box.RemoveClass('DltNativeReady'); box.style.opacity = '0'; box.style.visibility = 'visible'; }
                 return 2;
             }
-            var host = label.GetParent(), row = valid(host) ? host.GetParent() : null;
+            var host = nativeBubbleHost(label), row = valid(host) ? host.GetParent() : null;
             if (!valid(host) || host.id !== 'MessageContents' || !valid(row) || !has(row, 'ChatMessage')) return 5;
             if (has(row, 'Expired') || displayHidden(row)) return 3;
             var source = hudSource(row);
@@ -2599,7 +2615,14 @@ var DLTChatInputChanged = function () {};
             if (text(label) !== value) return 8;
             if (label.__dltFontSize !== state.config.fontSize || !labelFontCurrent(label)) label.style.fontSize = state.config.fontSize + 'px';
             label.html = false; label.hittest = false; label.visible = true;
-            label.AddClass('DltNativeReady'); label.style.visibility = 'visible'; label.style.opacity = String(appearance().opacity / 100);
+            label.AddClass('DltNativeReady'); label.style.visibility = 'visible';
+            if (valid(box)) {
+                box.visible = true; box.AddClass('DltNativeReady');
+                box.style.visibility = 'visible'; box.style.opacity = String(appearance().opacity / 100);
+                label.style.opacity = '1';
+            } else {
+                label.style.opacity = String(appearance().opacity / 100);
+            }
             return 1;
         } catch (_) { return 6; }
         finally { if (valid(label)) label.__dltNativeWriteMs = Math.max(0, Date.now() - started); }
@@ -2691,6 +2714,7 @@ var DLTChatInputChanged = function () {};
         if (result !== 2) {
             // Clearing must hide the old value even if its native setter throws.
             try { label.style.opacity = '0'; } catch (_) {}
+            try { var box = nativeBubbleBox(label); if (valid(box)) box.style.opacity = '0'; } catch (_) {}
         }
         label.__dltNativeValue = ''; label.__dltNativeAttempt = null;
         resetNativeLayoutState(label);
@@ -2704,7 +2728,13 @@ var DLTChatInputChanged = function () {};
     function updateNativeHudLabel(record, view, host) {
         var label = null, fallback = null;
         for (var c = 0, n = Math.min(count(host), 16); c < n; c++) {
-            var candidate = child(host, c); if (!valid(candidate) || !has(candidate, 'DltNativeBubbleTemplate')) continue;
+            var candidate = child(host, c); if (!valid(candidate)) continue;
+            if (has(candidate, 'DltNativeBubbleBox')) {
+                var nested = find(candidate, 'DltBubbleTranslation');
+                if (valid(nested) && has(nested, 'DltNativeBubbleTemplate')) fallback = nested;
+                continue;
+            }
+            if (!has(candidate, 'DltNativeBubbleTemplate')) continue;
             if (candidate.id === 'DltBubbleTranslation') fallback = candidate;
             try { if (candidate.id === 'DltNativeText' && candidate.GetAttributeString('dlt_native_owned', '') === '1') { label = candidate; break; } } catch (_) {}
         }
@@ -2712,7 +2742,7 @@ var DLTChatInputChanged = function () {};
         if (!valid(label) || !has(label, 'DltNativeBubbleTemplate') || !inside(label, host)) {
             waitForHud(record, view, 'template-missing'); return false;
         }
-        var hadValue = !!label.__dltNativeValue, repairingHost = valid(view.row.__dltLabel) && view.row.__dltLabel !== label && view.row.__dltLabel.GetParent() !== host;
+        var hadValue = !!label.__dltNativeValue, repairingHost = valid(view.row.__dltLabel) && view.row.__dltLabel !== label && nativeBubbleHost(view.row.__dltLabel) !== host;
         var value = nativeLabelText(record), recoveringHidden = ownHudLabelHidden(label), changed = !nativeHudCurrent(label, record) || !labelFontCurrent(label) || recoveringHidden;
         if (valid(view.row.__dltLabel) && view.row.__dltLabel !== label) clearNativeHudLabel(view.row.__dltLabel);
         view.row.__dltLabel = label;
@@ -2846,24 +2876,29 @@ var DLTChatInputChanged = function () {};
             } else host = classes(row, 'MessageBody')[0] || row;
             if (!valid(host)) continue;
             if (view.kind === 'hud') { updateNativeHudLabel(record, view, host); continue; }
-            var label = row.__dltLabel;
-            if (!valid(label) || !inside(label, host)) {
+            var box = row.__dltBox, label = row.__dltLabel;
+            if (!valid(box) || !inside(box, host) || !valid(label) || !inside(label, box)) {
                 // Retired native contents can remain valid descendants of the message. Clear
-                // only our obsolete label before creating one under the current contents.
-                if (valid(label)) label.text = '';
-                label = $.CreatePanel('Label', host, 'DltTranslation');
+                // only our obsolete label and container before creating one under the current contents.
+                if (valid(label)) { label.text = ''; label.visible = false; }
+                if (valid(box)) box.visible = false;
+                box = $.CreatePanel('Panel', host, 'DltTranslationBox');
+                box.AddClass('DltTranslationBox');
+                box.hittest = false; box.hittestchildren = false; row.__dltBox = box;
+                label = $.CreatePanel('Label', box, 'DltTranslation');
                 label.AddClass('DltTranslation');
                 label.html = false; label.hittest = false; row.__dltLabel = label;
                 // Visuals live in CSS so history and HUD share the game palette.
             }
             var translated = nativeLabelText(record);
-            var layoutChanged = text(label) !== translated || label.visible === false;
-            updateLabel(label, translated); label.visible = true; label.style.opacity = String(appearance().opacity / 100);
+            var layoutChanged = text(label) !== translated || label.visible === false || box.visible === false;
+            updateLabel(label, translated); label.visible = true; label.style.opacity = '1';
+            box.visible = true; box.style.opacity = String(appearance().opacity / 100);
             if (layoutChanged && !record.historyWritten) {
                 record.historyWritten = true;
                 audit('chat-written', record.id, record.channel || 'unknown', null, null, null, null, Math.max(0, Date.now() - record.created));
             }
-            if (layoutChanged && view.kind === 'regular') revealLatestTranslation(row, label);
+            if (layoutChanged && view.kind === 'regular') revealLatestTranslation(row, box);
         }
         state.metrics.rendered++;
     }

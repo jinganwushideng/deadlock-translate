@@ -237,7 +237,8 @@ try
     await using var outgoing = new OutgoingService(config, translators, log: audit, context: engine.OutgoingContext, sendKeys: hotkey?.Languages);
     outgoingSource = outgoing;
     await using var app = builder.Build();
-    using var releaseUpdates = new ReleaseUpdates(profileDir, BuildInfo.Version, lite: BuildInfo.IsLite, exitReminderRoot: dataDir);
+    using var releaseUpdates = new ReleaseUpdates(profileDir, BuildInfo.Version, lite: BuildInfo.IsLite,
+        exitReminderRoot: dataDir, buildId: BuildInfo.Id);
     using var buildTextSlot = new SemaphoreSlim(BuildTextJobs.MaxParallelBatches, BuildTextJobs.MaxParallelBatches);
     var buildTextCache = BuildInfo.IsLite ? null : new BuildTextCache(dataDir);
     var buildTextJobs = BuildInfo.IsLite ? null : new BuildTextJobs(app.Lifetime.ApplicationStopping);
@@ -245,7 +246,8 @@ try
     var localBuilds = BuildInfo.IsLite ? null : new LocalBuildCatalog();
     var maintenance = new MaintenanceInspection(dataDir, AppContext.BaseDirectory, port);
     app.Lifetime.ApplicationStarted.Register(() => _ = translators.WarmHeroCorrectionAsync());
-    if (!noShell) app.Lifetime.ApplicationStarted.Register(() => _ = releaseUpdates.RunDaily(app.Lifetime.ApplicationStopping));
+    if (!noShell) app.Lifetime.ApplicationStarted.Register(() => _ = releaseUpdates.RunDaily(app.Lifetime.ApplicationStopping,
+        result => audit.Record("backend", LogKind.UpdateCacheCleanup, new(Count: result.Removed, Flag: result.Deferred > 0))));
     await using var llmKeepAlive = new LlmKeepAlive(config, translators, () => engine.Connected, audit, app.Lifetime.ApplicationStopping);
     if (gameExecutable.Length == 0) gameExecutable = installedGame;
     async Task FinishGameSession(GameEndReason reason)
@@ -255,10 +257,10 @@ try
         {
             await releaseUpdates.WaitForQueuedHandoff();
             if (reason == GameEndReason.Exited && session.CanOpenDesktop() && !stopping.IsCancellationRequested &&
-                string.Equals(gameExecutable, installedGame, StringComparison.OrdinalIgnoreCase) && releaseUpdates.Status().Queue == null &&
+                string.Equals(gameExecutable, installedGame, StringComparison.OrdinalIgnoreCase) &&
                 GameProcess.IsRunning(gameExecutable) == false)
                 await ExitUpdatePrompt.Run(releaseUpdates, dataDir, stopping,
-                gameRunning: () => GameProcess.IsRunning(gameExecutable) != false, manualOnly: session.BackendElevated);
+                    gameRunning: () => GameProcess.IsRunning(gameExecutable) != false || ReleaseUpdates.GameRunning());
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or HttpRequestException or OperationCanceledException)

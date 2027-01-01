@@ -101,6 +101,120 @@ config=Config("html-page");using(var http=new HttpClient(new Mock((req,ct)=>Task
 config=Config("html-post");using(var http=new HttpClient(new Mock((req,ct)=>Task.FromResult(req.Method==HttpMethod.Get?Token("www"):new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("<html>verification</html>")}))))using(var service=new Translators(config,terms,http)){
  var failure=await Fail(()=>service.Fast("html post synthetic sentence",config.Current,CancellationToken.None));Check(failure.Reason==LogReason.InvalidData&&service.Issues.Single().Stage=="bing-translate","HTTP 200 HTML is not mistaken for a successful translation");
 }
+config=Config("bing-denied");posts=0;
+using(var http=new HttpClient(new Mock((req,ct)=>{
+ if(req.Method==HttpMethod.Get)return Task.FromResult(Token("www"));
+ posts++;return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+})))using(var service=new Translators(config,terms,http)){
+ foreach(var n in Enumerable.Range(1,3)){
+  var refusal=await Fail(()=>service.Fast("prueba de traduccion "+n,config.Current,CancellationToken.None));
+  Check(refusal.Provider=="bing" && refusal.Stage=="bing-translate" && refusal.Reason==LogReason.Unauthorized && refusal.Message.Contains("无需填写"),"Bing rejection is not an API key prompt");
+ }
+ Check(posts==2 && !config.Current.MyMemoryChat,"Bing pauses after two refusals without cross-provider replay");
+}
+
+config=Config("bing-ua-iid");var seenUas=new List<string>();var seenPostUrl="";
+using(var http=new HttpClient(new Mock((req,ct)=>{
+ seenUas.Add(req.Headers.UserAgent.ToString());
+ if(req.Method==HttpMethod.Get)return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("<div data-iid=\"translator.5023\"></div>params_AbusePreventionHelper = [\"123\",\"token-iid\"]; IG:\"ig-iid\"")});
+ seenPostUrl=req.RequestUri!.ToString();
+ return Task.FromResult(Translation());
+})))using(var service=new Translators(config,terms,http)){
+ await service.Fast("ordinary synthetic sentence",config.Current,CancellationToken.None);
+ Check(seenUas.Count==2 && seenUas.All(ua=>ua.Contains("(KHTML, like Gecko)")),"Bing GET and POST include (KHTML, like Gecko) in User-Agent");
+ Check(seenPostUrl.Contains("IID=translator.5023"),"Bing POST uses data-iid extracted from translator page");
+}
+
+config=Config("bing-cooldown-config-change");posts=0;long fakeNow=100_000;var denyStatus=HttpStatusCode.Unauthorized;var denyBing=true;
+using(var http=new HttpClient(new Mock((req,ct)=>{
+ if(req.Method==HttpMethod.Get)return Task.FromResult(Token("www"));
+ posts++;
+ if(denyBing){
+  var status=denyStatus;denyStatus=HttpStatusCode.Forbidden;
+  return Task.FromResult(new HttpResponseMessage(status));
+ }
+ return Task.FromResult(Translation());
+})))using(var service=new Translators(config,terms,http,null,()=>fakeNow)){
+ var first=await Fail(()=>service.Fast("cooldown sample one",config.Current,CancellationToken.None));
+ var second=await Fail(()=>service.Fast("cooldown sample two",config.Current,CancellationToken.None));
+ Check(first.StatusCode==HttpStatusCode.Unauthorized && second.StatusCode==HttpStatusCode.Forbidden && posts==2,"two Bing refusals (401, 403) trigger cooldown");
+ config.Save(config.Current with{FontSize=18});
+ var paused=await Fail(()=>service.Fast("cooldown sample three",config.Current,CancellationToken.None));
+ Check(paused.Reason==LogReason.Unauthorized && paused.StatusCode==HttpStatusCode.Forbidden && paused.Message.Contains("非限流") && !paused.Message.Contains("服务限流冷却中") && posts==2,"unrelated setting change preserves Bing rejection reason instead of misreporting rate limit");
+ Check(service.Issues.Single().Provider=="bing" && service.Issues.Single().Code=="Unauthorized","Bing warning is restored during active cooldown");
+ config.Save(config.Current with{MyMemoryChat=true});
+ config.Save(config.Current with{MyMemoryChat=false});
+ var afterSwitch=await Fail(()=>service.Fast("cooldown sample four",config.Current,CancellationToken.None));
+ Check(afterSwitch.Reason==LogReason.Unauthorized && afterSwitch.Message.Contains("非限流") && posts==2,"switching to MyMemory and back respects active Bing cooldown with no extra POST");
+ fakeNow+=31_000;denyBing=false;
+ Check(await service.Fast("cooldown sample recovered",config.Current,CancellationToken.None)=="fixture translated text" && posts==3 && service.Issues.Length==0,"cooldown expiry lets next request succeed and clears warning");
+ denyBing=true;denyStatus=HttpStatusCode.Unauthorized;
+ await Fail(()=>service.Fast("cooldown post recovery one",config.Current,CancellationToken.None));
+ await Fail(()=>service.Fast("cooldown post recovery two",config.Current,CancellationToken.None));
+ Check(posts==5,"rejection counter resets after cooldown expiry");
+}
+
+config=Config("bing-429-config-change");posts=0;fakeNow=200_000;
+using(var http=new HttpClient(new Mock((req,ct)=>{
+ if(req.Method==HttpMethod.Get)return Task.FromResult(Token("www"));
+ posts++;return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+})))using(var service=new Translators(config,terms,http,null,()=>fakeNow)){
+ var rl=await Fail(()=>service.Fast("rate limit one",config.Current,CancellationToken.None));
+ Check(rl.Reason==LogReason.RateLimit && rl.StatusCode==HttpStatusCode.TooManyRequests,"HTTP 429 is recorded as RateLimit");
+ config.Save(config.Current with{FontSize=20});
+ var rlAfter=await Fail(()=>service.Fast("rate limit two",config.Current,CancellationToken.None));
+ Check(rlAfter.Reason==LogReason.RateLimit && rlAfter.StatusCode==HttpStatusCode.TooManyRequests && rlAfter.Message.Contains("服务限流冷却中") && posts==1,"unrelated setting change preserves true HTTP 429 cooldown reason");
+}
+
+config=Config("bing-stale-epoch");posts=0;fakeNow=300_000;
+started=new(TaskCreationOptions.RunContinuationsAsynchronously);release=new(TaskCreationOptions.RunContinuationsAsynchronously);
+using(var http=new HttpClient(new Mock(async(req,ct)=>{
+ if(req.Method==HttpMethod.Get)return Token("www");
+ var index=Interlocked.Increment(ref posts);
+ if(index==1){started.TrySetResult();await release.Task.WaitAsync(ct);return new HttpResponseMessage(HttpStatusCode.Unauthorized);}
+ return new HttpResponseMessage(HttpStatusCode.Forbidden);
+})))using(var service=new Translators(config,terms,http,null,()=>fakeNow)){
+ var stale1=service.Fast("stale denial one",config.Current,CancellationToken.None);await started.Task;
+ config.Save(config.Current with{FontSize=22});
+ release.TrySetResult();await Fail(()=>stale1);
+ Check(service.Issues.Length==0,"stale epoch Bing 401 does not publish an issue for the new config");
+ await Fail(()=>service.Fast("new epoch denial one",config.Current,CancellationToken.None));
+ await Fail(()=>service.Fast("new epoch denial two",config.Current,CancellationToken.None));
+ Check(posts==3,"stale epoch Bing refusal did not advance new epoch rejection counter");
+}
+
+config=Config("chat-only");
+config.Save(config.Current with{MyMemoryChat=true,IncomingTargetLanguage="zh-Hans",OutgoingTargetLanguage="en"});
+var chatSettings=config.Current;var lookups=0;
+using(var http=new HttpClient(new Mock((req,ct)=>{
+ var url=req.RequestUri!;
+ Check(url.GetLeftPart(UriPartial.Path)=="https://api.mymemory.translated.net/get" && req.Method==HttpMethod.Get &&
+   req.Headers.Authorization==null && !url.Query.Contains("key=") && !url.Query.Contains("de="),"only anonymous lookup is used");
+ var query=System.Web.HttpUtility.ParseQueryString(url.Query);
+ var body=query["q"]!;var pair=query["langpair"];lookups++;
+ if(body.Contains("quota"))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{responseStatus=429,quotaFinished=true,responseData=new{translatedText="PRIVATE_TEXT"}})});
+ if(body.Contains("broken"))return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent("<html>PRIVATE_TEXT</html>")});
+ Check(pair==(body.Contains("返回")?"autodetect|en":"autodetect|zh-CN") && query.Count==2,"chat direction and query escaping");
+ return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=JsonContent.Create(new{responseStatus="200",responseData=new{translatedText=body.Contains("返回")?"Return to the blue bridge.":"到蓝色的桥边集合。"}})});
+})))using(var service=new Translators(config,terms,http)){
+ Check(await service.Fast("Meet by the blue bridge & wait #15",chatSettings,default)=="到蓝色的桥边集合。","receive success");
+ Check(await service.TranslateOutgoing("返回蓝色的桥边。",["PRIVATE_CONTEXT"],chatSettings,true,default)=="Return to the blue bridge.","send success");
+ Check(await service.TranslateOutgoing("返回蓝色的桥边。",chatSettings,true,default)=="Return to the blue bridge." && lookups==2,"repeated chat uses memo");
+ Check((await service.TranslateOutgoing("开团",chatSettings,true,default)).Contains("Engage",StringComparison.OrdinalIgnoreCase) && lookups==2,"short tactics stay local");
+ Check((await service.TranslateOutgoing("等岚梦回来再开团，别追。",chatSettings,true,default)).Contains("Haze to get back before engaging") && lookups==2,"engage is not group buying");
+ Check((await service.Fast("Haze нет ульты, отходим!",chatSettings,default)).Contains("没大招, 撤退") && lookups==2,"Russian no ult stays local");
+ try{await service.Fast(new string('я',251),chatSettings,default);throw new Exception("expected byte limit");}catch(InvalidOperationException e){Check(e.Message.Contains("500") && lookups==2,"byte ceiling applied before request");}
+ var invalid=await Fail(()=>service.Fast("broken test output",chatSettings,default));
+ Check(invalid.Reason==LogReason.InvalidData && !invalid.Message.Contains("PRIVATE_TEXT"),"invalid body cannot become chat or diagnostics");
+ var limit=await Fail(()=>service.Fast("quota test output",chatSettings,default));
+ await Fail(()=>service.Fast("quota again",chatSettings,default));
+ Check(limit.Reason==LogReason.RateLimit && lookups==4 && service.Issues.Single().Provider=="mymemory" && !JsonSerializer.Serialize(service.Issues).Contains("PRIVATE_TEXT"),"wrapped quota blocked with no second request");
+}
+config.Save(chatSettings with{MyMemoryChat=false});
+using(var http=new HttpClient(new Mock((req,ct)=>throw new Exception("queued message left device"))))
+using(var service=new Translators(config,terms,http)){
+ try{await service.Fast("queued text after opt out",chatSettings,default);throw new Exception("expected cancelled opt-in");}catch(InvalidOperationException){Check(true,"queued request cannot bypass opt-out");}
+}
 File.WriteAllText(Path.Combine(root,"artifacts","bing-redirect-tests.json"),JsonSerializer.Serialize(new{passed,realApi=false,redirectTargetsContacted=false}));Console.WriteLine("PASS TOTAL "+passed);
 if(args.Contains("--public-bing")){
  var liveConfig=Config("public-smoke");using var handler=new HttpClientHandler{AllowAutoRedirect=false};using var http=new HttpClient(handler){Timeout=TimeSpan.FromSeconds(15)};using var live=new Translators(liveConfig,terms,http);using var token=new CancellationTokenSource(TimeSpan.FromSeconds(15));

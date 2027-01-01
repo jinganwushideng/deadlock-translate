@@ -68,6 +68,7 @@
             if (get(label, 'dlt_native_anchor_x') === String(offset)) return;
             label.style.horizontalAlign = 'left';
             label.style.marginLeft = '0px';
+            label.style.marginRight = '0px';
             label.style.transform = offset ? 'translateX(' + offset + 'px)' : 'none';
             set(label, 'dlt_native_anchor_x', String(offset));
         } catch (_) {}
@@ -177,6 +178,14 @@
             restoreGate();
         }
     }
+    function bubbleBox(label) {
+        var parent = valid(label) ? label.GetParent() : null;
+        return valid(parent) && has(parent, 'DltNativeBubbleBox') ? parent : null;
+    }
+    function bubbleHost(label) {
+        var frame = bubbleBox(label);
+        return valid(frame) ? frame.GetParent() : (valid(label) ? label.GetParent() : null);
+    }
     function owned(host) {
         for (var i = 0, n = Math.min(host.GetChildCount(), 16); i < n; i++) {
             var item = host.GetChild(i);
@@ -201,7 +210,7 @@
             if (!packet || packet.schema !== 1 || typeof packet.id !== 'string' || !packet.id || packet.id.length > 120) return;
             if (typeof packet.at !== 'number' || !isFinite(packet.at) || Date.now() - packet.at > 3000 || packet.at - Date.now() > 1000) { code = 7; return; }
             if (has(row, 'Expired') || hidden(row)) { code = 3; return; }
-            var host = label.GetParent(), source = host.FindChildTraverse('MessageText');
+            var frame = bubbleBox(label), host = bubbleHost(label), source = valid(host) ? host.FindChildTraverse('MessageText') : null;
             if (!valid(host) || host.id !== 'MessageContents' || host.GetParent() !== row || !valid(source) || hidden(source) || norm(source.text) !== packet.original) { code = 4; return; }
             if (packet.nativeId) {
                 var id = typeof row.GetAttributeUInt32 === 'function' ? row.GetAttributeUInt32('chat_message_id', 4294967295) : -1;
@@ -210,7 +219,8 @@
             }
             // The producer's clear path always hides the label again. A delayed
             // command must never undo disable/mode/session cleanup.
-            if (label.visible === false || label.style.visibility === 'collapse' || !(Number(label.style.opacity) > 0)) { code = 2; return; }
+            if (label.visible === false || label.style.visibility === 'collapse' || !(Number(label.style.opacity) > 0) ||
+                (valid(frame) && (frame.visible === false || frame.style.visibility === 'collapse' || !(Number(frame.style.opacity) > 0)))) { code = 2; return; }
             if (typeof packet.value !== 'string' || !packet.value || packet.value.length > 2500 ||
                 typeof packet.fontSize !== 'number' || packet.fontSize < 12 || packet.fontSize > 24 ||
                 typeof packet.opacity !== 'number' || packet.opacity < 20 || packet.opacity > 100 ||
@@ -222,7 +232,13 @@
             if (String(label.text || '') !== packet.value) label.text = packet.value;
             if (String(label.text || '') !== packet.value) { code = 5; return; }
             label.style.fontSize = packet.fontSize + 'px';
-            label.AddClass('DltNativeReady'); label.style.visibility = 'visible'; label.style.opacity = String(packet.opacity / 100);
+            label.AddClass('DltNativeReady'); label.style.visibility = 'visible';
+            if (valid(frame)) {
+                frame.AddClass('DltNativeReady'); frame.style.visibility = 'visible'; frame.style.opacity = String(packet.opacity / 100);
+                label.style.opacity = '1';
+            } else {
+                label.style.opacity = String(packet.opacity / 100);
+            }
             if (!get(label, 'dlt_native_layout_at')) set(label, 'dlt_native_layout_at', String(Date.now()));
             remember(label, packet);
             code = 1;
@@ -257,13 +273,15 @@
                 var host = row.FindChildTraverse('MessageContents'); if (!valid(host)) continue;
                 var carrier = host.FindChildTraverse('DltBubbleTranslation'), local = owned(host);
                 var active = valid(local) ? local : carrier;
-                if (valid(active) && active.GetParent() === host && has(active, 'DltNativeBubbleTemplate') && !has(row, 'Expired') && !hidden(row) && !hidden(active)) {
+                if (valid(active) && bubbleHost(active) === host && has(active, 'DltNativeBubbleTemplate') && !has(row, 'Expired') && !hidden(row) && !hidden(active)) {
                     // Give the engine STALL_MS of ordinary layout first; only then
                     // escalate: a one-pixel root resize, then (only if that failed)
                     // the whole-root visibility cycle.
                     var layoutAt = Number(get(active, 'dlt_native_layout_at'));
                     var rect = box(active), age = layoutAt > 0 ? Date.now() - layoutAt : -1;
-                    if (rect.width > 0 && rect.height > 0) alignTranslation(host, active, rect.width);
+                    var frame = bubbleBox(active) || active, frameRect = frame === active ? rect : box(frame);
+                    if (frameRect.width > 0 && frameRect.height > 0) alignTranslation(host, frame, frameRect.width);
+                    else if (rect.width > 0 && rect.height > 0) alignTranslation(host, frame, rect.width);
                     if (get(active, 'dlt_native_nudge_state') === '2') {
                         set(active, 'dlt_native_nudge_state', rect.width > 0 && rect.height > 0 ? '3' : '4');
                         set(active, 'dlt_native_nudge_after_w', String(rect.width)); set(active, 'dlt_native_nudge_after_h', String(rect.height));
@@ -283,7 +301,7 @@
                 }
                 if (applied >= 2 || gate) continue;
                 var label = valid(local) ? local : carrier;
-                if (!valid(label) || label.GetParent() !== host || !has(label, 'DltNativeBubbleTemplate')) continue;
+                if (!valid(label) || bubbleHost(label) !== host || !has(label, 'DltNativeBubbleTemplate')) continue;
                 var command = get(label, 'dlt_local_command'); if (!command) continue;
                 applied++; apply(row, label, command);
             }

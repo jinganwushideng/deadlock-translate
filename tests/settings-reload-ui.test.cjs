@@ -4,7 +4,7 @@ const {chromium}=require('playwright');const fixture=path.join(__dirname,'native
 mod.filename=fixture;mod.paths=Module._nodeModulePaths(__dirname);mod._compile(fs.readFileSync(fixture,'utf8').split('(async()=>{')[0]+'\nmodule.exports={server,jobs,requests,errors,get saves(){return saves;},get settings(){return settings;}};',fixture);
 const w=mod.exports,checks=[];function check(value,name){assert(value,name);checks.push(name);console.log('PASS '+name);}
 (async()=>{let browser;try{
- await new Promise(r=>w.server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+w.server.address().port;
+ await require('./helpers/backend-startup.cjs').listenForBrowser(w.server);const base='http://127.0.0.1:'+w.server.address().port;
  browser=await chromium.launch({channel:'msedge',headless:true});const page=await browser.newPage({viewport:{width:1440,height:900}});
  await page.goto(base+'/in-game/fixture?windowProtocol=2&windowLoad=1');await page.waitForFunction(()=>document.title.startsWith('DLTSETTINGS:ready:')&&document.title.endsWith(':load:1'));
  // This older fixture supplies a partial config, while the real backend returns
@@ -43,7 +43,10 @@ const w=mod.exports,checks=[];function check(value,name){assert(value,name);chec
  check(w.settings.model==='final-model-before-reload'&&w.saves===before+1,'final native field is persisted once before reload handoff');
  const second=await page.title();await page.waitForTimeout(1300);check(await page.title()===second,'save completion and heartbeat cannot overwrite the one-shot reload title');
  const fallback=await browser.newPage();await fallback.goto(base+'/');await fallback.waitForFunction(()=>document.querySelector('#autoSaveStatus').textContent==='所有更改已保存');
- let navigations=0;fallback.on('framenavigated',frame=>{if(frame===fallback.mainFrame())navigations++;});await fallback.locator('#reloadSettings').click();await fallback.waitForFunction(()=>document.querySelector('#autoSaveStatus').textContent==='所有更改已保存');
+ let navigations=0;fallback.on('framenavigated',frame=>{if(frame===fallback.mainFrame())navigations++;});
+ // The old document already says 'saved'. Wait for the replacement document before interacting.
+ await Promise.all([fallback.waitForEvent('load'), fallback.locator('#reloadSettings').click()]);
+ await fallback.waitForFunction(()=>document.querySelector('#autoSaveStatus').textContent==='所有更改已保存');
  check(navigations===1,'ordinary external browser reloads its document once');
  check(w.errors.length===0,'reload and native-return scenarios emit no browser script errors');
  const evidence=path.join(__dirname,'../artifacts/reload-frame-disconnect-20261027');

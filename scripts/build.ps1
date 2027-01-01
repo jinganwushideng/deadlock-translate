@@ -26,6 +26,39 @@ function Get-BuildFileSha256([string]$Path) {
         }
     } finally { $sha.Dispose() }
 }
+function Invoke-DltResourceCompiler([string]$Tool,[string]$Source,[string]$Game) {
+    # A shared SDK module can be temporarily locked. Retry only that exact
+    # startup failure, never a resource parse error or another compiler error.
+    for ($attempt = 1; $attempt -le 8; $attempt++) {
+        $start = [Diagnostics.ProcessStartInfo]::new()
+        $start.FileName = $Tool
+        $start.Arguments = '-i "' + $Source + '" -game "' + $Game + '" -f -nop4'
+        $start.WorkingDirectory = (Get-Location).ProviderPath
+        $start.UseShellExecute = $false
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $process = [Diagnostics.Process]::new()
+        $process.StartInfo = $start
+        try {
+            if (-not $process.Start()) { throw "Failed to start resource compiler: $Tool" }
+            $out = $process.StandardOutput.ReadToEndAsync()
+            $err = $process.StandardError.ReadToEndAsync()
+            $process.WaitForExit()
+            $output = $out.GetAwaiter().GetResult() + [Environment]::NewLine + $err.GetAwaiter().GetResult()
+            Write-Output $output.TrimEnd()
+            if ($process.ExitCode -eq 0) { return }
+            if ($output -notmatch '(?m)^FATAL ERROR: CAppSystemDict:Unable to load module [\w.-]+ \(Dependency of application\), error (32|33)\s*$') {
+                throw "Resource compilation failed: $Source"
+            }
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -notin @(32,33)) { throw }
+        } finally { $process.Dispose() }
+        if ($attempt -eq 8) { throw "Resource compiler still locked: $Source" }
+        Write-Warning "Source 2 file temporarily locked, retrying resource after attempt $attempt."
+        Start-Sleep -Seconds ([Math]::Min(12, 2 * $attempt))
+    }
+}
 $taskRoot = Split-Path $PSScriptRoot -Parent
 $taskVersionInfo=Get-Content -LiteralPath (Join-Path $taskRoot 'version.json') -Raw|ConvertFrom-Json
 $taskVersion=if($Lite){$taskVersionInfo.liteVersion}else{$taskVersionInfo.version}
@@ -71,8 +104,7 @@ try {
     }
     foreach ($taskSource in @('scripts\dlt_build_transport.js','scripts\dlt_build_browser.js','layout\citadel_ui_build_selector.xml','scripts\dlt_build_text.js','styles\dlt_build_text.css','layout\citadel_ui_build_details.xml','layout\citadel_shop_mods_build.xml','layout\citadel_shop_mods_build_category.xml','layout\tooltips\citadel_tooltip_mod_details.xml','scripts\dlt_native_bubble.js','styles\dlt_native_bubble.css','layout\citadel_hud_top_bar_chat.xml','scripts\dlt_chat.js','styles\dlt_toast.css','styles\dlt_chat.css','layout\chat.xml','scripts\dlt_menu.js','styles\dlt_menu.css','layout\dlt_toast.xml','layout\dlt_voice_captions.xml','layout\dlt_menu.xml','scripts\dlt_settings_window.js','styles\dlt_settings_window.css','layout\dlt_settings_window.xml')) {
         if($Lite -and $taskSource -match 'dlt_build|citadel_ui_build|citadel_shop|citadel_tooltip_mod_details'){continue}
-        & $Compiler -i (Join-Path $taskRoot ($taskAddon+'\content\citadel\panorama\'+$taskSource)) -game (Join-Path $taskStage 'citadel') -f -nop4
-        if ($LASTEXITCODE) { throw "Resource compilation failed: $taskSource" }
+        Invoke-DltResourceCompiler $Compiler (Join-Path $taskRoot ($taskAddon+'\content\citadel\panorama\'+$taskSource)) (Join-Path $taskStage 'citadel')
     }
     $taskDist = Join-Path $taskRoot ('dist\'+$taskProduct+'-'+$taskVersion)
     New-Item -ItemType Directory -Force -Path $taskDist | Out-Null

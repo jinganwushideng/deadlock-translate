@@ -179,7 +179,8 @@ internal sealed class SelectionButton : CheckBox
         using var path = InstallerColors.Rounded(bounds,LogicalToDeviceUnits(7));
         g.FillPath(fill,path);
         g.DrawPath(pen,path);
-        var status = Locked ? "仅提示" : danger ? selected ? "将停用" : "保留" : selected ? "已选" : "选择";
+        var status = Locked ? "仅提示" : Parent?.Name == "previousTranslator" ? selected ? "将替换" : "保留" :
+            danger ? selected ? "将停用" : "保留" : selected ? "已选" : "选择";
         var sw = TextRenderer.MeasureText(status,Font).Width + LogicalToDeviceUnits(12);
         var left = LogicalToDeviceUnits(11);
         var textWidth = Math.Max(1,Width-left-sw);

@@ -106,8 +106,26 @@ async function exercise(browser, lite) {
         assert.ok(!settings.codexEnabled);
         assert.equal(settings.outgoingMode,defaults.outgoingMode);
         assert.equal(settings.mode,defaults.mode);
+        if (!lite) {
+            await page.locator('[data-page="providers"]').click();
+            await page.locator('#fastProvider').selectOption('bing');
+        }
+        assert.ok((await page.locator('#freeChatState').innerText()).includes('HTTP 401/403'));
+        await page.locator('#myMemoryChat').check();
+        let probeReply = {status:401, json:{error:'unauthorized'}};
+        const routeProbe = route => route.fulfill(probeReply);
+        await page.route('**/api/test', routeProbe);
+        try {
+            await click('testMyMemory');
+            await page.locator('#freeChatResult').filter({hasText:'设置会话已失效'}).waitFor();
+            probeReply = {status:502, json:{error:'MyMemory 免费额度已用完或请求受限'}};
+            await click('testMyMemory');
+            await page.locator('#freeChatResult').filter({hasText:'MyMemory 免费额度已用完'}).waitFor();
+        } finally { await page.unroute('**/api/test', routeProbe); }
+        await page.locator('#myMemoryChat').uncheck();
+        assert.ok((await page.locator('#freeChatState').innerText()).includes('HTTP 401/403'));
         assert.deepEqual(errors,[]);
-        console.log('PASS',lite?'Lite':'Full','profile presets, explicit probe, save/reload and original engine settings');
+        console.log('PASS',lite?'Lite':'Full','profile presets, explicit probe, free-chat 401/403 hints, save/reload and original engine settings');
     } finally { await context.close(); }
 }
 

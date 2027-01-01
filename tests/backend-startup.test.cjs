@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { localPortPair, waitForBackend } = require('./helpers/backend-startup.cjs');
+const { listenForBrowser, localPortPair, waitForBackend } = require('./helpers/backend-startup.cjs');
 
 const running = () => Object.assign(new EventEmitter(), {exitCode: null, signalCode: null});
 const ok = data => ({ok: true, json: async () => data});
@@ -12,6 +12,20 @@ const probe = (child, request, timeoutMs) =>
 test('reserve two distinct ports before releasing either', async () => {
     const [http, tls] = await localPortPair();
     assert.ok(http > 0 && tls > 0 && http !== tls);
+});
+test('browser fixtures reject a low port and recover from a collision without releasing the first server', async () => {
+    const net = require('node:net');
+    const first = net.createServer(), second = net.createServer();
+    try {
+        const occupied = await listenForBrowser(first);
+        const attempts = [6666, occupied];
+        const port = await listenForBrowser(second, () => attempts.shift() ?? require('node:crypto').randomInt(20000, 45000));
+        assert.ok(first.listening && second.listening && port >= 20000 && port < 45000 && port !== occupied);
+        assert.equal(second.listenerCount('error'), 0);
+        assert.equal(attempts.length, 0);
+    } finally {
+        for (const server of [first, second]) if (server.listening) await new Promise(r => server.close(r));
+    }
 });
 test('transient refusal recovers only on a matching health response', async () => {
     let tries = 0;

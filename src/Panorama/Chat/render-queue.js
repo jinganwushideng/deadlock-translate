@@ -25,7 +25,7 @@ function hudSource(row) {
         for (var budget = 0; budget < 48 && stack.length; budget++) {
             var item = stack.pop(); if (!valid(item)) continue;
             if (item.id === 'MessageText' && !displayHidden(item)) { selected = item; break; }
-            if (has(item, 'DltBubbleTranslation')) continue;
+            if (has(item, 'DltNativeBubbleBox') || has(item, 'DltBubbleTranslation')) continue;
             for (var i = Math.min(count(item), 16) - 1; i >= 0; i--) stack.push(child(item, i));
         }
         if (!selected) selected = first;

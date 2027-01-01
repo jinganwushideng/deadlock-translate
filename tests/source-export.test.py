@@ -13,6 +13,8 @@ assert not any(n.startswith(('artifacts/', 'dist/', 'tools/')) for n in names)
 assert all(not p.suffix.lower() in ('.key', '.dpapi', '.exe', '.dll', '.vpk', '.zip') for p in files)
 assert {'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md', '.github/workflows/ci.yml'} <= names
 assert {f'src/Installer/Art/scene{i}.png' for i in range(4)} <= names
+assert {'scripts/build_delta.py','src/Bridge/ReleaseUpdates.Delta.cs','src/Bridge/ReleaseUpdates.Cache.cs','src/Bridge/ReleaseUpdates.CacheFile.cs',
+        'tests/build-delta.test.py','tests/ReleaseUpdateTests/DeltaChecks.cs','tests/ReleaseUpdateTests/CacheChecks.cs'} <= names
 for file in files:
     assert not module.findings(file), file.relative_to(root)
 with tempfile.TemporaryDirectory() as folder:

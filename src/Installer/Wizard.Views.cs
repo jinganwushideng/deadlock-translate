@@ -411,7 +411,7 @@ public sealed partial class Wizard
         content.SuspendLayout();
         try{
         certificateAction=null;modeHint=null;
-        foreach (var c in new Control[] { mode, game, user, runtime, steam, launch, details, configure, stopSteam, cleanHistory, related, preferTongpinChat, restoreConflicts, removeCertificate, renew, conflicts, repairMissing, repairGameVpk, allowReadOnly, removeRuntime }) c.Parent?.Controls.Remove(c);
+        foreach (var c in new Control[] { mode, game, user, runtime, steam, launch, details, configure, stopSteam, cleanHistory, related, preferTongpinChat, restoreConflicts, removeCertificate, renew, previousTranslator, conflicts, repairMissing, repairGameVpk, allowReadOnly, removeRuntime }) c.Parent?.Controls.Remove(c);
         foreach (var c in content.Controls.Cast<Control>().ToArray()) c.Dispose();
         var guide = step == FirstSetupPage;
         firstSetupView = null;
@@ -627,7 +627,17 @@ public sealed partial class Wizard
     }
     void DrawReview()
     {
-        var summary = Section(Mode == "install" ? Flag(plan, "installed") ? "覆盖更新" : "首次安装" : Mode == "repair" ? "修复安装" : "卸载同频");
+        var reinstall = Field(plan, "reinstall");
+        var invalidRecord = Str(reinstall, "recordState") == "invalid";
+        var showRecovery = reinstall.ValueKind == JsonValueKind.Object && (Str(reinstall, "kind") != "fresh" || invalidRecord);
+        var summary = Section(Mode switch
+        {
+            "uninstall" => "卸载同频",
+            "repair" => "修复安装",
+            _ when previousTranslator.Count > 0 || showRecovery => "重新安装同频",
+            _ when Flag(plan, "installed") => "覆盖更新",
+            _ => "首次安装"
+        });
         if (reviewUpdated) Note(summary, "安装文件或启动项有变化，已自动重新检查。请核对最新预览后继续。");
         var targetEdition = BuildInfo.IsLite ? "精简版" : "完整版";
         var installedEdition = Str(plan, "installedEdition") == "lite" ? "精简版" : "完整版";
@@ -639,6 +649,21 @@ public sealed partial class Wizard
         if (Mode == "uninstall")
             Note(summary, "确认后会移除游戏目录中核实属于同频的翻译包，游戏内的聊天翻译、语音字幕和出装翻译随之卸载。");
         Label(summary, "游戏：" + game.Text + "\n程序：" + runtime.Text + "\n启动项：" + (ConfigureSelectedSteam ? "自动配置" : "手动配置") + (Mode != "uninstall" ? "\n已选账号：" + user.Selected.Count() : ""));
+        if (previousTranslator.Count > 0)
+        {
+            var reason = Str(reinstall, "recordState") switch
+            {
+                "missing" => "找不到安装记录",
+                "invalid" => "安装记录已损坏",
+                _ => "游戏文件与原安装记录不一致"
+            };
+            var legacy = Section("发现疑似旧同频包", reason+"。这个包的资源清单与独立版同频一致，请核对文件名。");
+            previousTranslator.Margin = new Padding(0, 5, 0, 7);
+            previousTranslator.BackColor = card;
+            previousTranslator.ForeColor = ink;
+            legacy.Controls.Add(previousTranslator);
+            Note(legacy, "确认执行后才会备份旧包、校验备份并安装新包。卸载时不会恢复旧包。如果由其他 Mod 管理器维护，请取消勾选，在管理器中处理后重新检查。");
+        }
         if (OfferCleanup)
         {
             AddDecision(summary, cleanHistory);
@@ -659,13 +684,16 @@ public sealed partial class Wizard
             Label(recovery,"旧游戏："+Str(migration,"oldGame")+"\n当前游戏："+Str(migration,"newGame"));
             Note(recovery,"点击执行后自动备份旧记录、重建当前游戏记录并成套恢复。旧位置只停用哈希确认的本程序 VPK，不改写其他 Mod 或旧游戏配置；失败时尝试回退。");
         }
-        var reinstall=Field(plan,"reinstall");
-        if(reinstall.ValueKind==JsonValueKind.Object&&(Str(reinstall,"kind")!="fresh"||Str(reinstall,"recordState")=="invalid")){
-            var recovery=Section("手动删除后的重新安装",Str(reinstall,"message"));
-            Label(recovery,"原程序目录："+Str(reinstall,"originalRuntime")+"\n本次安装目录："+Str(reinstall,"runtime"));
-            Note(recovery,"无需先卸载，也不需要复制旧 VPK 或手动修改记录。个人设置、密钥和有效证书保留；原记录缺失时，不猜测旧游戏配置的卸载归属。");
+        if (showRecovery)
+        {
+            var recovery = Section(invalidRecord ? "备份并重建损坏的安装记录" : "重建缺失的安装记录", Str(reinstall, "message"));
+            var original = Str(reinstall, "originalRuntime");
+            var destination = Str(reinstall, "runtime");
+            if (original.Length > 0 && !string.Equals(original, destination, StringComparison.OrdinalIgnoreCase))
+                Label(recovery, "原程序目录：" + original + "\n本次安装目录：" + destination);
+            Note(recovery, "无需先卸载或手动复制旧包。个人设置、密钥和有效证书会保留。卸载时只还原能确认由本次安装修改的游戏配置。");
         }
-        if(Flag(plan,"needsGameRepair")){
+        if(Flag(plan,"needsGameRepair") && !(previousTranslator.Count>0 && Flag(Field(plan,"gameVpk"),"replacingOldTranslator"))){
             var gameVpk=Field(plan,"gameVpk");var repair=Section("自动恢复游戏 VPK",Str(gameVpk,"message"));
             Label(repair,"原记录："+Str(gameVpk,"recordedTarget")+"\n恢复目标："+Str(gameVpk,"target"));
             foreach(var item in Items(Field(gameVpk,"matches")))Note(repair,item.GetString()??"");
@@ -707,9 +735,9 @@ public sealed partial class Wizard
         Fold(tools,"重新检查、诊断与目录",Flag(plan,"blocked"));
         var hasUnreadable = conflicts.Values.Cast<Conflict>().Any(c => c.Kind == "unreadable");
         var resourceHint = conflicts.Count == 0
-            ? "未发现需要处理的资源冲突。已识别的 QOL 包会自动忽略。"
+            ? previousTranslator.Count > 0 ? "除上方列出的旧包外，未发现其他资源冲突。" : "未发现需要处理的资源冲突。已识别的 QOL 包会自动忽略。"
             : hasUnreadable
-                ? "QOL 包按兼容规则自动忽略。无法读取的第三方包会保留并跳过检查，只有确认资源重叠的包需要选择停用。"
+                ? "无法读取的包会保留。请先检查文件是否损坏或正被占用，处理后重新检查。"
                 : "QOL 包按兼容规则自动忽略。点选资源包表示同意停用整包，请先核对其功能。";
         var resources = Section("游戏资源检查", resourceHint);
         if (conflicts.Count > 0)
@@ -751,6 +779,11 @@ public sealed partial class Wizard
         }else result.Controls.Add(details);
         if (step == 4)
         {
+            if (previousTranslatorBackup.Length>0)
+            {
+                Note(result,"已备份并替换旧同频包。备份保存在 "+previousTranslatorBackup);
+                ButtonRow(result,Button("打开旧包备份",()=>OpenFolder(previousTranslatorBackup)));
+            }
             if (historyResult.Length>0) Note(result,historyResult);
             if (Items(Field(snapshot,"pending")).Any()) DrawMaintenance();
             else if(VisibleHealthChecks().Any())DrawHealthReport(Section("安装后体检"));

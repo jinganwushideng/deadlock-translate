@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const net = require('node:net');
+const {localPortPair, waitForBackend} = require('./helpers/backend-startup.cjs');
 const {randomBytes} = require('node:crypto');
 const {spawn, execFileSync} = require('node:child_process');
 const {chromium} = require('playwright');
@@ -20,10 +20,6 @@ const original = {incomingTargetLanguage:'ja', outgoingTargetLanguage:'custom', 
 for (const [name,value] of [['settings',original],['terms',terms]])
     fs.writeFileSync(path.join(state,name+'.json'),JSON.stringify(value));
 const delay = ms => new Promise(resolve => setTimeout(resolve,ms));
-const port = () => new Promise(resolve => {
-    const listener = net.createServer();
-    listener.listen(0,'127.0.0.1',() => { const value = listener.address().port; listener.close(() => resolve(value)); });
-});
 const privacy = {
     key:'lite-private-test-key-0139', model:'lite-private-model-0139', url:'https://lite-private.example.invalid',
     prompt:'lite-private-prompt-0139', text:'lite-private-chat-0139', sender:'lite-private-sender-0139',
@@ -54,7 +50,7 @@ async function verifyArchive(response, expectedPackages) {
 }
 
 (async () => {
-    const http = await port(), https = await port();
+    const [http, https] = await localPortPair();
     const base = 'http://localhost:' + http;
     const gameOrigin = 'https://localhost:' + https;
     const child = spawn(path.join(runtime,'DeadlockTranslate.exe'),
@@ -63,11 +59,7 @@ async function verifyArchive(response, expectedPackages) {
     const key = pairing;
     let browser;
     try {
-        for (let i=0;;i++) {
-            try { if((await fetch(base+'/health')).ok) break; } catch {}
-            assert(i<100 && child.exitCode===null,'Lite backend starts');
-            await delay(100);
-        }
+        await waitForBackend(child,http,https);
         browser = await chromium.launch({channel:'msedge',headless:true});
         const page = await browser.newPage({viewport:{width:1280,height:900},ignoreHTTPSErrors:true});
         const errors = [];
@@ -78,6 +70,15 @@ async function verifyArchive(response, expectedPackages) {
         assert.equal(await page.locator('[data-lite-page]').count(),4);
         assert.equal(await page.locator('#mode').inputValue(),'fast');
         assert.equal(await page.locator('#incomingTargetLanguage').inputValue(),'ja');
+        assert.equal(await page.locator('#myMemoryChat').isChecked(),false);
+        await page.locator('#myMemoryChat').check();
+        await page.locator('#saveLite').click();
+        await page.waitForFunction(async()=> (await (await fetch('/api/config')).json()).settings.myMemoryChat === true);
+        assert(await page.locator('#testMyMemory').isVisible());
+        await page.locator('#myMemoryChat').uncheck();
+        await page.locator('#saveLite').click();
+        await page.waitForFunction(async()=> (await (await fetch('/api/config')).json()).settings.myMemoryChat === false);
+        console.log('PASS Lite free chat requires explicit choice and opt-out persists');
         assert.equal(await page.locator('#incomingSkipChinese').isChecked(),false);
         await page.locator('#incomingSkipChinese').check();
         await page.locator('#saveLite').click();
@@ -195,6 +196,34 @@ async function verifyArchive(response, expectedPackages) {
         assert.equal(llm.settings.llmCustomModel,'custom-chat-test');
         assert.equal(llm.settings.llmKey,null);
         assert.equal(llm.hasLlmKey,true);
+        await page.waitForFunction(() => document.querySelector('#configSaveBadge').dataset.state === 'saved');
+        let respond, rejected, corrected = 0;
+        const held = new Promise(r=>respond=r), invalid = new Promise(r=>rejected=r);
+        const staleValidation = async route => {
+            if (route.request().method() !== 'PUT') return route.continue();
+            const model = route.request().postDataJSON().model;
+            if (model === '') {
+                const response = await route.fetch();
+                rejected(response.status());
+                await held;
+                return route.fulfill({response});
+            }
+            if (model === 'corrected-model') corrected++;
+            return route.continue();
+        };
+        await page.route('**/api/config',staleValidation);
+        try {
+            await page.locator('#model').fill('');
+            await page.locator('#saveLite').click();
+            assert.equal(await Promise.race([invalid,delay(8000).then(()=>0)]),400);
+            await page.locator('#model').fill('corrected-model');
+            await page.locator('#model').blur();
+        } finally { respond(); }
+        await page.waitForFunction(() => document.querySelector('#configSaveBadge').dataset.state === 'saved');
+        assert.equal(corrected,1);
+        assert.equal(await page.evaluate(async () => (await (await fetch('/api/config')).json()).settings.model),'corrected-model');
+        await page.unroute('**/api/config',staleValidation);
+        console.log('PASS Lite delayed validation failure does not suppress the next edit');
         const prompt = {incoming:'用中文战术口语。\n保留报点方向。', outgoing:'语气简短礼貌。\n保留技能名。'};
         for (const direction of ['incoming','outgoing']) {
             await page.locator('[data-lite-page="'+direction+'"]').click();

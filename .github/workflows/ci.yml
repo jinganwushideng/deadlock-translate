@@ -12,11 +12,11 @@ jobs:
       matrix:
         include:
           - edition: full
-            tag: v0.7.9
-            build_id: 0.7.9-ecbfd190ffaf
+            tag: v0.7.9.1
+            build_id: 0.7.9.1-c1ae21122236
           - edition: lite
-            tag: lite-v0.1.5
-            build_id: 0.1.5-0028666065a4
+            tag: lite-v0.1.5.1
+            build_id: 0.1.5.1-a2622830d503
     steps:
       - uses: actions/checkout@v4
         with:
@@ -113,6 +113,8 @@ jobs:
           python tests/installer-steam-batch.test.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/ReleaseUpdateTests -c Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/build-delta.test.py tests/ReleaseUpdateTests/bin/Release/net10.0/ReleaseUpdateTests.dll
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tests/vpk-recovery.test.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

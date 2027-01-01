@@ -1,6 +1,6 @@
 {
-  "version": "0.7.9",
-  "liteVersion": "0.1.5",
+  "version": "0.7.9.1",
+  "liteVersion": "0.1.5.1",
   "chatPipelineFix": "native-parent-size-nudge",
-  "featureRevision": "chat-profiles-hero-preview-and-installer-refresh"
+  "featureRevision": "exit-update-cache-and-vpk-recovery"
 }

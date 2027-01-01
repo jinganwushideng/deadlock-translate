@@ -48,10 +48,11 @@ internal static class UpdatesEndpoints
             await releaseUpdates.StartDownloadAfterCheck(ct);
             return releaseUpdates.Status();
         }));
-        app.MapPost("/api/updates/queue", () => MaintenanceEndpoints.MaintenanceResult(() =>
+        app.MapPost("/api/updates/queue", (QueuedUpdateRequest? request) => MaintenanceEndpoints.MaintenanceResult(() =>
         {
-            if (session.NoShell || session.BackendElevated) throw new IOException("当前后台无法自动打开安装器。请使用本页的手动下载渠道，或退出游戏后以普通权限打开安装器检查更新。");
-            if (releaseUpdates.QueueUpdate(dataDir, app.Lifetime.ApplicationStopping)) _ = StopAfterManualUpdateHandoff();
+            if (!session.CanOpenDesktop()) throw new IOException("当前后台无法交互式更新，请在桌面环境中重试。");
+            if (releaseUpdates.QueueUpdate(dataDir, app.Lifetime.ApplicationStopping,
+                confirmedVersion: request?.Version ?? releaseUpdates.Status().Version)) _ = StopAfterManualUpdateHandoff();
             return Task.FromResult<object?>(releaseUpdates.Status());
         }));
         app.MapPost("/api/updates/cancel", () =>

@@ -2,17 +2,17 @@
 import ctypes,hashlib,json,os,shutil,stat,subprocess,tempfile,uuid,unittest,struct,zlib
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-def fixture_vpk():
+def fixture_vpk(data=b'fixture',extra=(),archive_index=0x7fff):
  paths=('layout/chat.vxml_c','layout/dlt_menu.vxml_c','layout/dlt_settings_window.vxml_c','scripts/dlt_chat.vjs_c','scripts/dlt_menu.vjs_c','scripts/dlt_settings_window.vjs_c','styles/dlt_chat.vcss_c','styles/dlt_menu.vcss_c','styles/dlt_settings_window.vcss_c')
  groups={}
- for p in paths:
+ for p in paths+extra:
   directory,filename=('panorama/'+p).rsplit('/',1);name,extension=filename.rsplit('.',1);groups.setdefault(extension,{}).setdefault(directory,[]).append(name)
- tree=bytearray();data=b'fixture'
+ tree=bytearray()
  for extension,dirs in groups.items():
   tree.extend(extension.encode()+b'\0')
   for directory,names in dirs.items():
    tree.extend(directory.encode()+b'\0')
-   for name in names:tree.extend(name.encode()+b'\0'+struct.pack('<IHHIIH',zlib.crc32(data),len(data),0x7fff,0,0,0xffff)+data)
+   for name in names:tree.extend(name.encode()+b'\0'+struct.pack('<IHHIIH',zlib.crc32(data),len(data),archive_index,0,0,0xffff)+data)
    tree.extend(b'\0')
   tree.extend(b'\0')
  tree.extend(b'\0');return struct.pack('<III',0x55AA1234,1,len(tree))+tree
@@ -104,15 +104,15 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   self.assertEqual(vdf.read_bytes(),before)
   self.assertEqual(account.read_bytes(),account_before)
 
-  def test_split_vpk_chunks_are_ignored_during_conflict_scan(self):
-   # Source 2 stores payload chunks beside the *_dir.vpk directory archive.
-   # A chunk is not independently readable and must never block an install.
-   chunk=self.game/'game/citadel/addons/mcginnis_turret_swap_000.vpk'
-   chunk.write_bytes(b'payload chunk without a VPK directory')
-   result=self.call('plan')
-   self.assertTrue(result['ok'],result)
-   self.assertFalse(any(item.get('kind')=='unreadable' and item.get('file')==chunk.name
-                        for item in result['data'].get('conflicts',[])),result)
+ def test_split_vpk_chunks_are_ignored_during_conflict_scan(self):
+  # Source 2 stores payload chunks beside the *_dir.vpk directory archive.
+  # A chunk is not independently readable and must never block an install.
+  chunk=self.game/'game/citadel/addons/mcginnis_turret_swap_000.vpk'
+  chunk.write_bytes(b'payload chunk without a VPK directory')
+  result=self.call('plan')
+  self.assertTrue(result['ok'],result)
+  self.assertFalse(any(item.get('kind')=='unreadable' and item.get('file')==chunk.name
+                       for item in result['data'].get('conflicts',[])),result)
  def test_vpk_tree_ending_at_declared_boundary_is_readable(self):
   # Some valid Source 2 directory archives omit a second empty extension
   # terminator when the declared tree ends at the empty directory string.
@@ -259,8 +259,8 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
    for p in processes:
     if p.poll() is None:p.terminate();p.wait(timeout=5)
  def test_failed_install_restores_selected_conflict(self):
-  self.simulate_certificate_gate();conflict=self.target.parent/'pak21_dir.vpk';conflict.write_bytes(self.vpk);(self.game/'game/citadel/gameinfo.gi').write_text('broken gameinfo')
-  r=self.call('apply',disable=[dict(file=conflict.name,hash=hashlib.sha256(self.vpk).hexdigest())]);self.assertFalse(r['ok']);self.assertEqual(conflict.read_bytes(),self.vpk);self.assertFalse(self.target.exists());self.assertFalse((self.state/'install-manifest.json').exists());self.assertEqual(list(self.runtime.iterdir()),[])
+  self.simulate_certificate_gate();conflict=self.target.parent/'pak21_dir.vpk';mixed=fixture_vpk(extra=('styles/other.vcss_c',));conflict.write_bytes(mixed);(self.game/'game/citadel/gameinfo.gi').write_text('broken gameinfo')
+  r=self.call('apply',disable=[dict(file=conflict.name,hash=hashlib.sha256(mixed).hexdigest())]);self.assertFalse(r['ok']);self.assertEqual(conflict.read_bytes(),mixed);self.assertFalse(self.target.exists());self.assertFalse((self.state/'install-manifest.json').exists());self.assertEqual(list(self.runtime.iterdir()),[])
   self.assertFalse((self.state/'first-setup-offered').exists())
  def test_plan_does_not_create_certificate_or_modify_game(self):
   before=(self.game/'game/citadel/gameinfo.gi').read_bytes();r=self.call('plan');self.assertTrue(r['ok'],r);self.assertFalse(r['data']['certificate']['ready']);self.assertEqual((self.game/'game/citadel/gameinfo.gi').read_bytes(),before);self.assertFalse((self.state/'localhost-certificate.cer').exists())
@@ -290,6 +290,149 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   self.assertEqual((self.runtime/'settings.json').read_text(),'old portable settings')
  def test_exact_conflict_is_reported_without_disabling(self):
   self.target.write_bytes(self.vpk);r=self.call('plan');self.assertTrue(r['ok'],r);self.assertFalse(r['data']['firstSetup']);self.assertEqual(r['data']['conflicts'][0]['kind'],'exact');self.assertTrue(self.target.exists())
+ def reviewed_old_package(self,mode='install'):
+  result=self.call('plan',mode=mode);self.assertTrue(result['ok'],result)
+  plan=result['data'];self.assertFalse(plan['blocked'],plan.get('preflight'))
+  self.assertFalse(plan['firstSetup']);self.assertEqual(len(plan['conflicts']),1)
+  candidate=plan['conflicts'][0];self.assertTrue(candidate.get('replaceableTranslator'),candidate)
+  self.assertEqual(candidate['file'],self.target.name)
+  self.assertEqual(candidate['hash'],hashlib.sha256(self.target.read_bytes()).hexdigest())
+  return plan,dict(mode=mode,reviewFingerprint=plan['reviewFingerprint'],reviewedRecordHash=plan['recordHash'],
+                   repairGameVpk=plan['needsGameRepair'],repairMissing=plan['needsRepair'],
+                   recoveryTarget=(plan['gameVpk'] or {}).get('target',''),transactionId=uuid.uuid4().hex,
+                   replaceTranslator={'file':candidate['file'],'hash':candidate['hash']})
+ def test_missing_record_old_translation_backup_install_and_uninstall(self):
+  self.simulate_certificate_gate();old=fixture_vpk(b'legacy-9');self.target.write_bytes(old)
+  gi=self.game/'game/citadel/gameinfo.gi';before=gi.read_bytes()
+  plan,request=self.reviewed_old_package()
+  self.assertEqual(plan['reinstall']['identity'],'empty');self.assertEqual(gi.read_bytes(),before)
+  self.assertEqual(self.target.read_bytes(),old);self.assertFalse((self.state/'backups').exists())
+  result=self.call('apply',**request);self.assertTrue(result['ok'],result);self.assertFalse(result['data']['firstSetup'])
+  saved=Path(result['data']['backup'])/('previous-'+self.target.name+'.bak')
+  self.assertEqual(saved.read_bytes(),old);self.assertEqual(self.target.read_bytes(),self.vpk)
+  self.assertIn(b'citadel/addons',gi.read_bytes())
+  self.assertNotIn('disabledConflicts',json.loads((self.state/'install-manifest.json').read_bytes()))
+  r=self.call('apply',mode='uninstall',restoreConflicts=True,transactionId=uuid.uuid4().hex)
+  self.assertTrue(r['ok'],r);self.assertFalse(self.target.exists());self.assertEqual(saved.read_bytes(),old)
+  self.assertEqual(gi.read_bytes(),before)
+ def test_bad_record_runtime_hash_mismatch_reuses_reviewed_slot(self):
+  self.simulate_certificate_gate()
+  shutil.copytree(self.payload,self.runtime,dirs_exist_ok=True)
+  record=self.state/'install-manifest.json';record.write_bytes(b'broken manifest')
+  old=fixture_vpk(b'previous-version');self.target.write_bytes(old)
+  plan,request=self.reviewed_old_package('repair')
+  self.assertEqual(plan['reinstall']['identity'],'verified-runtime');self.assertEqual(plan['reinstall']['recordState'],'invalid')
+  self.assertNotIn('安装记录缺失',plan['reinstall']['message'])
+  self.assertTrue(plan['gameVpk']['replacingOldTranslator']);self.assertEqual(plan['gameVpk']['target'],str(self.target))
+  r=self.call('apply',**request);self.assertTrue(r['ok'],r)
+  self.assertEqual(json.loads(record.read_bytes())['target'],str(self.target))
+  self.assertEqual(list(self.target.parent.glob('*_dir.vpk')),[self.target])
+  self.assertEqual(self.target.read_bytes(),self.vpk)
+  backup=Path(r['data']['backup']);self.assertEqual((backup/'invalid-install-manifest.json').read_bytes(),b'broken manifest')
+  self.assertEqual((backup/('previous-'+self.target.name+'.bak')).read_bytes(),old)
+ def test_corrupt_record_review_does_not_claim_a_missing_record(self):
+  self.simulate_certificate_gate()
+  record=self.state/'install-manifest.json';record.write_bytes(b'broken manifest')
+  self.target.write_bytes(fixture_vpk(b'old translator'))
+  for kind in ('fresh','fresh-directory'):
+   with self.subTest(kind=kind):
+    if kind=='fresh-directory':(self.runtime/'keep.txt').write_text('keep')
+    plan,_=self.reviewed_old_package()
+    self.assertEqual(plan['reinstall']['kind'],kind)
+    self.assertEqual(plan['reinstall']['recordState'],'invalid')
+    self.assertNotRegex(plan['reinstall']['message'],'安装记录不存在|安装记录缺失|手动删除')
+    self.assertEqual(record.read_bytes(),b'broken manifest')
+    self.assertFalse((self.state/'backups').exists())
+ def test_legacy_replace_needs_separate_consent_and_unchanged_review(self):
+  self.simulate_certificate_gate();old=fixture_vpk(b'older');self.target.write_bytes(old)
+  plan,request=self.reviewed_old_package()
+  for change in ({'replaceTranslator':None},{'replaceTranslator':dict(file=self.target.name,hash='a'*64)},
+                 {'disable':[request['replaceTranslator']]},{'reviewFingerprint':''}):
+   r=self.call('apply',**{**request,**change});self.assertFalse(r['ok'],r)
+   self.assertIn(r['failure']['code'],('translator-review-required','file-changed'))
+   self.assertEqual(self.target.read_bytes(),old)
+  new=fixture_vpk(b'changed-after-plan');self.target.write_bytes(new)
+  r=self.call('apply',**request);self.assertFalse(r['ok'],r);self.assertEqual(r['failure']['code'],'file-changed')
+  self.assertEqual(self.target.read_bytes(),new);self.assertFalse((self.state/'backups').exists())
+ def test_mixed_split_unreadable_multiple_or_already_owned_vpk_never_preselected(self):
+  self.simulate_certificate_gate()
+  for contents in (fixture_vpk(extra=('styles/other.vcss_c',)),fixture_vpk(archive_index=0),fixture_vpk()+b'undeclared'):
+   self.target.write_bytes(contents);r=self.call('plan');self.assertTrue(r['ok'],r)
+   self.assertEqual(r['data']['conflicts'][0]['kind'],'exact')
+   self.assertFalse(any(c.get('replaceableTranslator') for c in r['data']['conflicts']))
+   self.assertEqual(self.target.read_bytes(),contents)
+  other=self.target.with_name('pak91_dir.vpk');self.target.write_bytes(fixture_vpk())
+  for contents in (b'not a VPK',fixture_vpk(b'older')):
+   other.write_bytes(contents);r=self.call('plan');self.assertTrue(r['ok'],r)
+   self.assertEqual(len(r['data']['conflicts']),2);self.assertFalse(any(c.get('replaceableTranslator') for c in r['data']['conflicts']))
+   self.assertEqual(r['data']['blocked'],contents==b'not a VPK')
+   self.assertEqual(other.read_bytes(),contents)
+  self.installed();r=self.call('plan');self.assertTrue(r['ok'],r)
+  self.assertEqual(len(r['data']['conflicts']),1);self.assertFalse(r['data']['conflicts'][0].get('replaceableTranslator'))
+ def test_legacy_replace_rollback_after_verified_backup(self):
+  self.simulate_certificate_gate();self.target.write_bytes(fixture_vpk(b'rollback'));before=self.target.read_bytes()
+  script=self.script.parent/'Manage-Mod.ps1'
+  anchor="if($InstallerProbe){Write-DltChildReceipt $InstallerReceiptFile 'ready';return}"
+  source=script.read_text(encoding='utf-8-sig');self.assertIn(anchor,source)
+  script.write_text(source.replace(anchor,anchor+'\nexit 33',1),encoding='utf-8-sig')
+  plan,request=self.reviewed_old_package()
+  r=self.call('apply',**request);self.assertFalse(r['ok'],r)
+  self.assertEqual(r['failure']['childProcess']['exitCode'],33)
+  self.assertEqual(self.target.read_bytes(),before);self.assertFalse((self.state/'install-manifest.json').exists())
+  self.assertEqual(next(self.state.glob('backups/gui-*/previous-*.bak')).read_bytes(),before)
+  tx=json.loads((self.state/'transactions'/request['transactionId']/'transaction.json').read_bytes())
+  self.assertEqual(tx['phase'],'rolled-back')
+ def test_queued_update_cannot_adopt_a_single_legacy_package(self):
+  self.installed();self.simulate_certificate_gate()
+  old=fixture_vpk(b'other-build');self.target.write_bytes(old)
+  record=self.state/'install-manifest.json';digest=hashlib.sha256(record.read_bytes()).hexdigest()
+  plan,request=self.reviewed_old_package()
+  opts=dict(queuePreviousVersion='0.6.7',reviewedRecordHash=digest)
+  queued=self.call('plan',**opts);self.assertTrue(queued['ok'],queued)
+  self.assertFalse(queued['data']['conflicts'][0].get('replaceableTranslator'))
+  blocked=self.call('apply',**{**request,**opts});self.assertFalse(blocked['ok'],blocked)
+  self.assertEqual(blocked['failure']['code'],'queued-update-review')
+  self.assertEqual(self.target.read_bytes(),old);self.assertEqual(hashlib.sha256(record.read_bytes()).hexdigest(),digest)
+ def test_preflight_stops_duplicate_probe_and_exhausted_steam_budget(self):
+  self.simulate_certificate_gate();self.account(1)
+  text=self.script.read_text(encoding='utf-8-sig')
+  anchor='try{Test-DltCoreChild $decision $game}catch{'
+  self.assertEqual(text.count(anchor),1)
+  self.script.write_text(text.replace(anchor,'try{Test-DltCoreChild $decision $game;Test-DltCoreChild $decision $game}catch{'),encoding='utf-8-sig')
+  blocked=self.call('plan');self.assertTrue(blocked['ok'],blocked)
+  self.assertTrue(blocked['data']['blocked']);self.assertIn('duplicate-preflight',[x['code'] for x in blocked['data']['preflight']])
+  trace=self.root/'operations.jsonl'
+  children=lambda:[e['childProcess'] for e in map(json.loads,trace.read_text(encoding='utf-8-sig').splitlines()) if e['stage']=='child-process']
+  self.assertEqual(len(children()),1)
+  anchor='$script:DltPreviewClock=[Diagnostics.Stopwatch]::StartNew()'
+  self.assertEqual(text.count(anchor),1)
+  self.script.write_text(text.replace(anchor,'$script:DltPreviewClock=@{ElapsedMilliseconds=36000}'),encoding='utf-8-sig')
+  r=self.call('plan',configureSteam=True);self.assertTrue(r['ok'],r)
+  warning=next(x for x in r['data']['preflight'] if x['code']=='steam-manual-fallback')
+  self.assertEqual(warning['causeCode'],'steam-preview-budget');self.assertFalse(r['data']['blocked'])
+  self.assertEqual([c['stage'] for c in children()],['core-install-preflight']*2)
+  self.assertFalse((self.state/'install-manifest.json').exists())
+ def test_preview_large_steam_history_skips_unrelated_accounts(self):
+  self.installed();prefix='"'+str(self.runtime/'DeadlockTranslate.exe')+'" --steam-game %command%'
+  for i in range(1,113):self.account(i,'-novid',appid='777' if i%2 else '1422450')
+  owned=self.account(113,prefix);before=owned.read_bytes()
+  r=self.call('plan',mode='uninstall',configureSteam=True)
+  self.assertTrue(r['ok'],r);self.assertEqual(owned.read_bytes(),before)
+  trace=[json.loads(line) for line in (self.root/'operations.jsonl').read_text(encoding='utf-8-sig').splitlines()]
+  self.assertEqual([e['childProcess']['stage'] for e in trace if e['stage']=='child-process'],['steam-uninstall-preview','core-uninstall-preflight'])
+  (self.state/'install-manifest.json').unlink()
+  count=len(trace);r=self.call('plan',mode='uninstall',configureSteam=True)
+  self.assertTrue(r['data']['reinstallSuggested']);self.assertEqual(owned.read_bytes(),before)
+  later=(self.root/'operations.jsonl').read_text(encoding='utf-8-sig').splitlines()[count:]
+  self.assertFalse(any(json.loads(line)['stage']=='child-process' for line in later))
+ def test_preview_worker_failure_stops_batch_but_allows_manual_steam(self):
+  self.simulate_certificate_gate()
+  for i in range(1,6):self.account(i)
+  (self.script.parent/'Configure-Steam.ps1').write_text('exit 19',encoding='utf-8-sig')
+  r=self.call('plan',configureSteam=True,userIds=['1','1','2','3','4','5']);self.assertTrue(r['ok'],r)
+  self.assertFalse(r['data']['blocked']);self.assertIn('steam-manual-fallback',[c['code'] for c in r['data']['preflight']])
+  trace=[json.loads(line) for line in (self.root/'operations.jsonl').read_text(encoding='utf-8-sig').splitlines()]
+  self.assertEqual([e['childProcess']['exitCode'] for e in trace if e['stage']=='child-process'],[19,0])
  def test_unique_recovery_creates_conservative_record(self):
   self.installed();(self.state/'install-manifest.json').unlink();r=self.call('recover');self.assertTrue(r['ok'],r);m=json.loads((self.state/'install-manifest.json').read_text(encoding='utf-8-sig'));self.assertFalse(m['gameinfoChanged']);self.assertEqual(m['target'],str(self.target))
  def test_duplicate_vpk_recovery_refused(self):
@@ -391,6 +534,21 @@ if($RemoveTrust){[IO.File]::Delete($marker)}else{[IO.File]::WriteAllText($marker
   self.assertTrue(preview['ok'] and not preview['data']['needsRepair'],preview)
   stale=self.call('apply',queuePreviousVersion='0.7.6.1',reviewedRecordHash='0'*64, transactionId=uuid.uuid4().hex)
   self.assertEqual(stale['failure']['code'],'file-changed',stale)
+  # A restart can occur after the C# polling loop or during the child's
+  # final preparation. Test both windows without launching a real game.
+  for script,stage in ((self.script,'queued-update'),(self.script.parent/'Update-Mod.ps1','update-commit')):
+   source=script.read_text(encoding='utf-8-sig')
+   probe='Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue'
+   occurrence=source.rindex(probe,0,source.index("Throw-DltFault 'game-restarted' '"+stage+"'"))
+   script.write_text(source[:occurrence]+'$true'+source[occurrence+len(probe):],encoding='utf-8-sig')
+   try:
+    paused=self.call('apply',transactionId=uuid.uuid4().hex,reviewFingerprint=preview['data']['reviewFingerprint'],**opts)
+    self.assertFalse(paused['ok'],paused)
+    self.assertEqual((paused['failure']['code'],paused['failure']['stage']),('game-restarted',stage),paused)
+    self.assertFalse(paused['failure']['rollback'],paused)
+    self.assertEqual(hashlib.sha256(record.read_bytes()).hexdigest(),record_hash)
+    self.assertEqual(account.read_bytes(),before)
+   finally:script.write_text(source,encoding='utf-8-sig')
   updated=self.call('apply',transactionId=uuid.uuid4().hex,reviewFingerprint=preview['data']['reviewFingerprint'],**opts)
   self.assertTrue(updated['ok'] and updated['data']['complete'],updated)
   self.assertFalse(updated['data']['firstSetup'])

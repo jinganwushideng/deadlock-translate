@@ -4,6 +4,13 @@ using System.Text;
 using System.Text.Json;
 using DeadlockTranslate;
 
+if (args.Length > 0) {
+    if (args.Length != 4 || args[0] != "--replay-delta")
+        throw new ArgumentException("Expected --replay-delta <base.exe> <target.exe> <patch.dltpatch>");
+    await DeltaChecks.Replay(args[1], args[2], args[3]);
+    return;
+}
+
 var root = Path.Combine(Path.GetTempPath(), "DLT-update-fixture-" + Guid.NewGuid().ToString("N"));
 var clock = DateTimeOffset.UtcNow;
 var fixture = new Fixture();
@@ -101,6 +108,8 @@ try {
         Check(recovered.CheckError==null && recovered.Mirrors==null, "a successful GitHub check clears fallback results");
     }
     await DualUpdateChecks.Run(root);
+    await DeltaChecks.Run(root);
+    CacheChecks.Run(root);
     using var unsafeRelease=JsonDocument.Parse(Fixture.Release("https://untrusted.example/"));
     Check(ReleaseUpdates.ReadRelease(unsafeRelease.RootElement)==null,"rejects off-repository asset links");
     const string official="https://github.com/jinganwushideng/deadlock-translate/releases/download/v0.7.3.1/";
@@ -110,6 +119,8 @@ try {
         ReleaseUpdates.NewerVersion("0.7.8","0.7.8.1")=="0.7.8.1", "Full accepts the fourth component as an upgrade");
     Check(ReleaseUpdates.ReadRelease(patchLite.RootElement,true)?.Version=="0.1.4.1" &&
         ReleaseUpdates.NewerVersion("0.1.4.1","0.1.4")=="0.1.4.1", "Lite accepts the fourth component as an upgrade");
+    Check(ReleaseUpdates.NewerVersion("0.7.9","0.7.9.1")=="0.7.9.1" &&
+        ReleaseUpdates.NewerVersion("0.1.5","0.1.5.1")=="0.1.5.1", "both test builds sort above their three-part baselines");
     using var nextFull=JsonDocument.Parse(Fixture.Release(official).Replace("0.7.3.1","0.7.9"));
     using var nextLite=JsonDocument.Parse(LiteReleases.Release("0.1.5"));
     Check(ReleaseUpdates.ReadRelease(nextFull.RootElement)?.Version=="0.7.9" &&
@@ -135,7 +146,22 @@ try {
     var noLite=await noLiteUpdater.Check(false,default);
     Check(!noLite.Available && noLite.PublishedVersion is null && noLite.LastChecked is not null && noLite.CheckError is null,
         "success with no Lite release is distinct from being current");
-}finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+}finally{await UpdateTestDirectory.Remove(root);}
+
+internal static class UpdateTestDirectory
+{
+    // Windows can keep a newly written sample open after every assertion
+    // has finished. Retry that cleanup only, not the entire download suite.
+    internal static async Task Remove(string folder)
+    {
+        for (int attempt = 0; Directory.Exists(folder); attempt++) {
+            try { Directory.Delete(folder, true); return; }
+            catch (IOException e) when (attempt < 18 && (e.HResult & 0xffff) is 32 or 33) {
+                await Task.Delay(Math.Min(5000, (attempt + 1) * 500));
+            }
+        }
+    }
+}
 
 sealed class LiteReleases(params string[] records) : HttpMessageHandler
 {

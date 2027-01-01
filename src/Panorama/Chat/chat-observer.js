@@ -114,7 +114,8 @@ function observe(row, kind, team) {
         }
         return;
     }
-    if (valid(row.__dltLabel)) { if (kind === 'hud') clearNativeHudLabel(row.__dltLabel); else row.__dltLabel.text = ''; }
+    if (valid(row.__dltLabel)) { if (kind === 'hud') clearNativeHudLabel(row.__dltLabel); else { row.__dltLabel.text = ''; row.__dltLabel.visible = false; } }
+    if (kind !== 'hud' && valid(row.__dltBox)) row.__dltBox.visible = false;
     row.__dltFingerprint = fingerprint; row.__dltSession = state.session; row.__dltRecord = null;
     if (role === 'self' && !roleAllowed(role)) state.metrics.skippedSelf++;
     if (role === 'unknown' && !roleAllowed(role)) state.metrics.skippedUnknown++;

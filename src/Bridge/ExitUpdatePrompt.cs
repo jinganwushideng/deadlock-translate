@@ -8,48 +8,63 @@ internal sealed record ExitUpdateChoice(bool Update, bool DisableReminder);
 
 internal interface IExitUpdateDialog
 {
-    Task<ExitUpdateChoice> Ask(UpdateStatus status, bool manualOnly, Func<bool> gameRunning, CancellationToken ct);
-    Task ShowProgress(Task handoff, Action cancel, CancellationToken ct);
-    Task ShowFailure(string error, string quark, string baidu, CancellationToken ct);
-    Task OpenManual(string page, string alternate, CancellationToken ct);
+    Task<ExitUpdateChoice> Ask(UpdateStatus status, Func<bool> gameRunning, CancellationToken ct);
+    Task<bool> ShowFailure(string error, bool recoveryOpened, Func<bool> gameRunning, CancellationToken ct);
 }
 
 internal static class ExitUpdatePrompt
 {
     public static async Task Run(ReleaseUpdates updates, string dataRoot, CancellationToken ct, IExitUpdateDialog? dialog = null,
-        Func<bool>? online = null, Func<bool>? gameRunning = null, Action<ProcessStartInfo>? launch = null, bool manualOnly = false)
+        Func<bool>? online = null, Func<bool>? gameRunning = null, Action<ProcessStartInfo>? launch = null,
+        Action<ProcessStartInfo>? recoveryLaunch = null)
     {
         if (dialog == null && (!OperatingSystem.IsWindows() || !Environment.UserInteractive)) return;
-        if (!(online ?? NetworkInterface.GetIsNetworkAvailable)()) return;
         dialog ??= new WindowsDialog();
         gameRunning ??= ReleaseUpdates.GameRunning;
         try {
+            ct.ThrowIfCancellationRequested();
             if (gameRunning()) return;
             using var held = updates.TryEnterExitPrompt();
             if (held == null) return;
-            var status = await updates.CheckForExitUpdate(ct);
-            if (status?.Version == null || gameRunning()) return;
-            var choice = await dialog.Ask(status, manualOnly, gameRunning, ct);
-            ct.ThrowIfCancellationRequested();
-            if (choice.DisableReminder) updates.SetExitReminder(false);
-            if (!choice.Update || gameRunning()) return;
-            if (manualOnly) {
-                var githubFirst = status.ReleaseSource == "github";
-                await dialog.OpenManual(githubFirst ? updates.GitHubDownloadPage : updates.CnbDownloadPage,
-                    githubFirst ? updates.CnbDownloadPage : updates.GitHubDownloadPage, ct);
-                return;
+
+            // An in-game request can have failed hours before exit. Never show its
+            // failure over a match or replace it with another update question.
+            var pending = updates.QueuedStatus;
+            string? version = pending?.Version;
+            string? error = null;
+            if (pending != null) {
+                if (pending.State != "failed") return;
+                error = pending.Error ?? "自动更新未完成。";
+            } else {
+                if (!(online ?? NetworkInterface.GetIsNetworkAvailable)()) return;
+                var status = await updates.CheckForExitUpdate(ct);
+                if (status?.Version == null || gameRunning()) return;
+                var choice = await dialog.Ask(status, gameRunning, ct);
+                ct.ThrowIfCancellationRequested();
+                if (choice.DisableReminder) updates.SetExitReminder(false);
+                if (!choice.Update || gameRunning()) return;
+                version = status.Version;
             }
 
-            try {
-                if (!updates.QueueUpdate(dataRoot, ct, gameRunning, launch, status.Version)) return;
-                var handoff = updates.WaitForQueuedHandoff();
-                await dialog.ShowProgress(handoff, updates.CancelDownload, ct);
-                await handoff;
-                if (updates.Status().Queue is { State: "failed" } failure && !ct.IsCancellationRequested)
-                    await dialog.ShowFailure(failure.Error ?? "更新未完成。", updates.QuarkDownloadUrl, updates.BaiduDownloadUrl, ct);
-            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-                if (!ct.IsCancellationRequested)
-                    await dialog.ShowFailure(e.Message, updates.QuarkDownloadUrl, updates.BaiduDownloadUrl, ct);
+            // Consent is tied to this version. A successful update does not show a
+            // progress window, a browser, a setup wizard or a completion prompt.
+            while (!ct.IsCancellationRequested && !gameRunning()) {
+                if (error != null) {
+                    var opened = await updates.TryOpenRecoveryInstaller(gameRunning,
+                        recoveryLaunch ?? Setup.FirstSetupDesktopLauncher.Start, ct);
+                    if (gameRunning() || ct.IsCancellationRequested) return;
+                    var retry = await dialog.ShowFailure(error, opened, gameRunning, ct);
+                    if (opened || !retry || gameRunning() || ct.IsCancellationRequested) return;
+                }
+                try {
+                    if (!updates.QueueUpdate(dataRoot, ct, ReleaseUpdates.StableGameCheck(gameRunning), launch, version)) return;
+                    await updates.WaitForQueuedHandoff();
+                    if (updates.QueuedStatus is not { State: "failed" } failure) return;
+                    version ??= failure.Version;
+                    error = failure.Error ?? "自动更新未完成。";
+                } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    error = e.Message;
+                }
             }
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ExternalException or EntryPointNotFoundException) { }
@@ -78,63 +93,36 @@ internal static class ExitUpdatePrompt
     {
         private const int Cancel = 2;
         private const int Update = 100;
-        private const int Quark = 101;
-        private const int Baidu = 102;
         private const uint AllowCancel = 0x8;
-        private const uint Marquee = 0x400;
         private const uint Timer = 0x800;
-        private const uint CancelButton = 0x8;
-        private const uint Created = 0;
         private const uint TimerTick = 4;
         private const uint ClickButton = 0x400 + 102;
-        private const uint AnimateProgress = 0x400 + 107;
 
-        public Task<ExitUpdateChoice> Ask(UpdateStatus status, bool manualOnly, Func<bool> gameRunning, CancellationToken ct) => Task.Run(() => {
-            var action = manualOnly ? "请在普通权限的浏览器中打开官方发布页，手动下载并运行安装器。" :
-                "更新会自动下载安装包，并在校验通过后打开安装器。";
-            var result = Show($"同频翻译 {status.Version} 可更新", $"当前版本 {status.CurrentVersion}。{action}",
-                "不再提醒", [(Update, manualOnly ? "打开发布页" : "更新"), (Cancel, "稍后")], ct,
-                closeAfter: TimeSpan.FromSeconds(45), shouldClose: gameRunning);
-            return new ExitUpdateChoice(result.Button == Update, result.Checked && !result.ClosedAutomatically);
+        public Task<ExitUpdateChoice> Ask(UpdateStatus status, Func<bool> gameRunning, CancellationToken ct) => Task.Run(() => {
+            var result = Show($"同频翻译 {status.Version} 可更新",
+                $"当前版本 {status.CurrentVersion}。确认后将在后台自动下载、校验并安装。优先使用增补包，必要时改用完整包。\n\n成功后自动退出，更新失败时会提示你处理。",
+                "不再提醒", [(Update, "更新"), (Cancel, "稍后")], ct, gameRunning);
+            return new ExitUpdateChoice(result.Button == Update && !result.ClosedAutomatically,
+                result.Checked && !result.ClosedAutomatically);
         }, ct);
 
-        public Task ShowProgress(Task handoff, Action cancel, CancellationToken ct) => Task.Run(() => {
-            if (handoff.IsCompleted) return;
-            try {
-                var result = Show("正在下载更新", "正在比较下载源，并校验安装包。", null, [], ct, handoff);
-                if (result.Button == Cancel && !result.ClosedAutomatically && !handoff.IsCompleted) cancel();
-            } catch (ExternalException) {
-                // The download can still be cancelled from the settings page.
-            }
+        public Task<bool> ShowFailure(string error, bool recoveryOpened, Func<bool> gameRunning, CancellationToken ct) => Task.Run(() => {
+            var action = recoveryOpened ? "已打开当前版本的安装器，请在「检查更新」中重试或选择下载渠道。" :
+                "未能打开可验证的本地安装器。可以重试，或稍后在同频设置中检查更新。";
+            var result = Show("自动更新未完成", error + "\n\n" + action, null,
+                recoveryOpened ? [(Cancel, "知道了")] : [(Update, "重试更新"), (Cancel, "稍后")], ct, gameRunning);
+            return !recoveryOpened && !result.ClosedAutomatically && result.Button == Update;
         }, ct);
-
-        public Task ShowFailure(string error, string quark, string baidu, CancellationToken ct) => Task.Run(() => {
-            var result = Show("更新未完成", error + "\n可以打开本版本的网盘手动下载安装包。", null,
-                [(Quark, "打开夸克网盘"), (Baidu, "打开百度网盘")], ct, closeAfter: TimeSpan.FromSeconds(45));
-            var url = result.Button == Quark ? quark : result.Button == Baidu ? baidu : null;
-            if (url != null && !ct.IsCancellationRequested && !OpenManualPage(url, false))
-                ShowAddresses(quark, baidu, ct);
-        }, ct);
-
-        public Task OpenManual(string page, string alternate, CancellationToken ct) => Task.Run(() => {
-            ct.ThrowIfCancellationRequested();
-            if (!OpenManualPage(page, true)) ShowAddresses(page, alternate, ct);
-        }, ct);
-
-        private static void ShowAddresses(string page, string alternate, CancellationToken ct) =>
-            Show("请手动打开下载地址", $"按 Ctrl+C 复制此窗口内容，在普通权限的浏览器打开下载地址。\n\n{page}\n{alternate}",
-                null, [], ct, closeAfter: TimeSpan.FromSeconds(45));
 
         private static (int Button, bool Checked, bool ClosedAutomatically) Show(string heading, string text, string? verification,
-            (int Id, string Text)[] buttons, CancellationToken ct, Task? until = null, TimeSpan? closeAfter = null,
-            Func<bool>? shouldClose = null)
+            (int Id, string Text)[] buttons, CancellationToken ct, Func<bool> shouldClose)
         {
             ct.ThrowIfCancellationRequested();
+            if (GameRestarted(shouldClose)) return (Cancel, false, true);
             var closedAutomatically = false;
             DialogCallback callback = (window, notification, elapsed, _, _) => {
-                if (notification == Created && until != null) PostMessage(window, AnimateProgress, 1, 35);
-                if (notification == TimerTick && (ct.IsCancellationRequested || until?.IsCompleted == true ||
-                    closeAfter is { } limit && (ulong)elapsed >= limit.TotalMilliseconds || GameRestarted(shouldClose))) {
+                if (notification == TimerTick && (ct.IsCancellationRequested ||
+                    (ulong)elapsed >= 45_000 || GameRestarted(shouldClose))) {
                     closedAutomatically = true;
                     PostMessage(window, ClickButton, Cancel, 0);
                 }
@@ -149,8 +137,8 @@ internal static class ExitUpdatePrompt
                     Marshal.StructureToPtr(new DialogButton { Id = buttons[index].Id, Text = buttonText[index] }, nativeButtons + index * buttonBytes, false);
                 }
                 var config = new DialogConfig {
-                    Size = Marshal.SizeOf<DialogConfig>(), Flags = AllowCancel | Timer | (until != null ? Marquee : 0),
-                    CommonButtons = buttons.Any(button => button.Id == Cancel) ? 0 : CancelButton,
+                    Size = Marshal.SizeOf<DialogConfig>(), Flags = AllowCancel | Timer,
+                    CommonButtons = 0,
                     Title = "同频翻译", Heading = heading, Content = text, ButtonCount = buttons.Length,
                     Buttons = nativeButtons, DefaultButton = Cancel, Verification = verification,
                     Callback = Marshal.GetFunctionPointerForDelegate(callback)

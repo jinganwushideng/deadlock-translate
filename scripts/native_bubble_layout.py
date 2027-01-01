@@ -3,11 +3,12 @@ from xml.parsers import expat
 
 STYLE = 's2r://panorama/styles/dlt_native_bubble.vcss_c'
 SCRIPT = 's2r://panorama/scripts/dlt_native_bubble.vjs_c'
+BOX = 'DltBubbleTranslationBox'
 LABEL = 'DltBubbleTranslation'
 
 
 def patch_native_bubble(xml: str) -> str:
-    if LABEL in xml or STYLE in xml or SCRIPT in xml:
+    if BOX in xml or LABEL in xml or STYLE in xml or SCRIPT in xml:
         raise ValueError('Native bubble layout already contains a translation template')
     raw = xml.encode('utf-8')
     parser = expat.ParserCreate()
@@ -50,8 +51,9 @@ def patch_native_bubble(xml: str) -> str:
     # API is required. The existing chat renderer remains a functional fallback.
     additions = [
         (styles[0], f'<include src="{STYLE}" />\n\t'.encode()),
-        (hosts[0], (f'<Label id="{LABEL}" class="DltBubbleTranslation DltNativeBubbleTemplate" '
-                    'text="" html="false" hittest="false" />\n\t\t\t\t').encode()),
+        (hosts[0], (f'<Panel id="{BOX}" class="{BOX} DltNativeBubbleBox" hittest="false" hittestchildren="false">'
+                    f'<Label id="{LABEL}" class="{LABEL} DltNativeBubbleTemplate" '
+                    'text="" html="false" hittest="false" /></Panel>\n\t\t\t\t').encode()),
     ]
     if scripts:
         additions.append((scripts[0], f'<include src="{SCRIPT}" />\n\t'.encode()))

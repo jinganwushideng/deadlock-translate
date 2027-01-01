@@ -52,10 +52,33 @@ internal static class UnifiedLogFixture
         }));
         var session = $"2026-12-17 12:00:00.000 +08:00  {allSecrets}\n";
         File.WriteAllText(installer, session);
-        var ev = new { at = DateTimeOffset.UtcNow, kind = "step-failed", data = new { action = "install", elapsedMs = 10, message = allSecrets } };
-        File.WriteAllText(Path.Combine(fixture, "installer-events.jsonl"), JsonSerializer.Serialize(ev) + "\n");
+        var child = new { action = "plan", script = "Configure-Steam.ps1", stage = "steam-uninstall-preview",
+            outcome = "child-reported-failure", failureCode = "steam-no-game-record", elapsedMs = 451, exitCode = 1,
+            probe = false, arguments = allSecrets, operationAt = DateTimeOffset.UtcNow };
+        var failure = new { code = "file-locked", stage = "vpk-preflight", message = allSecrets, path = allSecrets, remedy = allSecrets,
+            rollback = new[] { allSecrets }, nativeError = 32, hresult = "0x80070020", childProcess = child };
+        object Ev(string kind, object data) => new { at = DateTimeOffset.UtcNow, kind, data };
+        var digest = new string('a', 64);
+        object[] events = [
+            Ev("step-start", new { action = "plan", mode = "uninstall", game = allSecrets }),
+            Ev("step-failed", new { action = "apply", elapsedMs = 10, failure }),
+            Ev("optional-step-failed", new { action = "apply", failure }),
+            Ev("preflight-failed", new { action = "plan", failure }),
+            Ev("child-process", child),
+            Ev("step-timeout", new { action = "plan", stage = child.stage, elapsedMs = 60210 }),
+            Ev("reinstall-plan", new { kind = "reinstall-in-place", identity = "verified-runtime", recordState = "invalid", runtime = allSecrets }),
+            Ev("integrity-report", new { gameVpk = new { state = "occupied", expectedHash = digest, actualHash = new string('b',64),
+                target = allSecrets, requiresRepair = true }, runtimeIntegrity = new { healthy = false, pairingMatchesVpk = false,
+                    issues = new[] { new { code = "hash-mismatch", file = allSecrets }, new { code = "private-chat-value", file = allSecrets } } },
+                replacementOffered = true, exactCount = 1, candidateHash = digest }),
+            Ev("step-failed", new { action = allSecrets, failure = new { code = "private-chat-value", stage = "private-chat-value", hresult = allSecrets } }),
+            Ev("child-process", new { action = allSecrets, stage = allSecrets, script = allSecrets, outcome = allSecrets, failureCode = allSecrets }),
+            Ev("integrity-report", new { gameVpk = new { state = "private-chat-value", actualHash = allSecrets }, candidateHash = allSecrets }),
+            Ev("update-cache-cleanup", new { removed = 2, bytes = 3000, deferred = 1, path = allSecrets })
+        ];
+        File.WriteAllLines(Path.Combine(fixture, "installer-events.jsonl"), events.Select(item=>JsonSerializer.Serialize(item)));
         UnifiedLogExport Capture() => UnifiedLogExport.Capture(state, installer, null, session,
-            JsonSerializer.Serialize(new { events = new[] { ev } }), "{}", DateTime.UtcNow);
+            JsonSerializer.Serialize(new { events }), "{}", DateTime.UtcNow);
         File.Move(console, console + ".saved");
         Check(Capture().PreviewText.Contains("-condebug") && !File.Exists(console),
             "missing game logs explain how to enable logging without creating a file");
@@ -86,7 +109,34 @@ internal static class UnifiedLogFixture
             using var metadata = JsonDocument.Parse(Entry(UnifiedLogExport.GameDirectory + "mod-install-state.json"));
             Check(metadata.RootElement.GetProperty("searchPaths").GetProperty("addons").GetBoolean(), "known addons search path detected");
             Check(Entry(UnifiedLogExport.RuntimeDirectory + "logs/runtime-current.jsonl").Contains("Started"), "runtime metadata retained");
-            Check(Entry(UnifiedLogExport.InstallerDirectory + "installer-events-history.jsonl").Contains("step-failed"), "installer event retained");
+            foreach (var name in new[] { "installer-events-history.jsonl", "installer-events.jsonl" })
+            {
+                var text = Entry(UnifiedLogExport.InstallerDirectory + name);
+                var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line=>JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+                Check(lines.Length==events.Length && lines[0].GetProperty("mode").GetString()=="uninstall", name+" keeps the reviewed mode");
+                foreach (var line in lines[1..4])
+                {
+                    var detail = line.GetProperty("failure");
+                    Check(detail.GetProperty("code").GetString()=="file-locked" && detail.GetProperty("stage").GetString()=="vpk-preflight" &&
+                        detail.GetProperty("nativeError").GetInt32()==32 && detail.GetProperty("hresult").GetString()=="0x80070020" &&
+                        detail.GetProperty("rollbackIssues").GetInt32()==1 && detail.GetProperty("childProcess").GetProperty("script").GetString()==child.script,
+                        name+" keeps structured failures and omits raw details");
+                }
+                Check(lines[4].GetProperty("script").GetString()==child.script && lines[4].GetProperty("stage").GetString()==child.stage &&
+                    lines[4].GetProperty("failureCode").GetString()==child.failureCode && lines[4].GetProperty("outcome").GetString()==child.outcome &&
+                    lines[5].GetProperty("stage").GetString()==child.stage, name+" preserves child and timeout attribution");
+                var reinstall = lines[6].GetProperty("reinstall");
+                var vpk = lines[7].GetProperty("gameVpk");
+                Check(reinstall.GetProperty("identity").GetString()=="verified-runtime" && reinstall.GetProperty("kind").GetString()=="reinstall-in-place" &&
+                    reinstall.GetProperty("recordState").GetString()=="invalid" && vpk.GetProperty("state").GetString()=="occupied" &&
+                    !vpk.GetProperty("hashesMatch").GetBoolean() && vpk.GetProperty("candidateHashPrefix").GetString()==digest[..16] &&
+                    vpk.GetProperty("replacementOffered").GetBoolean() && !text.Contains(digest) &&
+                    lines[7].GetProperty("runtimeIntegrity").GetProperty("issueCodes").GetArrayLength()==1,
+                    name+" preserves reinstall and VPK evidence with short digest prefixes only");
+                Check(lines[8].GetProperty("failure").GetProperty("code").ValueKind==JsonValueKind.Null &&
+                    lines[9].GetProperty("script").ValueKind==JsonValueKind.Null && lines[10].GetProperty("gameVpk").GetProperty("actualHashPrefix").ValueKind==JsonValueKind.Null &&
+                    lines[11].GetProperty("removed").GetInt32()==2, name+" rejects unknown fields and keeps cleanup counters");
+            }
             Check(Entry(UnifiedLogExport.GameDirectory + "console.log.errors.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries).Length == 1,
                 "chat and launch lines suppressed");
             Check(!zip.Entries.Any(entry => entry.Name.EndsWith(".mdmp")), "default archive excludes raw dumps");
@@ -126,9 +176,9 @@ internal static class UnifiedLogFixture
                 foreach (var arg in new[]{"-NoProfile", "-NonInteractive", "-Command",
                     "New-Item -ItemType Junction -Path $env:DLT_LINK_FIXTURE -Target $env:DLT_TARGET_FIXTURE -ErrorAction Stop | Out-Null"})
                     start.ArgumentList.Add(arg);
-                using var child = System.Diagnostics.Process.Start(start)!;
-                child.WaitForExit();
-                Check(child.ExitCode == 0 && File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint), "created isolated junction");
+                using var linkProcess = System.Diagnostics.Process.Start(start)!;
+                linkProcess.WaitForExit();
+                Check(linkProcess.ExitCode == 0 && File.GetAttributes(dir).HasFlag(FileAttributes.ReparsePoint), "created isolated junction");
             }
             Check(File.Exists(console) && File.Exists(runtime), "fixture files readable through junctions");
         }
