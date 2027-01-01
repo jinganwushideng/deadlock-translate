@@ -107,7 +107,7 @@ function ensureFeed() {
             var title = $.CreatePanel('Label', panel, 'DltFeedTitle' + i), label = $.CreatePanel('Label', panel, 'DltFeedText' + i);
             title.html = label.html = false; title.hittest = label.hittest = false;
             feedStyle(title, { color: '#c7ae80', fontSize: '13px', width: '100%', maxHeight: '20px', textOverflow: 'ellipsis' });
-            feedStyle(label, { color: '#f0e5d0', width: '100%', height: 'fit-children', maxHeight: '70px', whiteSpace: 'normal', textOverflow: 'shrink' });
+            feedStyle(label, { color: '#f0e5d0', width: '100%', height: 'fit-children', maxHeight: '70px', whiteSpace: 'normal' });
             state.feedSlots.push({ panel: panel, title: title, text: label, record: null, until: 0, shownAt: 0, revision: 0 });
         }
         for (var i = 0; i < previous.length; i++) {

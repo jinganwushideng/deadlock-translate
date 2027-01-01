@@ -2,11 +2,14 @@
 import argparse
 import hashlib
 import json
+import mmap
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import zipfile
+import zlib
 
 from build_identity import stamp
 from export_source import ROOT, findings, public_files
@@ -15,6 +18,44 @@ from build_external_updater import build as build_updater
 
 def sha(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+class RestartableDeflate:
+    """Keep an ordinary single DEFLATE stream, but reset the dictionary at content boundaries."""
+    def __init__(self, compressor):
+        self.compressor = compressor
+
+    def compress(self, block):
+        return self.compressor.compress(block) + self.compressor.flush(zlib.Z_FULL_FLUSH)
+
+    def flush(self):
+        return self.compressor.flush()
+
+
+def write_payload(archive, path, name):
+    # A small assembly edit otherwise shifts most of the compressed .NET runtime.
+    if path.name not in ("DeadlockTranslate.exe", "DeadlockVoiceWorker.exe") or path.stat().st_size < 1024 * 1024:
+        archive.write(path, name)
+        return
+    item = zipfile.ZipInfo.from_file(path, name)
+    item.compress_type = zipfile.ZIP_DEFLATED
+    with path.open("rb") as src, mmap.mmap(src.fileno(), 0, access=mmap.ACCESS_READ) as data, \
+            archive.open(item, "w") as dst:
+        # zipfile owns CRC, sizes, offsets and closing records. Only this entry's compressor is wrapped.
+        # A different zipfile implementation can still emit an ordinary, fully verified ZIP.
+        if getattr(dst, "_compressor", None) is None:
+            print("ZIP writer lacks per-entry compression support. Using standard compression.", file=sys.stderr)
+            shutil.copyfileobj(src, dst, 1024 * 1024)
+            return
+        dst._compressor = RestartableDeflate(dst._compressor)
+        start = 0
+        for match in re.finditer(rb"\x9a\xae", data):
+            end = match.end()
+            if end - start >= 256 * 1024:
+                dst.write(memoryview(data)[start:end])
+                start = end
+        if start < len(data):
+            dst.write(memoryview(data)[start:])
 
 
 def main():
@@ -98,7 +139,7 @@ def main():
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as z:
         for file in sorted(package.rglob('*')):
             if file.is_file():
-                z.write(file, Path(package.name) / file.relative_to(package))
+                write_payload(z, file, Path(package.name) / file.relative_to(package))
     with zipfile.ZipFile(archive) as z:
         if z.testzip() is not None:
             raise SystemExit('Archive CRC verification failed')

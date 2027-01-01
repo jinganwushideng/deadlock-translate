@@ -13,11 +13,12 @@
 - 发送默认只发译文，可以附上原文。超长消息按当前频道顺序续发。
 - 从完整版切到精简版时，直接运行精简版安装器。安装器会带入个人词库、收发语言、发送键、收发开关、双语选项和大模型服务配置，以及同一 Windows 用户保存的大模型 API 密钥。早期精简版也可直接覆盖升级。精简版的大模型服务未配置时，会补迁本机保留的完整版配置和密钥。各版本保留自己的收发引擎选项。
 - 「作者信息」里可检查精简版更新或一键导出同频运行诊断。安装目录的「导出游戏日志」还可预览同频诊断和 Deadlock 报错日志，确认后保存 ZIP。
-- 检测到新版后会在游戏退出时提示。选择「不再提醒」后，可在「作者信息」重新开启「退出游戏提醒」。管理员权限下可手动下载安装器，退出游戏后用普通权限打开。
+- 系统发现新版时，退出游戏后才询问一次。若已在游戏内点过「更新（退出游戏后安装）」，退出后直接安装，无需再次确认。选择「不再提醒」后，可在「作者信息」重新开启「退出游戏提醒」。普通模式和管理员兼容模式都支持后台更新。失败时会提示原因并尽量打开经过验证的安装器。
 - 覆盖更新保留个人资料。安装器先做预检，确认后才写入。安装中断后重新打开安装器，可按提示修复或恢复安装前的文件。
+- 确认更新后，优先用精简版增补包还原并校验安装器。没有匹配的旧包或增补失败时自动下载完整安装包。升级成功后自动清理历代精简版下载缓存，留一份当前安装器用于修复和后续更新。被占用的旧包下次启动时重试，手动下载和待安装的新版会保留。
 
 ## 下载与发布
 
-当前正式版为 0.1.5，下载安装器 `DeadlockTranslate-Lite-Setup-0.1.5.exe`。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.5) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.5)
+本地测试包为 `DeadlockTranslate-Lite-Setup-0.1.5.1.exe`。当前正式版为 0.1.5，下载安装器 `DeadlockTranslate-Lite-Setup-0.1.5.exe`。 [夸克网盘](https://pan.quark.cn/s/117199cfb0ee) · [百度网盘](https://pan.baidu.com/s/5bt0tbzCMjH1QTmMHX27YUw) · [GitHub](https://github.com/jinganwushideng/deadlock-translate/releases/tag/lite-v0.1.5) · [CNB](https://cnb.cool/jinganwushideng/deadlock-translate/-/releases/tag/lite-v0.1.5)
 
 精简版发布标签采用 `lite-v` 前缀，安装器使用 `DeadlockTranslate-Lite-Setup-版本号.exe` 并附校验文件。完整版和精简版沿用各自的更新通道。

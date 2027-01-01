@@ -1,6 +1,7 @@
 // Shared by the full and Lite settings pages. Presets only change the selected
 // shortcut profile. Service switches remain independently editable.
 function refreshChatProfile() {
+    refreshFreeChat();
     const read = (id: string) => $<HTMLInputElement>(id);
     const codex = read('codexEnabled').checked;
     const fallback = read('codexFallbackLlm').checked;
@@ -43,6 +44,51 @@ function setupChatProfile(setHotkey: (value: string) => void, setCodexHotkey: (v
                 : '未找到 Codex CLI。请安装后重新检测。';
         } catch {
             status.textContent = '无法连接本地后台，请确认同频正在运行。';
+        }
+    });
+}
+
+function refreshFreeChat() {
+    const option = $<HTMLInputElement>('myMemoryChat');
+    const modelOnly = $<HTMLInputElement>('modelOnly').checked;
+    const azure = document.getElementById('fastProvider') as HTMLSelectElement | null;
+    option.disabled = modelOnly || azure?.value === 'azure';
+    $('freeChatState').textContent = modelOnly ? '纯 API 模式已暂停免费翻译。'
+        : option.disabled ? '已选 Azure。切回 Bing 后才可使用 MyMemory。'
+        : option.checked ? '已选择 MyMemory。使用大模型的收发设置不变。关闭此开关可恢复 Bing。'
+        : '当前免费聊天使用 Bing。若遇到 HTTP 401/403，可阅读说明后开启备用服务。';
+    $('freeChatProbe').hidden = option.disabled || !option.checked;
+}
+
+function setupFreeChat(saveChoice: () => Promise<unknown>) {
+    let generation = 0;
+    for (const id of ['fastProvider','modelOnly','myMemoryChat']) {
+        document.getElementById(id)?.addEventListener('change', () => {
+            generation++;
+            $('freeChatResult').textContent = '';
+            refreshFreeChat();
+        });
+    }
+    bind('testMyMemory', async () => {
+        const output = $('freeChatResult');
+        const run = ++generation;
+        output.textContent = '正在试译英文示例句…';
+        try {
+            await saveChoice();
+            if (run !== generation || $('freeChatProbe').hidden) return;
+            const result = await api('test','POST',{
+                provider:'fast', direction:'incoming', expectedChatProvider:'mymemory',
+                text:'The orange bicycle is parked next to the library.'
+            });
+            if (run === generation) output.textContent = result.translation + ' · ' + result.elapsedMs + ' ms';
+        } catch (error) {
+            if (run === generation) {
+                output.textContent = error instanceof ApiError && error.status === 401
+                    ? '设置会话已失效，请重新打开设置页后再试译。'
+                    : error instanceof ApiError && error.status === 403
+                    ? '后台拒绝了当前页面请求，请重新打开设置页后再试译。'
+                    : (error as Error).message;
+            }
         }
     });
 }

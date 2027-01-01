@@ -71,10 +71,66 @@ const server=http.createServer((req,res)=>{
   status=healthy();status.diagnostics.gamePrivileges={detected:false,elevated:null,sameUser:null};status.diagnostics.phase='waiting-for-game';await page.waitForTimeout(1100);check(await page.locator('#runtimeAlerts').isHidden(),'idle backend without a game is not treated as a connection fault');
   status=healthy();status.diagnostics.gamePrivileges.elevated=true;await page.waitForSelector('[data-issue="privilege"]');await page.setViewportSize({width:600,height:760});await page.screenshot({path:path.join(root,'artifacts/runtime-alert-mobile.png'),fullPage:true});check(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'warning fits a narrow settings window');
   await page.setViewportSize({width:1120,height:850});await page.screenshot({path:path.join(root,'artifacts/runtime-alert-desktop.png'),fullPage:true});
+  status=healthy();status.diagnostics.sending={state:'failed',provider:'bing',failureCode:'Unauthorized'};status.diagnostics.providers=[{provider:'bing',stage:'bing-translate',httpStatus:401,code:'Unauthorized'}];
+  await page.waitForFunction(()=>document.querySelector('[data-issue="provider-bing"]')?.textContent.includes('原文已保留'));
+  check(!(await page.locator('[data-issue="sending"]').count())&&(await page.locator('[data-issue="provider-bing"]').innerText()).includes('MyMemory'),'Bing 401 is one actionable chat warning');
+  status=healthy();status.diagnostics.providers=[{provider:'bing',stage:'bing-translate',httpStatus:403,code:'Unauthorized'}];
+  await page.waitForFunction(()=>document.querySelector('[data-issue="provider-bing"]')?.textContent.includes('HTTP 403'));
+  check((await page.locator('[data-issue="provider-bing"]').innerText()).includes('无需填写 API 密钥'),'Bing 403 banner is explicit and does not ask for an API key');
+  status=healthy();status.diagnostics.providers=[{provider:'bing',stage:'bing-translate',httpStatus:429,code:'RateLimit'}];
+  await page.waitForFunction(()=>document.querySelector('[data-issue="provider-bing"]')?.textContent.includes('HTTP 429'));
+  check((await page.locator('[data-issue="provider-bing"]').innerText()).includes('触发限流'),'Bing 429 banner reports real rate limit distinctly');
+  status=healthy();status.diagnostics.providers=[{provider:'mymemory',stage:'mymemory-translate',httpStatus:429,code:'RateLimit'}];
+  await page.waitForSelector('[data-issue="provider-mymemory"]');check((await page.locator('[data-issue="provider-mymemory"]').innerText()).includes('5,000'),'backup chat quota is actionable');
   status=healthy();status.diagnostics.providers=[{provider:'bing',stage:'bing-page',httpStatus:302,code:'ServiceRedirect'}];await page.waitForSelector('[data-issue="provider-bing"]');check((await page.locator('[data-issue="provider-bing"]').innerText()).includes('获取网页凭据时'),'Bing redirect banner identifies the page-token request stage');
   status.diagnostics.providers=[{provider:'bing',stage:'bing-translate',httpStatus:200,code:'InvalidData'}];await page.waitForFunction(()=>document.querySelector('[data-issue="provider-bing"]').textContent.includes('没有返回有效翻译内容'));check(true,'HTTP 200 verification content has a protocol warning rather than a successful-service claim');
   status.diagnostics.providers=[{provider:'llm',stage:'llm-translate',httpStatus:302,code:'ServiceRedirect'}];await page.waitForSelector('[data-issue="provider-llm"]');check((await page.locator('[data-issue="provider-llm"]').innerText()).includes('没有把密钥转交'),'LLM redirect explanation preserves credential safety');
   status=healthy();await page.waitForFunction(()=>document.querySelector('#runtimeAlerts').hidden);check(true,'recovered provider status removes its warning');
+  await page.locator('[data-page="providers"]').click();
+  let testReply={status:502,body:{error:'Bing 免密钥翻译暂时拒绝请求。无需填写密钥或更改管理员权限。'}};
+  let configPutFail=false;
+  const routeTest=route=>route.fulfill({status:testReply.status,contentType:'application/json',body:JSON.stringify(testReply.body)});
+  const routeConfig=route=>{
+   if(route.request().method()==='PUT'&&configPutFail)return route.fulfill({status:400,contentType:'application/json',body:JSON.stringify({error:'测试保存失败'})});
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({settings,hasAzureKey:false,hasLlmKey:false,revision:'r1'})});
+  };
+  await page.route('**/api/test',routeTest);
+  await page.route('**/api/config',routeConfig);
+  try{
+   for(const [label,reply,expected] of [
+    ['502 Bing 401/403',{status:502,body:{error:'Bing 免密钥翻译暂时拒绝请求。'}},'暂时拒绝请求'],
+    ['502 Bing local pause',{status:502,body:{error:'Bing 免密钥翻译连续拒绝请求，本地已暂停请求约 30 秒（非限流）。'}},'非限流'],
+    ['502 true 429',{status:502,body:{error:'服务限流冷却中，请稍后重试'}},'服务限流冷却中'],
+    ['504 timeout',{status:504,body:{error:'请求超时'}},'请求超时'],
+    ['401 local session',{status:401,body:{error:'unauthorized'}},'设置会话已失效'],
+   ]){
+    testReply=reply;
+    await page.locator('#test').click();
+    await page.waitForFunction(text=>{
+     const el=document.querySelector('#testResult');
+     return el&&!el.textContent.includes('正在翻译')&&el.textContent.includes(text);
+    },expected);
+    check(await page.locator('#test').isEnabled(),'test button restores after '+label);
+    check((await page.locator('#testResult').getAttribute('data-state'))==='error','test result marks error state on '+label);
+   }
+   configPutFail=true;
+   await page.locator('#myMemoryChat').click();
+   await page.locator('#test').click();
+   await page.waitForFunction(()=>{
+    const el=document.querySelector('#testResult');
+    return el&&!el.textContent.includes('正在翻译')&&el.textContent.includes('测试保存失败');
+   });
+   check(await page.locator('#test').isEnabled(),'test result clears waiting state when save fails');
+   configPutFail=false;
+   await page.locator('#myMemoryChat').click();
+   testReply={status:200,body:{translation:'别打，等我大招。',elapsedMs:42}};
+   await page.locator('#test').click();
+   await page.waitForFunction(()=>document.querySelector('#testResult')?.textContent.includes('别打，等我大招。'));
+   check((await page.locator('#testResult').getAttribute('data-state'))==='ok','test result recovers to ok on retry');
+  }finally{
+   await page.unroute('**/api/test',routeTest);
+   await page.unroute('**/api/config',routeConfig);
+  }
   status=healthy();status.diagnostics.clientVersion='<img src=x onerror="window.injected=true">';await page.waitForSelector('[data-issue="version"]');check(await page.locator('#runtimeAlerts img').count()===0&&!await page.evaluate(()=>window.injected),'diagnostic strings are rendered only as plain text');
   unauthorized=true;await page.waitForSelector('[data-issue="session"]');check(await page.locator('[data-issue="offline"]').count()===0,'expired settings session is not described as a stopped backend');
   unauthorized=false;status=healthy();await page.waitForFunction(()=>document.querySelector('#runtimeAlerts').hidden);check(true,'warning disappears automatically after recovery');

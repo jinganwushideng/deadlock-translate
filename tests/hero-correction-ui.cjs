@@ -74,8 +74,8 @@ async function start(runtime, state, phase) {
                     cwd: runtime, stdio: ['ignore', log, log], windowsHide: true,
                 });
             } catch (error) {
-                if (error.code !== 'EBUSY' || attempt >= 8) throw error;
-                await delay(1500 * (attempt + 1));
+                if (error.code !== 'EBUSY' || attempt >= 15) throw error;
+                await delay(Math.min(10000, 1500 * (attempt + 1)));
             }
         }
     } finally { fs.closeSync(log); }

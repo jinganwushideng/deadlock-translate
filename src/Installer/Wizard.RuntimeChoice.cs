@@ -81,11 +81,22 @@ public sealed partial class Wizard
             return;
         }
         conflicts.ClearChoices();
-        foreach (var item in Items(Field(plan, "conflicts")))
+        previousTranslator.ClearChoices();
+        var packages = Items(Field(plan, "conflicts")).ToArray();
+        var singleOverlap = packages.Count(item => Str(item, "kind") is "exact" or "unreadable") == 1;
+        foreach (var item in packages)
+        {
+            if (singleOverlap && Mode != "uninstall" && Str(item, "kind") == "exact" &&
+                Flag(item, "existingTranslator") && Flag(item, "replaceableTranslator"))
+            {
+                previousTranslator.AddChoice(new PreviousTranslator(Str(item, "file"), Str(item, "hash")), selected: true);
+                continue;
+            }
             conflicts.AddChoice(
                 new Conflict(Str(item, "file"), Str(item, "hash"), Str(item, "kind"),
                     string.Join(", ", Items(Field(item, "resources")).Select(value => value.GetString()))),
                 locked: Str(item, "kind") is "related" or "unreadable");
+        }
         reviewUpdated = refresh;
         step = 2;
     }

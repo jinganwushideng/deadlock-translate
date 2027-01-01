@@ -18,11 +18,11 @@ async function exercise(browser, edition, base) {
     const page = await context.newPage();
     const errors = [], calls = [];
     const status = {
-        currentVersion: lite ? '0.1.4.1' : '0.7.8.1',
+        currentVersion: lite ? '0.1.5' : '0.7.9',
         available: false, size: 0, checkError: '在线版本暂无法确认。',
         download: 'idle', downloaded: 0, automatic: false, exitReminderEnabled: false
     };
-    const nextVersion = lite ? '0.1.5' : '0.7.9';
+    const nextVersion = lite ? '0.1.5.1' : '0.7.9.1';
     let startDownload;
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => {
@@ -60,7 +60,10 @@ async function exercise(browser, edition, base) {
         }
         if (destination === '/exit-reminder') status.exitReminderEnabled = route.request().postDataJSON().enabled;
         if (destination === '/automatic') status.automatic = route.request().postDataJSON().enabled;
-        if (destination === '/queue') status.queue = {state: 'waiting', version: nextVersion};
+        if (destination === '/queue') {
+            assert.deepEqual(route.request().postDataJSON(), {version: nextVersion}, 'consent is bound to the displayed version');
+            status.queue = {state: 'waiting', version: nextVersion};
+        }
         return route.fulfill({json: status});
     });
 
@@ -100,6 +103,10 @@ async function exercise(browser, edition, base) {
         await waitForText('#releaseState', '正在检查更新并选择下载源');
         resolveStart();
         await waitForText('#releaseState', 'CNB · 1.0 / 8.0 MB');
+        Object.assign(status, {downloadKind: 'delta', transferSize: 2097152});
+        await waitForText('#releaseState', '增补包并还原安装器 · CNB · 1.0 / 2.0 MB');
+        Object.assign(status, {downloadKind: 'fallback', transferSize: status.size});
+        await waitForText('#releaseState', '已切换到完整安装包 · CNB · 1.0 / 8.0 MB');
         assert.equal(calls.at(-1), '/download');
         assert(!await install.isVisible(), 'an in-progress download cannot launch the installer');
         await cancel.click();
@@ -126,7 +133,8 @@ async function exercise(browser, edition, base) {
 
         await download.click();
         await waitForText('#releaseState', 'CNB · 1.0 / 8.0 MB');
-        Object.assign(status, {download: 'ready', downloaded: status.size});
+        Object.assign(status, {download: 'ready', downloadKind: 'delta', downloaded: 2097152, transferSize: 2097152});
+        await waitForText('#releaseState', '已用增补包还原并校验完整安装器');
         await install.waitFor();
         const screenshots = process.env.DLT_UPDATE_TEST_SCREENSHOTS;
         if (screenshots) {
@@ -142,8 +150,10 @@ async function exercise(browser, edition, base) {
         await install.click();
         assert((await launched).ok());
 
-        Object.assign(status, {download: 'idle', downloaded: 0});
+        Object.assign(status, {download: 'idle', downloadKind: undefined, transferSize: 0, downloaded: 0});
         await open(true);
+        await waitForText(lite ? '#liteUpdateHelp' : '#releaseDownloadHelp', '在后台自动安装');
+        await waitForText('#releaseState', nextVersion);
         await download.click();
         await waitForText('#releaseState', '退出游戏后自动安装');
         assert.equal(calls.at(-1), '/queue');

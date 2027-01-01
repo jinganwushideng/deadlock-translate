@@ -72,6 +72,81 @@ internal static class DualUpdateChecks
             "ordinary Lite folder text cannot imply version 1.2.1");
         Assert(!ReleaseUpdates.IsPublicUpdatePage(ReleaseUpdates.CnbReleases+"/tag/lite-v0.1.2.1?token=test"), "published manual URL allowlist rejects query injection");
         await CheckExitPrompt(root);
+        await CheckConsentedHandoff(root);
+    }
+
+    private static async Task CheckConsentedHandoff(string root)
+    {
+        foreach (bool lite in new[] { false, true })
+        foreach (string scenario in new[] { "in-game", "busy", "denied", "cancel", "restart", "changed-version",
+            "missing-record", "cancel-retry", "changed-cache" }) {
+            var label = (lite ? "Lite " : "Full ") + scenario;
+            var state = Path.Combine(root, "consent-" + lite + "-" + scenario);
+            Directory.CreateDirectory(state);
+            if (scenario != "missing-record") File.WriteAllText(Path.Combine(state, "install-manifest.json"), "{}");
+            // No cached release digest. The final check must also retain the
+            // digest fetched from the release server during this download.
+            var fixture = new RoutingFixture(lite) { GitHubOmitsDigest = true, CnbMissing = true };
+            using var updates = new ReleaseUpdates(state, lite ? "0.1.2" : "0.7.6.2", fixture, lite: lite);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            var ct = timeout.Token;
+            var version = (await updates.Check(false, ct)).Version!;
+            var confirmed = scenario == "changed-version" ? "0.0.9" : version;
+            var dialog = new Dialog { Choice = new(true, false) };
+            var starts = new List<ProcessStartInfo>();
+            int attempts = 0, polls = 0, resumed = 0;
+            bool Playing()
+            {
+                if (scenario is "cancel" or "changed-cache") return Volatile.Read(ref resumed) == 0;
+                // Simulate a restart immediately after the final file hash and
+                // another poll observing it before the next stable exit.
+                return scenario == "restart" && ++polls is 3 or 4;
+            }
+            void Launch(ProcessStartInfo process)
+            {
+                attempts++;
+                if (scenario == "denied") throw new System.ComponentModel.Win32Exception(5);
+                if (attempts == 1 && scenario is "busy" or "cancel-retry") {
+                    if (scenario == "cancel-retry") updates.CancelDownload();
+                    throw new System.ComponentModel.Win32Exception(32);
+                }
+                starts.Add(process);
+            }
+            if (!updates.QueueUpdate(state, ct, Playing, Launch, confirmed))
+                throw new Exception("unexpected rejection: " + label);
+            if (scenario is "cancel" or "changed-cache") {
+                while (updates.QueuedStatus?.State is "checking" or "downloading") await Task.Delay(10, ct);
+                if (updates.QueuedStatus?.State != "waiting") throw new Exception("not waiting: " + label);
+                if (scenario == "cancel") updates.CancelDownload();
+                else {
+                    var path = Directory.EnumerateFiles(state, fixture.InstallerName, SearchOption.AllDirectories).Single();
+                    var bytes = File.ReadAllBytes(path);
+                    bytes[2] ^= 1;
+                    File.WriteAllBytes(path, bytes);
+                    File.WriteAllText(path + ".sha256", Convert.ToHexString(SHA256.HashData(bytes)));
+                }
+                Volatile.Write(ref resumed, 1);
+            }
+            await updates.WaitForQueuedHandoff().WaitAsync(ct);
+            await ExitUpdatePrompt.Run(updates, state, ct, dialog, () => true, () => false, Launch,
+                _ => throw new InvalidOperationException("unregistered recovery launch"));
+            Assert(dialog.Questions == 0, label + " never asks again after in-game consent");
+            if (scenario is "in-game" or "busy" or "restart") {
+                Assert(dialog.Failures == 0 && updates.QueuedInstallerLaunched &&
+                    attempts == (scenario == "busy" ? 2 : 1) && starts.Count == 1 &&
+                    (scenario != "restart" || polls >= 7) && starts[0].CreateNoWindow && !starts[0].UseShellExecute,
+                    label + " launches once and only after a stable exit");
+            } else if (scenario is "cancel" or "cancel-retry") {
+                Assert(starts.Count == 0 && updates.QueuedStatus?.State == "cancelled" && dialog.Failures == 0,
+                    label + " stops before launch without an error dialog");
+            } else {
+                Assert(starts.Count == 0 && attempts == (scenario == "denied" ? 1 : 0) &&
+                    updates.QueuedStatus is { State: "failed" } failure && failure.Version == confirmed &&
+                    dialog.Failures == 1 && !dialog.Opened &&
+                    (scenario is not ("missing-record" or "changed-version") || fixture.Attempts.IsEmpty),
+                    label + " prevents launch and reports the failure at exit");
+            }
+        }
     }
 
     private static async Task<UpdateStatus> WaitDownload(ReleaseUpdates updates)
@@ -96,8 +171,8 @@ internal static class DualUpdateChecks
         await updates.Check(false, default);
         var dialog = new Dialog();
         var starts = new List<ProcessStartInfo>();
-        async Task Run(bool online = true, bool gameRunning = false, bool manualOnly = false) =>
-            await ExitUpdatePrompt.Run(updates, installedRoot, default, dialog, () => online, () => gameRunning, starts.Add, manualOnly);
+        async Task Run(bool online = true, bool gameRunning = false) =>
+            await ExitUpdatePrompt.Run(updates, installedRoot, default, dialog, () => online, () => gameRunning, starts.Add);
         await Run(online: false);
         await Run(gameRunning: true);
         updates.SetAutomatic(false);
@@ -118,16 +193,90 @@ internal static class DualUpdateChecks
             lite.SetExitReminder(true);
         }
         dialog.Choice = new(true, false);
-        await Run(manualOnly: true);
-        Assert(dialog.ManualPage == updates.CnbDownloadPage && fixture.Attempts.IsEmpty && starts.Count == 0,
-            "compatibility mode opens a release page without queuing an installer");
+        long tick = 0;
+        bool running = true;
+        var playing = ReleaseUpdates.StableGameCheck(() => running, clock: () => tick);
+        Assert(playing(), "playing blocks the queued installer");
+        running = false;
+        Assert(playing(), "a brief absence is not an exit");
+        tick = 9_999;
+        Assert(playing(), "the updater keeps the entire restart grace period");
+        running = true;
+        Assert(playing(), "a restart resets the grace period");
+        running = false;
+        tick = 10_000;
+        Assert(playing(), "grace starts again after a restart");
+        tick = 20_000;
+        Assert(!playing(), "ten seconds of stable absence releases the installer");
+
+        bool restarted = false;
+        dialog.OnAsk = () => restarted = true;
+        await ExitUpdatePrompt.Run(updates, installedRoot, default, dialog, () => true, () => restarted, starts.Add);
+        Assert(starts.Count == 0 && fixture.Attempts.IsEmpty, "restart during consent cancels without downloading");
+        dialog.OnAsk = null;
         clock = clock.AddMinutes(11);
         var before = fixture.GitHubChecks;
         await Run();
-        Assert(fixture.GitHubChecks == before + 1 && dialog.ShownVersion == "0.7.6.3" && dialog.Progress == 1 &&
-            starts.Count == 1 && starts[0].ArgumentList[0] == "--queued-update", "normal exit refreshes an older cache and only consent installs the prompted version");
+        Assert(fixture.GitHubChecks == before + 1 && dialog.ShownVersion == "0.7.6.3" && dialog.Failures == 0 &&
+            starts.Count == 1 && starts[0].ArgumentList[0] == "--queued-update" &&
+            !starts[0].UseShellExecute && starts[0].CreateNoWindow && string.IsNullOrEmpty(starts[0].Verb),
+            "consent only launches the verified background worker without a browser, wizard or elevation request");
         await Run();
         Assert(dialog.Questions == 3 && starts.Count == 1, "installer handoff suppresses additional prompts and launches");
+
+        foreach (bool lite in new[] { false, true }) {
+            var state = Path.Combine(root, "failure-" + lite);
+            Directory.CreateDirectory(state);
+            File.WriteAllText(Path.Combine(state, "install-manifest.json"), "{}");
+            var old = Path.Combine(state, ReleaseUpdates.InstallerStem(lite) + "-registered.exe");
+            File.WriteAllText(old, "MZ-registered");
+            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(old)));
+            using (var busy = new FileStream(old, FileMode.Open, FileAccess.Read, FileShare.None)) {
+                var waiting = ReleaseUpdates.OpenInstallerForVerification(old, default);
+                Assert(!waiting.IsCompleted, "short sharing violations on an installer are retried");
+                busy.Dispose();
+                await using var ready = await waiting;
+                Assert(ready.Length == 13, "retry opens the same package for verification");
+            }
+            using (var busy = new FileStream(old, FileMode.Open, FileAccess.Read, FileShare.None))
+            using (var cancel = new CancellationTokenSource()) {
+                var waiting = ReleaseUpdates.OpenInstallerForVerification(old, cancel.Token);
+                cancel.Cancel();
+                try { (await waiting).Dispose(); throw new Exception("lock retry ignored cancellation"); }
+                catch (OperationCanceledException) { Assert(true, "cancellation interrupts verification while a file is busy"); }
+            }
+            File.WriteAllText(Path.Combine(state, "installer-source.json"),
+                JsonSerializer.Serialize(new { path = old, sha256 = hash, buildId = "fixture" }));
+            var transport = new RoutingFixture(lite) { GitHubBroken = true, CnbBroken = true };
+            using var service = new ReleaseUpdates(state, lite ? "0.1.2" : "0.7.6.2", transport,
+                lite: lite, buildId: "fixture");
+            await service.Check(false, default);
+            var failures = new Dialog { Choice = new(true, false) };
+            var installs = new List<ProcessStartInfo>();
+            var recoveries = new List<ProcessStartInfo>();
+            async Task Attempt(bool inGame = false, bool online = true) =>
+                await ExitUpdatePrompt.Run(service, state, default, failures, () => online,
+                    () => inGame, installs.Add, recoveries.Add);
+            if (lite) {
+                service.QueueUpdate(state, default, () => true, installs.Add);
+                await service.WaitForQueuedHandoff().WaitAsync(TimeSpan.FromSeconds(10));
+                await Attempt(inGame: true);
+                Assert(failures.Failures == 0 && recoveries.Count == 0, "failed in-game download never interrupts play");
+            }
+            await Attempt(online: !lite);
+            Assert(failures.Questions == (lite ? 0 : 1) && failures.Failures == 1 && failures.Opened &&
+                installs.Count == 0 && recoveries.Count == 1 && recoveries[0].FileName == old &&
+                recoveries[0].ArgumentList.SequenceEqual(["--update-recovery"]),
+                "a failed transfer opens only the verified local recovery UI and reports the failure even offline");
+            File.AppendAllText(old, "changed");
+            Assert(!await service.TryOpenRecoveryInstaller(() => false, recoveries.Add, default) &&
+                recoveries.Count == 1, "a modified previous installer is never opened for recovery");
+            failures.Retry = true;
+            transport.GitHubBroken = false;
+            await Attempt();
+            Assert(!failures.Opened && failures.Failures == 2 && recoveries.Count == 1 && installs.Count == 1 &&
+                installs.Single().ArgumentList[0] == "--queued-update", "retry after a missing recovery EXE uses the confirmed version");
+        }
     }
 
     private static void Assert(bool pass, string description)
@@ -138,26 +287,26 @@ internal static class DualUpdateChecks
 
     private sealed class Dialog : IExitUpdateDialog
     {
-        public int Questions, Progress;
+        public int Questions, Failures;
+        public bool Opened, Retry;
+        public Action? OnAsk;
         public ExitUpdateChoice Choice = new(false, false);
-        public string? ShownVersion, ManualPage;
-
-        public Task<ExitUpdateChoice> Ask(UpdateStatus status, bool manualOnly, Func<bool> gameRunning, CancellationToken ct)
+        public string? ShownVersion;
+        public Task<ExitUpdateChoice> Ask(UpdateStatus status, Func<bool> gameRunning, CancellationToken ct)
         {
             Questions++;
             ShownVersion = status.Version;
+            OnAsk?.Invoke();
             return Task.FromResult(Choice);
         }
-        public async Task ShowProgress(Task handoff, Action cancel, CancellationToken ct)
+        public Task<bool> ShowFailure(string error, bool recoveryOpened, Func<bool> gameRunning, CancellationToken ct)
         {
-            Progress++;
-            await handoff;
-        }
-        public Task ShowFailure(string error, string quark, string baidu, CancellationToken ct) => throw new InvalidOperationException(error);
-        public Task OpenManual(string page, string alternate, CancellationToken ct)
-        {
-            ManualPage = page;
-            return Task.CompletedTask;
+            if (gameRunning() || string.IsNullOrWhiteSpace(error)) throw new InvalidOperationException("invalid error window");
+            Failures++;
+            Opened = recoveryOpened;
+            var retry = Retry;
+            Retry = false;
+            return Task.FromResult(retry);
         }
     }
 

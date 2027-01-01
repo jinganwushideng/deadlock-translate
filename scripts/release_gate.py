@@ -119,6 +119,7 @@ class Gate:
         self.logs = work/"logs"
         self.logs.mkdir()
         self.lock = threading.Lock()
+        self.compiler_lock = threading.Lock()
         self.data = dict(status="RUNNING", checks={}, liveGame=False)
         self.env = {k:v for k,v in os.environ.items() if not k.startswith("DLT_")}
         self.env.update(PYTHONUTF8="1",PYTHONDONTWRITEBYTECODE="1",DOTNET_CLI_TELEMETRY_OPTOUT="1",
@@ -389,9 +390,12 @@ class Gate:
         require(compiler.is_file() and (tools/"vpkeditcli.exe").is_file(),"缺少编译器或 VPKEdit")
         shutil.copytree(tools,root/"tools/vpkedit")
         initial = read(runtime/"build-info.json")
-        self.run(root,edition+"-vpk","powershell.exe","-NoProfile","-NonInteractive","-ExecutionPolicy",
-            "Bypass","-File",root/"scripts/build.ps1","-Compiler",compiler,"-CorePath",sdk/"core",
-            "-ModBinPath",sdk/"citadel/bin","-GamePath",GAME,"-ModOnly",*(["-Lite"] if lite else []),timeout=900)
+        # The two editions share the same Source 2 tool DLLs via junctions.
+        # Keep the other build and verification work parallel.
+        with self.compiler_lock:
+            self.run(root,edition+"-vpk","powershell.exe","-NoProfile","-NonInteractive","-ExecutionPolicy",
+                "Bypass","-File",root/"scripts/build.ps1","-Compiler",compiler,"-CorePath",sdk/"core",
+                "-ModBinPath",sdk/"citadel/bin","-GamePath",GAME,"-ModOnly",*(["-Lite"] if lite else []),timeout=900)
         require(initial==read(runtime/"build-info.json")==read(root/"build-info.json"),"资源和后台构建编号不一致")
         for name in ("terms.json","term-icons.json","hero-correction.json"):
             require(digest(root/"src/Bridge/data"/name)==digest(runtime/"data"/name),"编译时词库发生变化 "+name)
@@ -525,6 +529,8 @@ class Gate:
             sys.executable,"-B","tests/build-identity.test.py"))
         self.check("js-prerequisites",self.prerequisites)
         self.csharp()
+        self.check("installer-delta",lambda:self.run(self.root("Full"),"installer-delta",
+            sys.executable,"-B","tests/build-delta.test.py","tests/ReleaseUpdateTests/bin/Release/net10.0/ReleaseUpdateTests.dll"))
         self.javascript(live)
         observed = self.data["checks"]
         require(len([k for k in observed if k.startswith("cs-")])==len(self.data["projects"]), "C# 测试项目未全部执行")

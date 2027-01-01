@@ -24,19 +24,21 @@ public sealed partial class Wizard : Form {
     readonly DecisionRow restoreConflicts = new("restoreConflicts", "安装器曾停用且未被修改的冲突包", "不恢复", "恢复", true);
     readonly DecisionRow removeCertificate = new("removeCertificate", "本机证书信任（Windows 可能要求确认）", "保留", "移除", caution:true);
     readonly DecisionRow renew = new("renew", "续期或重建证书时将备份旧证书", "默认", "续期重建");
+    readonly SelectionList previousTranslator = new("previousTranslator") { AccessibleName = "备份并替换旧同频包" };
+    string previousTranslatorBackup = "";
     readonly SelectionList conflicts = new("conflict") { AccessibleName = "选择要停用的资源包" };
     readonly DecisionRow cleanHistory = new("cleanHistory", "升级后备份并清理旧版同频的 Steam 通信记录", "跳过", "备份清理");
     string historyResult="";
     bool OfferCleanup => !preview && Mode=="install" && Flag(plan,"installed") && LegacyHistory.Available;
     readonly DecisionRow repairMissing = new("repairMissing", "缺失或损坏的程序文件（保留自定义词库）", "不修复", "同意修复");
     readonly DecisionRow removeRuntime = new("removeRuntime", "同频后台与程序文件", "保留", "一起卸载", true, true);
-    readonly List<string> log=new();readonly string state=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate");
+    readonly List<string> log=new();readonly string state=InstallerCompletion.State;
     readonly string logFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DeadlockTranslate-Installer","installer.log");
     string completedRuntime="";
     readonly InstallerAudit audit;readonly ResumeState? resume;bool resumeApplied;
     readonly DecisionRow allowReadOnly = new("allowReadOnly", "临时解除 gameinfo.gi 只读属性，操作后恢复", "不允许", "允许");
     readonly DecisionRow repairGameVpk = new("repairGameVpk", "恢复翻译包或修复改名关联，保留其他 Mod", "不修复", "同意修复");
-    public Wizard(bool preview=false,ResumeState? resume=null,bool maintenance=false,string[]? steamIds=null,QueuedInstallRequest? queuedUpdate=null){
+    public Wizard(bool preview=false,ResumeState? resume=null,bool maintenance=false,string[]? steamIds=null,string? updateFailure=null,bool updateRecovery=false){
         this.preview=preview;
         audit=new InstallerAudit(persist:!preview);
         this.resume=resume;
@@ -69,9 +71,13 @@ public sealed partial class Wizard : Form {
         Disposed+=(_,_)=>{mode.Dispose();StopFirstSetup();package.Dispose();releaseUpdates.Dispose();};
         Draw();
         if(!preview)Shown+=async(_,_)=>{
+            if(updateFailure!=null){
+                Log("自动更新未完成。"+updateFailure);
+                MessageBox.Show(this,updateFailure+Environment.NewLine+Environment.NewLine+"请在安装器中检查后继续。","同频 · 自动更新未完成",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            }
             await Prepare();
             if(!ready||closeAfterWork)return;
-            if(queuedUpdate!=null)await ApplyQueuedUpdate(queuedUpdate);
+            if(updateRecovery)ShowUpdates(this);
             else if(steamOnly){step=1;Draw();}
             else if(maintenance)await ShowHealth();
         };
@@ -100,6 +106,12 @@ public sealed partial class Wizard : Form {
         if(step==2){
             if(Flag(plan,"blocked")||Flag(plan,"gameRunning")){step=1;Draw();return;}
             if(Flag(plan,"needsReadOnlyConsent")&&!allowReadOnly.Checked){MessageBox.Show("游戏配置为只读，请确认检查页的临时解除只读选项，或自行处理后重新检测。",Text);return;}
+            if(previousTranslator.Count>0 && !previousTranslator.AnySelected){
+                Log("已保留旧包。要继续安装，请勾选“备份并替换旧同频包”，或移走旧包后重新检查。");
+                content.ScrollControlIntoView(previousTranslator);
+                previousTranslator.Controls[0].Focus();
+                return;
+            }
             var selected=conflicts.Selected.Cast<Conflict>().ToArray();if((Mode=="install"||Flag(plan,"fullRepair"))&&conflicts.Values.Cast<Conflict>().Any(c=>c.Kind=="exact"&&!selected.Contains(c))){MessageBox.Show("检测到与翻译资源重叠的资源包。请选择要停用的具体包，或返回处理；不会自动覆盖整包。",Text);return;}
             if((Mode=="install"||Flag(plan,"fullRepair"))&&conflicts.Values.Cast<Conflict>().Any(c=>c.Kind=="related")&&!related.Checked){MessageBox.Show("请确认相关聊天/HUD Mod 的共存选项，或先处理这些 Mod。",Text);return;}
             if((Mode=="install"||Flag(plan,"fullRepair"))&&Flag(plan,"needsRepair")&&!repairMissing.Checked){MessageBox.Show("请确认修复缺失程序文件，或返回选择正确的旧程序目录。",Text);return;}
@@ -109,6 +121,9 @@ public sealed partial class Wizard : Form {
             bool cleanAfterUpgrade=OfferCleanup && cleanHistory.Checked;
             historyResult="";
             reviewed=Request("apply");BindReviewedRuntime(reviewed);reviewed["reviewedRecordHash"]=Str(plan,"recordHash");reviewed["reviewFingerprint"]=Str(plan,"reviewFingerprint");reviewed["repairMissing"]=Flag(plan,"needsRepair")&&repairMissing.Checked;reviewed["repairGameVpk"]=Flag(plan,"needsGameRepair")&&repairGameVpk.Checked;reviewed["recoveryTarget"]=Str(Field(plan,"gameVpk"),"target");reviewed["disable"]=selected.Select(c=>new{file=c.File,hash=c.Hash}).ToArray();
+            previousTranslatorBackup="";
+            if(previousTranslator.Selected.SingleOrDefault() is PreviousTranslator old)
+                reviewed["replaceTranslator"]=new{file=old.File,hash=old.Hash};
             if (!Flag(Field(plan,"externalChat"),"enabled") || (Mode!="install" && !Flag(plan,"fullRepair"))) reviewed.Remove("preferTongpinChat");
             reviewed["offerFirstSetup"]=Flag(plan,"firstSetup");
             step=3;Draw();
@@ -128,14 +143,13 @@ public sealed partial class Wizard : Form {
                 }
                 if(!result.HasValue){step=2;return;}
                 var outcome=result.Value;
+                if(reviewed.ContainsKey("replaceTranslator") && Flag(outcome,"coreDone"))previousTranslatorBackup=Str(outcome,"backup");
                 completedRuntime=Str(outcome,"runtime");completionNotes=!Flag(outcome,"complete");
                 foreach(var w in Items(Field(outcome,"warnings")))Log(w.GetString()!);
                 foreach(var f in Items(Field(outcome,"failures")))Log(new InstallStepException(f).Message);
                 LogSkippedSteamAccounts(Field(outcome,"steamAccounts"));Log("核心操作已完成。");
-                if(Mode!="uninstall"){
-                    try{await Task.Run(SaveInstallerSource);}
-                    catch(Exception e){audit.Record("installer-source-unavailable",new{type=e.GetType().Name});}
-                }
+                if(Mode!="uninstall" && Flag(outcome,"coreDone"))
+                    await InstallerCompletion.Remember(state, audit, releaseUpdates, outcome, Mode=="install" || Flag(plan,"fullRepair"));
                 if(cleanAfterUpgrade && Flag(outcome,"coreDone")){
                     try{historyResult=await Task.Run(()=>LegacyHistory.Run(Log,operationCancellation!.Token));}
                     catch(Exception){historyResult="已跳过旧通信记录清理，核心升级已完成。";}
@@ -233,5 +247,6 @@ public sealed partial class Wizard : Form {
         catch(Exception e){if(file!=null&&File.Exists(file))File.Delete(file);Log("管理员重开失败："+e.Message);}
     }
     record Account(string Id,bool Active,string Name=""){public override string ToString()=>(Name.Length>0?Name+" · ":"")+Id+(Active?"（当前登录）":"（已保存账号）");}
+    record PreviousTranslator(string File,string Hash){public override string ToString()=>"备份并替换旧同频包 · "+File;}
     record Conflict(string File,string Hash,string Kind,string Resources){public override string ToString()=>File+" · "+(Kind=="exact"?"资源重叠":Kind=="related"?"相关聊天/HUD":"未读取，保留")+" · "+Resources;}
 }

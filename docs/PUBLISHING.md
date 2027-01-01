@@ -1,4 +1,24 @@
-# 发布到 GitHub
+# 发布到 GitHub 和 CNB
+
+## 生成增补包
+
+先冻结上一版和本版同一发行类型的正式安装器。两个 EXE 旁都应有同名的 `.exe.sha256`，内容为校验值和完整文件名。以下变量分别指向旧 EXE、新 EXE 和本版待上传附件目录。
+
+```powershell
+python -B scripts/build_delta.py --base $OldSetup --target $NewSetup --out $Assets
+```
+
+Full 用 `DeadlockTranslate-Setup-旧版本-to-新版本.dltpatch`，Lite 用 `DeadlockTranslate-Lite-Setup-旧版本-to-新版本.dltpatch`。将生成的文件及同名 `.sha256` 和完整安装器、安装器校验文件一起发布到 GitHub 与 CNB 对应标签，两个站点使用同一份文件。原有全量附件保留。增补包超过完整包的 80% 时会跳过。没有可信基准时仅发完整包。旧客户端首次升级会下载完整包。
+
+客户端仅在用户确认更新后才请求匹配当前版和目标版的增补包。它会验证基准、增补包和目标 EXE，按版别隔离，在临时文件中还原，完成后再进入原安装流程。完整包校验值冲突时停止更新。增补包失败会回退完整包，用户取消时不会回退。仍需预留完整安装器及安装时解压所需的磁盘空间。
+
+打包运行程序与语音程序时，按文件内容选择压缩重启点以保留未改动的压缩数据。仍为标准 ZIP DEFLATE，完整安装器、便携 ZIP 和现有校验方式均保持兼容。发布前运行 `tests/build-delta.test.py` 核对解压和增补效果。
+
+可用以下命令离线核对增补包。测试会禁止下载完整包，使用本地文件模拟双站响应，校验最终产物，不运行安装器。
+
+```powershell
+dotnet run --project tests/ReleaseUpdateTests -c Release -- --replay-delta $OldSetup $NewSetup $Patch
+```
 
 ## 应上传哪个目录
 

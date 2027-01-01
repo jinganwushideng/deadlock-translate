@@ -32,7 +32,7 @@ function drawDisplayPreview() {
             var title = $.CreatePanel('Label', card, 'DltPreviewTitle' + i), label = $.CreatePanel('Label', card, 'DltPreviewText' + i);
             title.html = label.html = false; title.hittest = label.hittest = false;
             feedStyle(title, { color: '#c7ae80', fontSize: '13px', width: '100%', textOverflow: 'ellipsis' });
-            feedStyle(label, { color: '#f0e5d0', width: '100%', maxHeight: '70px', whiteSpace: 'normal', textOverflow: 'shrink' });
+            feedStyle(label, { color: '#f0e5d0', width: '100%', maxHeight: '70px', whiteSpace: 'normal' });
             root.samples.push({ panel: card, title: title, text: label });
         }
     }

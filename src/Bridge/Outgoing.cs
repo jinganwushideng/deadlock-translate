@@ -8,7 +8,7 @@ public record OutgoingPartAck(string Id,int Part);
 public record OutgoingStatus(long Seq,string Id,int Part,string State,string Channel,long At,string? Reason=null);
 public record OutgoingPartStatus(int Part,string State="pending",long? SubmittedAt=null,long? ObservedAt=null,string? Reason=null);
 public record OutgoingRefusal(string Id,string Reason);
-public sealed record OutgoingDiagnostics(string State,string? FailureCode,string? RefusalCode,string? NetworkError=null,int? SocketError=null);
+public sealed record OutgoingDiagnostics(string State,string? FailureCode,string? RefusalCode,string? NetworkError=null,int? SocketError=null,string? Provider=null);
 public record OutgoingView(string Id,string Original,string English,string Channel,string State,string? Error,string DisplayMode="translation",string SendText="",string TargetLanguage="en",string TargetLanguageName="英语",int PartIndex=0,int PartCount=1,bool IsPreset=false,bool IsRetry=false) {
     // English remains on the wire for older clients; new settings render the language-neutral field.
     public string Translation=>English;
@@ -33,6 +33,7 @@ public sealed class OutgoingJob(OutgoingInput input,CancellationToken token,Sett
     public Dictionary<(int Part,string Kind),long> StatusSequences=[];
     public bool AwaitingNativeClose=input.HoldForInput;
     public HashSet<int> RetriedParts=[];
+    public string? FailureProvider;
     public LogReason FailureReason;
     public string? RefusalCode;
     public bool TranslateVoice, VoiceRetried;
@@ -61,7 +62,7 @@ public sealed class OutgoingService : IAsyncDisposable {
         rosterTranslator=translator;
     private void UpdateLimit()=>slots.SetLimit(config.Current.OutgoingConcurrency);
     private void Audit(OutgoingJob job,LogKind kind,LogReason reason=LogReason.None){if(kind==LogKind.SendFailed)job.FailureReason=reason;log?.Record("sending",kind,new(Reason:reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Stage:job.View.State,Channel:job.Input.Channel,ElapsedMs:clock()-job.Created,SendLength:SendLengthEvidence.For(job.View)));}
-    public OutgoingDiagnostics Diagnostics {get{lock(gate){ExpireLocked();var latest=jobs.Values.MaxBy(j=>j.Sequence);return latest==null?new("idle",null,null):new(latest.View.State,latest.View.State=="failed"?latest.FailureReason.ToString():null,latest.RefusalCode,latest.View.State=="failed"?latest.NetworkError:null,latest.View.State=="failed"?latest.SocketError:null);}}}
+    public OutgoingDiagnostics Diagnostics {get{lock(gate){ExpireLocked();var latest=jobs.Values.MaxBy(j=>j.Sequence);return latest==null?new("idle",null,null):new(latest.View.State,latest.View.State=="failed"?latest.FailureReason.ToString():null,latest.RefusalCode,latest.View.State=="failed"?latest.NetworkError:null,latest.View.State=="failed"?latest.SocketError:null,latest.View.State=="failed"?latest.FailureProvider:null);}}}
     public OutgoingView[] Recent {get{lock(gate){ExpireLocked();return OrderedViews().ToArray();}}}
     public object Stats {get{lock(gate)return new{pending=jobs.Values.Count(j=>j.View.State is not ("failed" or "submitted")),limit=config.Current.OutgoingQueueLimit,workers=slots.Stats};}}
     public string? ReuseIncoming(string owner,Incoming input,Settings settings){
@@ -338,6 +339,7 @@ public sealed class OutgoingService : IAsyncDisposable {
             ct.Token.ThrowIfCancellationRequested();
             lock(gate){if(job.View.State=="failed")continue;job.View=job.View with{State="translating"};}Audit(job,LogKind.SendPhase);
             var (currentSettings,currentRevision)=config.Snapshot();
+            if(job.View.IsVoice)settings=settings with{MyMemoryChat=false};
             if(job.View.IsVoice||!currentSettings.HeroNameCorrection)settings=settings with{HeroNameCorrection=false};
             var packetChat=settings.HeroNameCorrection&&job.RosterSettingsRevision==currentRevision?job.PacketChat:null;
             job.PacketChat=null;
@@ -360,7 +362,9 @@ public sealed class OutgoingService : IAsyncDisposable {
                 else english=(packetChat!=null||job.Input.TermSelection!=null)&&rosterTranslator!=null
                     ?await rosterTranslator.TranslateOutgoing(job.Input.Text,job.Context,settings,localChat,ct.Token,packetChat,job.Input.TermSelection)
                     :translateContext==null?await translate(job.Input.Text,settings,localChat,ct.Token):await translateContext(job.Input.Text,job.Context,settings,localChat,ct.Token);}
-            catch when(!ct.IsCancellationRequested && ((useCli && settings.CodexFallbackLlm) || (!config.ApiOnly && !settings.ModelOnly && !localChat && settings.OutgoingFallbackFast))){
+            catch when(!ct.IsCancellationRequested && (useCli ? settings.CodexFallbackLlm :
+                !config.ApiOnly && !settings.ModelOnly && !localChat && settings.OutgoingFallbackFast &&
+                (settings.OutgoingMode=="quality" || settings.OutgoingMode=="auto" && config.Secret("llm").Length>0))){
                 // Codex falls back to the configured large model only when the explicit switch is enabled.
                 var cliFallback=useCli&&settings.CodexFallbackLlm;
                 var allowFast=cliFallback?false:!config.ApiOnly && !settings.ModelOnly;
@@ -376,7 +380,7 @@ public sealed class OutgoingService : IAsyncDisposable {
         }catch(OperationCanceledException){if(!job.Token.IsCancellationRequested){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error="发送翻译超时，原文保留在设置页"};Audit(job,LogKind.SendFailed,LogReason.Timeout);}continue;}
         catch(TranslationOutputException ex){if(!job.Token.IsCancellationRequested){lock(gate)if(job.View.State!="failed"){job.View=job.View with{State="failed",Error=ex.Message};job.FailureReason=ex.Reason;}log?.Record("sending",LogKind.SendFailed,new(Reason:ex.Reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Provider:"quality",Stage:"llm-output",FailureType:nameof(TranslationOutputException)));}continue;}
         catch(InvalidOperationException ex){if(!job.Token.IsCancellationRequested){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error=ex.Message};Audit(job,LogKind.SendFailed,LogReason.Other);}continue;}
-        catch(HttpRequestException ex){if(!job.Token.IsCancellationRequested){var providerFailure=ex as ProviderRequestException;var networkFailure=ex as ProviderNetworkException;var diagnosis=ApiConfigurationDiagnostics.NetworkFailure(ex);var reason=providerFailure?.Reason??(ex.StatusCode==System.Net.HttpStatusCode.TooManyRequests?LogReason.RateLimit:ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden?LogReason.Unauthorized:diagnosis.Reason);lock(gate)if(job.View.State!="failed"){job.NetworkError=ProviderNetworkFailure.Code(ex);job.SocketError=(int?)ProviderNetworkFailure.SocketCode(ex);job.View=job.View with{State="failed",Error=providerFailure?.Message??(networkFailure!=null?networkFailure.Message:diagnosis.Title+"："+diagnosis.Detail+" "+string.Join(" ",diagnosis.Steps))+" 原文已保留。"};job.FailureReason=reason;}log?.Record("sending",LogKind.SendFailed,new(Reason:reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Provider:networkFailure!=null||providerFailure?.Provider=="llm"?"quality":providerFailure?.Provider,Stage:networkFailure?.Stage??providerFailure?.Stage,HttpStatus:(int?)ex.StatusCode,FailureType:ex.GetType().Name,NetworkError:ProviderNetworkFailure.Code(ex),SocketError:(int?)ProviderNetworkFailure.SocketCode(ex),ElapsedMs:clock()-job.Created));}continue;}
+        catch(HttpRequestException ex){if(!job.Token.IsCancellationRequested){var providerFailure=ex as ProviderRequestException;var networkFailure=ex as ProviderNetworkException;var diagnosis=ApiConfigurationDiagnostics.NetworkFailure(ex);var reason=providerFailure?.Reason??(ex.StatusCode==System.Net.HttpStatusCode.TooManyRequests?LogReason.RateLimit:ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden?LogReason.Unauthorized:diagnosis.Reason);lock(gate)if(job.View.State!="failed"){job.FailureProvider=providerFailure?.Provider;job.NetworkError=ProviderNetworkFailure.Code(ex);job.SocketError=(int?)ProviderNetworkFailure.SocketCode(ex);job.View=job.View with{State="failed",Error=providerFailure?.Message??(networkFailure!=null?networkFailure.Message:diagnosis.Title+"："+diagnosis.Detail+" "+string.Join(" ",diagnosis.Steps))+" 原文已保留。"};job.FailureReason=reason;}log?.Record("sending",LogKind.SendFailed,new(Reason:reason,Token:DiagnosticLog.Token(sessionId,job.Input.Id),Provider:networkFailure!=null||providerFailure?.Provider=="llm"?"quality":providerFailure?.Provider,Stage:networkFailure?.Stage??providerFailure?.Stage,HttpStatus:(int?)ex.StatusCode,FailureType:ex.GetType().Name,NetworkError:ProviderNetworkFailure.Code(ex),SocketError:(int?)ProviderNetworkFailure.SocketCode(ex),ElapsedMs:clock()-job.Created));}continue;}
         catch{if(!job.Token.IsCancellationRequested){lock(gate)if(job.View.State!="failed")job.View=job.View with{State="failed",Error="发送翻译失败，原文保留在设置页"};Audit(job,LogKind.SendFailed,LogReason.Other);}continue;}
         if(job.Token.IsCancellationRequested)continue;
         string clean;

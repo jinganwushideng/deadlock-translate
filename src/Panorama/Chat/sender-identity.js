@@ -70,6 +70,7 @@ function hideOwnRecord(record, quiet) {
         if (view.kind === 'hud') clearNativeHudLabel(row.__dltLabel);
         else if (valid(row.__dltLabel) && has(row.__dltLabel, 'DltTranslation')) {
             row.__dltLabel.text = ''; row.__dltLabel.visible = false;
+            if (valid(row.__dltBox)) row.__dltBox.visible = false;
         }
     }
     // Keep an already active card's deadline. Never replay hidden backlog

@@ -10,11 +10,14 @@ if (args is ["--unified-log-fixture", var unifiedFixtureRoot])
 var root=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../"));var temp=Path.Combine(root,"artifacts","gui-package-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temp);int passed=0;
 void Check(bool v,string n){if(!v)throw new Exception(n);passed++;Console.WriteLine("PASS "+n);}
 HistoryFixture.Run(temp,Check);
+UnifiedLogFixture.Run(Path.Combine(temp,"unified"));
 var history=ReleaseHistory.Load();
 var lite = DeadlockTranslate.BuildInfo.IsLite;
 Check(history.Current.Version==InstallerVersion.Current,"embedded release notes select current installer version");
 var queuedArgs = new[] { "--queued-update", "0.0.0", new string('a', 64), "1234" };
 Check(QueuedInstallRequest.Parse(queuedArgs,0).BackendPid==1234,"installer recognizes a newer queued update and its backend process");
+await QueuedUpdateFixture.Run(Check);
+await QueuedUpdateFixture.Cleanup(temp,Check);
 queuedArgs[1]=InstallerVersion.Current;
 try { QueuedInstallRequest.Parse(queuedArgs,0); throw new InvalidOperationException("same-version queued update accepted"); }
 catch(ArgumentException) { Console.WriteLine("PASS same-version queued launch is rejected"); }
@@ -149,7 +152,7 @@ using (var fixture = new Package()) {
     var fixtureAudit=new InstallerAudit(temp);
     async Task Expect<T>(string body,string code) where T : Exception {
         File.WriteAllText(script,"param($RequestFile,$ResultFile)\r\n"+body);
-        var runner=new Runner(fixture,_=>{},fixtureAudit,readTimeoutMilliseconds:typeof(T)==typeof(TimeoutException)?750:60_000);
+        var runner=new Runner(fixture,_=>{},fixtureAudit,readTimeoutMilliseconds:typeof(T)==typeof(TimeoutException)?3000:60_000);
         bool failed=false;
         try { await runner.Run(new(){["action"]="inspect"}); }
         catch (T) { failed=true; }
@@ -157,13 +160,25 @@ using (var fixture = new Package()) {
     }
     await Expect<IOException>("exit 37","step-missing-result");
     await Expect<IOException>("[IO.File]::WriteAllText($ResultFile,'{')","step-invalid-result");
-    await Expect<TimeoutException>("Start-Sleep -Seconds 20","step-timeout");
+    // The older, shared trace must not be replayed on this run or the next run.
+    var prior = Path.Combine(fixture.Root,"operations.jsonl");
+    File.WriteAllText(prior,"""{"stage":"child-process","childProcess":{"script":"Update-Mod.ps1","stage":"core-update-preflight","outcome":"complete","exitCode":0}}""");
+    await Expect<TimeoutException>("""
+        $trace=$ResultFile.Replace('-result.json','-operations.jsonl')
+        [IO.File]::WriteAllText($trace,'{"stage":"child-process","childProcess":{"script":"Configure-Steam.ps1","stage":"steam-uninstall-preview","outcome":"child-reported-failure","failureCode":"steam-no-game-record","exitCode":1}}')
+        Start-Sleep -Seconds 20
+        ""","step-timeout");
+    await Expect<IOException>("exit 38","step-missing-result");
+    var projected=DeadlockTranslate.SupplementalLogs.InstallerSession(fixtureAudit.Export());
+    Check(projected.Split("child-process").Length==2 && projected.Contains("steam-no-game-record") &&
+        !projected.Contains("core-update-preflight") && File.Exists(prior) && !Directory.EnumerateFiles(fixture.Root,"*-operations.jsonl").Any(),
+        "timed out worker trace is consumed once and isolated from the previous request");
 }
 File.WriteAllText(Path.Combine(root,"artifacts","gui-package-tests.json"),JsonSerializer.Serialize(new{passed,realInstallation=false,certificateTrustChanged=false}));
 Exception? uiError=null;
 var uiThread=new Thread(()=>{
  try{
-  ReviewRefreshFixture.Run(Check);
+  ReviewRefreshFixture.Run(Check,temp);
   using var wizard=new Wizard(preview:true);var preview=Path.Combine(temp,"installer-ui.png");wizard.SavePreview(preview);
   using var layout=JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(preview,"layout.json")));
   Check(layout.RootElement.GetProperty("row").GetProperty("Height").GetInt32()>0,"input rows retain height after responsive layout");

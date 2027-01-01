@@ -5,7 +5,6 @@ using System.Text.Json;
 
 namespace DeadlockTranslate;
 
-internal sealed record SetupSource(string Path, string Sha256, string BuildId);
 internal sealed record SteamAccountSelection(string[]? AccountIds);
 
 internal sealed class MaintenanceInspection(string state, string runtime, int port)

@@ -47,12 +47,12 @@ function Get-DltReinstallPlan([string]$Game,[string]$Runtime,[string]$Mode) {
             $identity='verified-runtime'
         }catch{if($_.Exception.Data.Contains('dltFault')){throw}}
     }
-    if($record){return @{kind='reinstall-in-place';originalRuntime=$runtimeFull;runtime=$runtimeFull;identity=$identity;message='安装记录缺失，已确认原程序目录；将备份旧文件、重建记录并成套重装，保留个人数据';record=$record}}
-    if(-not $nonempty -or $Mode -eq 'uninstall'){return @{kind='fresh';originalRuntime=$runtimeFull;runtime=$runtimeFull;identity=if($nonempty){'unrecognized'}else{'empty'};message='安装记录不存在，按首次安装恢复完整程序与游戏 VPK';record=$null}}
+    if($record){return @{kind='reinstall-in-place';originalRuntime=$runtimeFull;runtime=$runtimeFull;identity=$identity;message='已确认原程序目录。确认后将备份原程序文件，在原位置重新安装。';record=$record}}
+    if(-not $nonempty -or $Mode -eq 'uninstall'){return @{kind='fresh';originalRuntime=$runtimeFull;runtime=$runtimeFull;identity=if($nonempty){'unrecognized'}else{'empty'};message='确认后将重新安装程序和游戏资源包。';record=$null}}
     $parent=Join-Path $env:LOCALAPPDATA 'Programs';$target=$null
     foreach($n in 1..100){$candidate=Join-Path $parent ('DeadlockTranslate-Reinstall-'+$n);Assert-DltNoLinks $candidate;if(-not(Test-Path -LiteralPath $candidate)){$target=$candidate;break}}
     if(-not $target){Throw-DltFault 'reinstall-path-unavailable' 'reinstall-preflight' $parent '无法找到可用的空程序目录。' '请选择其他空目录，原残留文件和个人数据保持原样。'}
-    return @{kind='fresh-directory';originalRuntime=$runtimeFull;runtime=$target;identity=$identity;message='安装记录缺失且残留目录不能确认归属；保留该目录，改用新的空目录安装，保留个人设置并更新 Steam 启动路径';record=$null}
+    return @{kind='fresh-directory';originalRuntime=$runtimeFull;runtime=$target;identity=$identity;message='无法确认原目录中文件的归属。安装器会保留原目录，改用新的空目录安装。请核对 Steam 启动项。';record=$null}
 }
 function Get-DltRecordedGame($Record) {
     if(-not $Record -or $Record.vpkHash -notmatch '^[a-fA-F0-9]{64}$' -or -not [IO.Path]::IsPathRooted($Record.target)){Throw-DltFault 'record-invalid' 'record-preflight' '' '安装记录无法确认游戏位置。' '选择安装或修复，安装器会备份无效记录并恢复程序。'}
@@ -169,21 +169,48 @@ function Test-DltVpkPairing([string]$Vpk,[string]$PairFile) {
     if($keys.Count -eq 0){return $null};if($keys.Count -ne 1){return $false}
     return $keys[0] -ceq ([IO.File]::ReadAllText($PairFile)).Trim()
 }
-function Get-DltVpkResources([string]$Path) {
+function Get-DltVpkResources([string]$Path,[switch]$Standalone) {
     Assert-DltNoLinks $Path;$reader=[IO.BinaryReader]::new([IO.File]::OpenRead($Path))
     try{
         if($reader.ReadUInt32() -ne 0x55AA1234){throw 'Invalid VPK signature'}
-        $version=$reader.ReadUInt32();$size=$reader.ReadUInt32();if($version -eq 2){$null=$reader.BaseStream.Seek(16,1)}elseif($version -ne 1){throw 'Invalid VPK version'}
+        $version=$reader.ReadUInt32();$size=$reader.ReadUInt32()
+        $dataSize=$reader.BaseStream.Length-12-$size
+        if($version -eq 2){
+            $dataSize=[long]$reader.ReadUInt32()
+            $total=28L+$size+$dataSize+$reader.ReadUInt32()+$reader.ReadUInt32()+$reader.ReadUInt32()
+            if($Standalone -and $total -ne $reader.BaseStream.Length){throw 'Invalid VPK section sizes'}
+        }elseif($version -ne 1){throw 'Invalid VPK version'}
+        $dataEnd=0L
         if($size -gt 4194304 -or $reader.BaseStream.Position+$size -gt $reader.BaseStream.Length){throw 'Invalid VPK tree'};$end=$reader.BaseStream.Position+$size
         function ReadString {
             $bytes=[Collections.Generic.List[byte]]::new();while($reader.BaseStream.Position -lt $end){$b=$reader.ReadByte();if($b -eq 0){return [Text.Encoding]::UTF8.GetString($bytes.ToArray())};$bytes.Add($b);if($bytes.Count -gt 1024){throw 'Invalid VPK string'}};throw 'Unterminated VPK tree'
         }
         # A valid Source 2 tree may end exactly at the final empty directory string.
         while($reader.BaseStream.Position -lt $end -and ($extension=ReadString) -ne ''){while($reader.BaseStream.Position -lt $end -and ($directory=ReadString) -ne ''){while($reader.BaseStream.Position -lt $end -and ($name=ReadString) -ne ''){
-            $null=$reader.ReadUInt32();$preload=$reader.ReadUInt16();$null=$reader.BaseStream.Seek(12+$preload,1);if($reader.BaseStream.Position -gt $end){throw 'Truncated VPK entry'}
+            $null=$reader.ReadUInt32();$preload=$reader.ReadUInt16()
+            if($Standalone){
+                $index=$reader.ReadUInt16();$offset=[long]$reader.ReadUInt32();$length=[long]$reader.ReadUInt32()
+                if($reader.ReadUInt16() -ne 0xffff -or $index -ne 0x7fff -or $offset+$length -gt $dataSize -or
+                   $length+$preload -eq 0){throw 'Not a self-contained VPK entry'}
+                $dataEnd=[Math]::Max($dataEnd,$offset+$length)
+            }else{$null=$reader.BaseStream.Seek(12,1)}
+            $null=$reader.BaseStream.Seek($preload,1);if($reader.BaseStream.Position -gt $end){throw 'Truncated VPK entry'}
             "$directory/$name.$extension"
         }}}
+        if($Standalone -and ($reader.BaseStream.Position -ne $end -or $dataEnd -ne $dataSize -or $name -ne '' -or $directory -ne '')){
+            throw 'Unexpected VPK data or missing tree terminator'
+        }
     }finally{$reader.Dispose()}
+}
+function Test-DltStandaloneTranslator([string]$Path,[string]$ExpectedHash) {
+    # An exact resource roster is a hint for the interactive review, never proof of ownership.
+    Assert-DltNoLinks $Path
+    $stream=[IO.File]::OpenRead($Path)
+    try{
+        if($stream.Length -gt 16777216 -or (Get-DltHash $Path) -cne $ExpectedHash){return $false}
+        $resources=@(Get-DltVpkResources $Path -Standalone)
+        return Test-DltIndependentResources $resources
+    }catch{return $false}finally{$stream.Dispose()}
 }
 function Assert-DltRecoveryConflicts([string]$Addons,[string]$PackageVpk,[string]$OwnedPath) {
     $own=@(Get-DltVpkResources $PackageVpk)

@@ -35,16 +35,24 @@ async function flushSettings(force:boolean):Promise<void>{
  if(saveInFlight){await saveInFlight;if(force&&settingsEpoch>savedSettingsEpoch)return flushSettings(true);return;}
  let value:Record<string,any>;try{value=readSettingsDraft();}catch(e){saveFailed=true;setSaveStatus('填写有误 · 修改已保留',true);notice((e as Error).message,true);throw e;}
  if(!changedDraft(value)){savedSettingsEpoch=settingsEpoch;setSaveStatus('所有更改已保存');return;}
- const epoch=settingsEpoch,keys={azure:$<HTMLInputElement>('azureKey').value,llm:$<HTMLInputElement>('llmKey').value},clear={azure:clearAzure,llm:clearLlm};let success=false;
+ const epoch=settingsEpoch,keys={azure:$<HTMLInputElement>('azureKey').value,llm:$<HTMLInputElement>('llmKey').value},clear={azure:clearAzure,llm:clearLlm};
  saveInFlight=(async()=>{
   setSaveStatus('正在自动保存…');
   try{const data=await api('config','PUT',value);settingsRevision=typeof data.revision==='string'?data.revision:null;lastPublicConfig=data;
    if($<HTMLInputElement>('azureKey').value===keys.azure){$<HTMLInputElement>('azureKey').value='';if(clearAzure===clear.azure)clearAzure=false;}
    if($<HTMLInputElement>('llmKey').value===keys.llm){$<HTMLInputElement>('llmKey').value='';if(clearLlm===clear.llm)clearLlm=false;}
    if(epoch===settingsEpoch)loadFields(data);else{current={...current,...data.settings};savedSettings=clone(current);}
-   savedSettingsEpoch=epoch;saveFailed=false;success=true;setSaveStatus(epoch===settingsEpoch?'所有更改已保存':'继续保存后续修改…');
-  }catch(e){saveFailed=true;if(e instanceof ApiError&&e.status===409&&e.data?.current)showConflict(e.data);setSaveStatus(conflictPublic?'配置冲突 · 修改已保留':'保存失败 · 修改已保留',true);notice((e as Error).message,true);throw e;}
- })().finally(()=>{saveInFlight=null;if(success&&settingsEpoch>savedSettingsEpoch)scheduleAutoSave();if(settingsInitialized)publishSettingsState('ready');});
+   savedSettingsEpoch=epoch;saveFailed=false;setSaveStatus(epoch===settingsEpoch?'所有更改已保存':'继续保存后续修改…');
+  }catch(e){
+   // A rejected older draft must not block a correction typed while the PUT was pending.
+   // Still reject the caller so close/reload and test actions cannot use stale settings.
+   if(e instanceof ApiError && e.status===400 && epoch!==settingsEpoch && !conflictPublic){
+    saveFailed=false;
+    setSaveStatus('有新修改，等待自动保存');
+    throw new Error('已保留新修改，请等待保存完成。');
+   }
+   saveFailed=true;if(e instanceof ApiError&&e.status===409&&e.data?.current)showConflict(e.data);setSaveStatus(conflictPublic?'配置冲突 · 修改已保留':'保存失败 · 修改已保留',true);notice((e as Error).message,true);throw e;}
+ })().finally(()=>{saveInFlight=null;if(!saveFailed&&settingsEpoch>savedSettingsEpoch)scheduleAutoSave();if(settingsInitialized)publishSettingsState('ready');});
  return saveInFlight;
 }
 function save(){return flushSettings(true);}

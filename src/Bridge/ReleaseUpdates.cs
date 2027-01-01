@@ -23,10 +23,10 @@ internal sealed record UpdateStatus(string CurrentVersion, bool Available, strin
     DateTimeOffset? LastChecked, DateTimeOffset? RetryAt, string? CheckError, string Download, long Downloaded, string? DownloadError, bool Automatic,
     UpdateMirrors? Mirrors, string? MirrorVersion, bool MirrorAvailable, string? PublishedVersion = null,
     QueuedUpdateStatus? Queue = null, string? DownloadSource = null, string? ReleaseSource = null,
-    bool ExitReminderEnabled = true);
+    bool ExitReminderEnabled = true, string? DownloadKind = null, long TransferSize = 0);
 internal sealed record QueuedUpdateStatus(string State, string? Version = null, string? Error = null);
 
-internal sealed class ReleaseUpdates : IDisposable
+internal sealed partial class ReleaseUpdates : IDisposable
 {
     internal const long MaxInstallerBytes = 512L * 1024 * 1024;
     private const string Repository = "jinganwushideng/deadlock-translate";
@@ -58,6 +58,8 @@ internal sealed class ReleaseUpdates : IDisposable
     private readonly string root;
     private readonly string reminderRoot;
     private readonly string current;
+    private readonly string? buildId;
+    private readonly string? installerPath;
     private readonly HttpClient http;
     private readonly Func<DateTimeOffset> now;
     private readonly object gate = new();
@@ -70,19 +72,27 @@ internal sealed class ReleaseUpdates : IDisposable
     private string? downloadError;
     private long downloaded;
     private string? downloadVersion;
+    // A queued launch needs the digest obtained from a publisher in this download,
+    // even if the package and its local checksum were both already on disk.
+    private string? verifiedDownloadDigest;
     private string? downloadSource;
+    private string? downloadKind;
+    private long transferSize;
     internal const int SpeedSampleBytes = 1024 * 1024;
+    internal const int DeltaSampleBytes = 16 * 1024;
 
     private sealed record Lookup(UpdateRelease? Release = null, string? Error = null, DateTimeOffset? RetryAt = null);
     private sealed record CheckedSource(ReleaseSource Source, string? Digest, double SampleSpeed);
     private sealed class UpdateConflict() : IOException("GitHub 与 CNB 的同版本校验信息不一致，请稍后检查更新或使用网盘。");
 
     public ReleaseUpdates(string stateRoot, string current, HttpMessageHandler? transport = null, Func<DateTimeOffset>? clock = null,
-        bool lite = false, string? exitReminderRoot = null)
+        bool lite = false, string? exitReminderRoot = null, string? buildId = null, string? installerPath = null)
     {
         root = Path.Combine(stateRoot, lite ? "release-updates-lite" : "release-updates");
         reminderRoot = Path.Combine(exitReminderRoot ?? stateRoot, "release-updates");
         this.current = current;
+        this.buildId = buildId;
+        this.installerPath = installerPath;
         now = clock ?? (() => DateTimeOffset.UtcNow);
         this.lite = lite;
         http = new HttpClient(transport ?? new SocketsHttpHandler {
@@ -166,7 +176,8 @@ internal sealed class ReleaseUpdates : IDisposable
                 mirrors, mirrorVersion, ParseVersion(mirrorVersion) > ParseVersion(cache.Dismissed) &&
                     ParseVersion(mirrorVersion) > ParseVersion(release?.Version),
                 lite && sources.Length != 0 ? cache.Release?.Version : null, queued, sameDownload ? downloadSource : null,
-                sources.Length == 2 ? "both" : sources.FirstOrDefault()?.Name, ExitReminderEnabled);
+                sources.Length == 2 ? "both" : sources.FirstOrDefault()?.Name, ExitReminderEnabled,
+                sameDownload ? downloadKind : null, sameDownload ? transferSize : 0);
         }
     }
 
@@ -569,8 +580,8 @@ internal sealed class ReleaseUpdates : IDisposable
         };
     }
 
-    private static string InstallerName(string version, bool lite)
-        => $"DeadlockTranslate{(lite ? "-Lite" : "")}-Setup-{version}.exe";
+    internal static string InstallerStem(bool lite) => lite ? "DeadlockTranslate-Lite-Setup" : "DeadlockTranslate-Setup";
+    private static string InstallerName(string version, bool lite) => $"{InstallerStem(lite)}-{version}.exe";
 
     public string CurrentInstallerUrl()
     {
@@ -636,10 +647,12 @@ internal sealed class ReleaseUpdates : IDisposable
         return status.CheckError == null && status.Automatic && status.ExitReminderEnabled && status.Available ? status : null;
     }
 
-    public async Task RunDaily(CancellationToken ct)
+    public async Task RunDaily(CancellationToken ct, Action<CleanupResult>? reportCleanup = null)
     {
         try {
             await Task.Delay(TimeSpan.FromSeconds(20),ct);
+            var cleanup = CleanupInstalledPackages(AppContext.BaseDirectory, ct);
+            if (cleanup.Removed != 0 || cleanup.Deferred != 0) reportCleanup?.Invoke(cleanup);
             while (!ct.IsCancellationRequested) {
                 try { await Check(true,ct); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -675,10 +688,13 @@ internal sealed class ReleaseUpdates : IDisposable
             var operation = new CancellationTokenSource();
             downloadCancellation = operation;
             downloadVersion = release.Version;
+            verifiedDownloadDigest = null;
             download = "downloading";
             downloadError = null;
             downloaded = 0;
             downloadSource = null;
+            downloadKind = null;
+            transferSize = 0;
             return downloadWork = Task.Run(() => Download(release, held, operation));
         }
     }
@@ -688,15 +704,27 @@ internal sealed class ReleaseUpdates : IDisposable
     {
         lock (gate) {
             if (queuedCancellation != null || queued?.State == "launched") return false;
-            var record = Path.Combine(dataRoot, "install-manifest.json");
-            NoLinks(record);
-            if (!File.Exists(record) || new FileInfo(record).Length > 1024 * 1024)
-                throw new IOException("无法确认现有安装。请通过安装器检查安装记录。");
-            var recordHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(record))).ToLowerInvariant();
+            if (confirmedVersion != null && !CanonicalVersion(confirmedVersion))
+                throw new IOException("更新版本无效，请重新检查。");
+            string recordHash;
+            try {
+                var record = Path.Combine(dataRoot, "install-manifest.json");
+                NoLinks(record);
+                using var stream = File.OpenRead(record);
+                if (stream.Length is < 2 or > 1024 * 1024) throw new IOException();
+                recordHash = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+            } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+                // An explicit click is still consent if its first preflight fails.
+                // Keep the failure for the exit handler instead of asking again.
+                queued = new("failed", confirmedVersion, "无法确认现有安装。请通过安装器检查安装记录。");
+                queuedWork = Task.CompletedTask;
+                return true;
+            }
             var operation = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             queuedCancellation = operation;
             queued = new("checking");
-            queuedWork = Task.Run(() => DownloadAndInstall(recordHash, operation, gameRunning ?? GameRunning, launch ?? Launch, confirmedVersion));
+            queuedWork = Task.Run(() => DownloadAndInstall(recordHash, operation,
+                gameRunning ?? StableGameCheck(GameRunning, initiallyPlaying: true), launch ?? Launch, confirmedVersion));
             return true;
         }
     }
@@ -711,11 +739,13 @@ internal sealed class ReleaseUpdates : IDisposable
         get { lock (gate) return queued?.State == "launched"; }
     }
 
+    internal QueuedUpdateStatus? QueuedStatus { get { lock (gate) return queued; } }
+
     private async Task DownloadAndInstall(string recordHash, CancellationTokenSource operation,
         Func<bool> gameRunning, Action<ProcessStartInfo> launch, string? confirmedVersion)
     {
         var ct = operation.Token;
-        string? version = null;
+        string? version = confirmedVersion;
         void Publish(string state, string? error = null) { lock (gate) queued = new(state, version, error); }
         try {
             if (confirmedVersion == null) await Check(false, ct);
@@ -731,21 +761,33 @@ internal sealed class ReleaseUpdates : IDisposable
             version = release!.Version;
             Publish("downloading");
             await BeginDownload(release).WaitAsync(ct);
+            string trustedDigest;
             lock (gate) {
+                ct.ThrowIfCancellationRequested();
                 if (download != "ready" || downloadVersion != version)
                     throw new IOException(downloadError ?? "安装包未通过校验。");
+                trustedDigest = verifiedDownloadDigest ?? throw new IOException("暂时无法从发布站确认安装包校验值，已停止自动更新。");
             }
             Publish("waiting");
-            while (gameRunning()) await Task.Delay(500, ct);
-            ct.ThrowIfCancellationRequested();
             var args = new[] { "--queued-update", current, recordHash, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture), "--wait-previous" };
-            await LaunchInstaller(release, ct, args, gameRunning, launch);
+            while (true) {
+                while (gameRunning()) await Task.Delay(500, ct);
+                ct.ThrowIfCancellationRequested();
+                try {
+                    await LaunchInstaller(release, ct, args, gameRunning, launch, trustedDigest);
+                    break;
+                } catch (GameRestartedException) {
+                    // The game came back during hashing. Drop all locks, then
+                    // verify the package again after the next stable exit.
+                }
+            }
             Publish("launched");
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             Publish("cancelled");
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or
             InvalidOperationException or HttpRequestException or OperationCanceledException) {
-            Publish("failed", e.Message);
+            if (ct.IsCancellationRequested) Publish("cancelled");
+            else Publish("failed", e.Message);
         } finally {
             lock (gate) {
                 queuedCancellation = null;
@@ -760,45 +802,62 @@ internal sealed class ReleaseUpdates : IDisposable
         var path = PackagePath(release.Version);
         var part = path + ".part";
         var finished = "failed";
+        string? publisherDigest = null;
         string? failure = null;
         try {
             ct.ThrowIfCancellationRequested();
             NoLinks(path);NoLinks(part);NoLinks(HashPath(release.Version));
-            foreach (var expired in Directory.EnumerateFiles(root, "*.part")) {
-                NoLinks(expired);File.Delete(expired);
-            }
+            CleanupPartials(ct);
             var sources = Sources(release);
             var known = sources[0];
             if (sources.Length == 1) {
                 var alternate = ExactSource(release.Version, known.Name == "github" ? "cnb" : "github", known.Installer.Bytes);
                 sources = alternate.Name == "github" ? [alternate, known] : [known, alternate];
             }
-            var checks = await Task.WhenAll(sources.Select(source => CheckDownloadSource(source, ct)));
+            var basis = FindDeltaBase();
+            var sampleSize = basis == null ? SpeedSampleBytes : DeltaSampleBytes;
+            var checks = await Task.WhenAll(sources.Select(source => CheckDownloadSource(source, sampleSize, ct)));
             var expected = known.Installer.Digest;
             foreach (var check in checks) {
                 if (check.Digest == null) continue;
                 if (expected != null && !SameDigest(expected, check.Digest)) throw new UpdateConflict();
-                expected = check.Digest;
+                publisherDigest = expected = check.Digest;
             }
             if (expected == null) throw new IOException("无法确认安装包 SHA-256。");
 
             if (Read().RejectedVersion == release.Version) throw new UpdateConflict();
             if (await VerifiedPackage(release, expected, ct)) {
                 File.WriteAllText(HashPath(release.Version), expected);
-                lock (gate) downloaded = known.Installer.Bytes;
+                Transfer("cached", null, 0);
                 finished = "ready";
                 return;
             }
-            foreach (var check in checks.OrderByDescending(item => item.SampleSpeed)) {
-                if (check.Digest == null) continue;
-                lock (gate) { downloadSource = check.Source.Name; downloaded = 0; }
-                try {
-                    await DownloadOne(check.Source, expected, part, ct);
+            async Task CommitVerifiedInstaller()
+            {
+                for (int attempt = 0; ; attempt++) {
                     ct.ThrowIfCancellationRequested();
                     if (Read().RejectedVersion == release.Version) throw new UpdateConflict();
-                    File.Move(part, path, true);
-                    File.WriteAllText(HashPath(release.Version), expected);
-                    finished = "ready";
+                    NoLinks(part); NoLinks(path); NoLinks(HashPath(release.Version));
+                    try { File.Move(part, path, true); break; }
+                    catch (IOException error) when (attempt < SharingRetries && (error.HResult & 0xffff) is 32 or 33) {
+                        await WaitForFile(attempt, ct);
+                    }
+                }
+                File.WriteAllText(HashPath(release.Version), expected);
+                finished = "ready";
+            }
+            if (basis != null && await TryDelta(basis, release, checks, expected, part, ct)) {
+                await CommitVerifiedInstaller();
+                return;
+            }
+            ct.ThrowIfCancellationRequested();
+            var kind = downloadKind == "delta" ? "fallback" : "full";
+            foreach (var check in checks.OrderByDescending(item => item.SampleSpeed)) {
+                if (check.Digest == null) continue;
+                Transfer(kind, check.Source.Name, known.Installer.Bytes);
+                try {
+                    await DownloadOne(check.Source, expected, part, ct);
+                    await CommitVerifiedInstaller();
                     return;
                 } catch (Exception e) when (!ct.IsCancellationRequested && e is not UpdateConflict && NetworkFailure(e)) {
                     File.Delete(part);
@@ -822,6 +881,7 @@ internal sealed class ReleaseUpdates : IDisposable
                 downloadCancellation = null;
                 operation.Dispose();
                 download = finished;
+                verifiedDownloadDigest = finished == "ready" ? publisherDigest : null;
                 downloadError = failure;
             }
         }
@@ -838,11 +898,11 @@ internal sealed class ReleaseUpdates : IDisposable
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
-    private async Task<CheckedSource> CheckDownloadSource(ReleaseSource source, CancellationToken ct)
+    private async Task<CheckedSource> CheckDownloadSource(ReleaseSource source, int sampleSize, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(7));
-        var sample = MeasureSpeed(source, timeout.Token, ct);
+        var sample = MeasureSpeed(source, sampleSize, timeout.Token, ct);
         var checksum = ReadChecksum(source, timeout.Token);
         try { await Task.WhenAll(sample, checksum); }
         catch (Exception e) when (!ct.IsCancellationRequested && e is not UpdateConflict && NetworkFailure(e)) {
@@ -851,9 +911,9 @@ internal sealed class ReleaseUpdates : IDisposable
         return new(source, (await checksum).Digest, await sample);
     }
 
-    private async Task<double> MeasureSpeed(ReleaseSource source, CancellationToken timeout, CancellationToken ct)
+    private async Task<double> MeasureSpeed(ReleaseSource source, int sampleSize, CancellationToken timeout, CancellationToken ct)
     {
-        try { return (await Probe(source, Math.Min(source.Installer.Bytes, SpeedSampleBytes), timeout)).BytesPerSecond; }
+        try { return (await Probe(source, Math.Min(source.Installer.Bytes, sampleSize), timeout)).BytesPerSecond; }
         catch (Exception e) when (!ct.IsCancellationRequested && NetworkFailure(e)) { return 0; }
     }
 
@@ -894,7 +954,7 @@ internal sealed class ReleaseUpdates : IDisposable
     {
         var path = PackagePath(release.Version);
         if (!File.Exists(path)) return false;
-        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await using var file = await OpenInstallerForVerification(path, ct);
         return file.Length == Sources(release)[0].Installer.Bytes && HashEquals(await SHA256.HashDataAsync(file, ct), expected);
     }
 
@@ -917,6 +977,24 @@ internal sealed class ReleaseUpdates : IDisposable
         return false;
     }
 
+    private sealed class GameRestartedException() : IOException("请先正常退出 Deadlock，再打开已下载的安装器。");
+
+    // A process can disappear briefly when Steam restarts the game. Match the
+    // lifecycle observer's grace period, without delaying an already confirmed exit.
+    internal static Func<bool> StableGameCheck(Func<bool> running, bool initiallyPlaying = false, Func<long>? clock = null)
+    {
+        clock ??= () => Environment.TickCount64;
+        bool seen = initiallyPlaying;
+        long? absent = null;
+        return () => {
+            if (running()) { seen = true; absent = null; return true; }
+            if (!seen) return false;
+            var time = clock();
+            absent ??= time;
+            return time - absent.Value < 10_000;
+        };
+    }
+
     public async Task StartInstaller(CancellationToken ct, bool waitPrevious = false)
     {
         var release = Read().Release;
@@ -924,10 +1002,29 @@ internal sealed class ReleaseUpdates : IDisposable
         await LaunchInstaller(release!, ct, waitPrevious ? ["--wait-previous"] : [], GameRunning, Launch);
     }
 
-    private async Task LaunchInstaller(UpdateRelease release, CancellationToken ct, string[] arguments,
-        Func<bool> gameRunning, Action<ProcessStartInfo> launch)
+    // Ten bounded waits total just under 24 seconds. Only sharing and lock
+    // violations are eligible. Cancellation always interrupts a pending retry.
+    private const int SharingRetries = 10;
+    private static Task WaitForFile(int attempt, CancellationToken ct) => Task.Delay(Math.Min(4000, 125 << attempt), ct);
+
+    internal static async Task<FileStream> OpenInstallerForVerification(string path, CancellationToken ct)
     {
-        if (gameRunning()) throw new IOException("请先正常退出 Deadlock，再打开已下载的安装器。");
+        // Windows may briefly hold a newly published EXE. Keep the read lock
+        // through verification and launch. Never retry a changed digest.
+        for (int attempt = 0; ; attempt++) {
+            ct.ThrowIfCancellationRequested();
+            NoLinks(path);
+            try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true); }
+            catch (IOException error) when (attempt < SharingRetries && (error.HResult & 0xffff) is 32 or 33) {
+                await WaitForFile(attempt, ct);
+            }
+        }
+    }
+
+    private async Task LaunchInstaller(UpdateRelease release, CancellationToken ct, string[] arguments,
+        Func<bool> gameRunning, Action<ProcessStartInfo> launch, string? trustedDigest = null)
+    {
+        if (gameRunning()) throw new GameRestartedException();
         using var held = TryLock("download.lock") ?? throw new IOException("下载仍在进行。");
         var path = PackagePath(release.Version);
         var checksum = HashPath(release.Version);
@@ -936,24 +1033,40 @@ internal sealed class ReleaseUpdates : IDisposable
         if (!File.Exists(checksum) || new FileInfo(checksum).Length != 64) throw new IOException("请重新下载并校验安装器。");
         var expected = await File.ReadAllTextAsync(checksum, ct);
         var sources = Sources(release);
-        if (sources.Any(source => source.Installer.Digest is { } digest && !SameDigest(digest, expected)))
+        if (trustedDigest != null && !SameDigest(trustedDigest, expected) ||
+            sources.Any(source => source.Installer.Digest is { } digest && !SameDigest(digest, expected)))
             throw new IOException("已下载的安装器与正式发布不一致。");
-        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await using var file = await OpenInstallerForVerification(path, ct);
         if (file.Length != sources[0].Installer.Bytes || !HashEquals(await SHA256.HashDataAsync(file, ct), expected))
             throw new IOException("已下载的安装器校验失败，请重新下载。");
-        if (gameRunning()) throw new IOException("Deadlock 仍在运行。");
-        ct.ThrowIfCancellationRequested();
-        var start = new ProcessStartInfo(path) { UseShellExecute = true };
+        // The verified queued EXE is a WinExe. Its background entry point creates
+        // no wizard on success. Keep the interactive launch for manual installs.
+        var start = new ProcessStartInfo(path) {
+            UseShellExecute = trustedDigest == null, CreateNoWindow = trustedDigest != null,
+            WorkingDirectory = Path.GetDirectoryName(path)!
+        };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
-        launch(start);
+        for (int attempt = 0; ; attempt++) {
+            if (gameRunning()) throw new GameRestartedException();
+            ct.ThrowIfCancellationRequested();
+            try { launch(start); break; }
+            catch (System.ComponentModel.Win32Exception e) when (attempt < SharingRetries && e.NativeErrorCode is 32 or 33) {
+                // Process creation itself can fail with a transient sharing
+                // violation. No process was created and the verified file is held.
+                await WaitForFile(attempt, ct);
+            }
+        }
     }
 
     private static void Launch(ProcessStartInfo start)
     {
         using var process = Process.Start(start) ?? throw new IOException("无法启动已校验的安装器。");
+        if (start.CreateNoWindow && process.WaitForExit(1000) && process.ExitCode != 0)
+            throw new IOException("后台安装进程启动失败，请在安装器中重试。");
     }
 
     public void Dispose() { CancelDownload();http.Dispose(); }
 }
 
 internal sealed record UpdatePreference(bool Enabled);
+internal sealed record QueuedUpdateRequest(string? Version);
