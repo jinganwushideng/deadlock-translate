@@ -24,13 +24,16 @@ public sealed partial class Translators : ITranslator, IDisposable {
     private readonly TranslationMemo qualityMemo=new();private long qualityEpoch;
     private readonly object heroWarmupGate = new();
     private Task? heroWarmup;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,long> blockedUntil=new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string,ProviderCooldown> cooldowns=new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string,ProviderIssue> providerIssues=new();
     public ProviderIssue[] Issues=>providerIssues.Values.OrderBy(x=>x.Provider).ToArray();
     private readonly DiagnosticLog? log;
+    private readonly Func<long> clock;
+    private sealed record ProviderCooldown(long Until,string Stage,string Message,HttpStatusCode Status,LogReason Reason);
     public LlmTelemetry Telemetry {get;}
     public DeepSeekUsage Spend {get;}
-    public Translators(ConfigStore store,Terms terms,HttpClient http,DiagnosticLog? log=null){this.store=store;this.terms=terms;this.http=http;this.log=log;Telemetry=new(log);Spend=new(store,http);fastSlots=new(store.Current.FastConcurrency);llmSlots=new(store.Current.LlmConcurrency,store.Current.OutgoingEnabled&&store.Current.ReserveSendSlot);store.Changed+=UpdateLimits;}
+    public Translators(ConfigStore store,Terms terms,HttpClient http,DiagnosticLog? log=null):this(store,terms,http,log,null){}
+    internal Translators(ConfigStore store,Terms terms,HttpClient http,DiagnosticLog? log,Func<long>? clock){this.store=store;this.terms=terms;this.http=http;this.log=log;this.clock=clock??(()=>Environment.TickCount64);Telemetry=new(log);Spend=new(store,http);fastSlots=new(store.Current.FastConcurrency);llmSlots=new(store.Current.LlmConcurrency,store.Current.OutgoingEnabled&&store.Current.ReserveSendSlot);store.Changed+=UpdateLimits;}
     private void UpdateLimits(){CancelKeepAlive();fastSlots.SetLimit(store.Current.FastConcurrency);llmSlots.Configure(store.Current.LlmConcurrency,store.Current.OutgoingEnabled&&store.Current.ReserveSendSlot);Interlocked.Increment(ref qualityEpoch);qualityMemo.Clear();sendMemo.Clear();providerIssues.Clear();_ = WarmHeroCorrectionAsync();}
 
     // Called after the local listener starts, and when settings change. This is
@@ -57,15 +60,30 @@ public sealed partial class Translators : ITranslator, IDisposable {
     }
     public object Stats=>new{fast=fastSlots.Stats,llm=llmSlots.Stats,qualityCache=qualityMemo.Stats,recent=Telemetry.Recent};
     // A hotkey alone must never change the provider selected by the user.
-    private void CheckCooldown(string provider){if(blockedUntil.TryGetValue(provider,out var until)&&until>Environment.TickCount64)throw new InvalidOperationException("服务限流冷却中，请稍后重试");}
+    private void CheckCooldown(string provider){
+        if(!cooldowns.TryGetValue(provider,out var cooldown))return;
+        if(cooldown.Until<=clock()){
+            if(cooldowns.TryRemove(new KeyValuePair<string,ProviderCooldown>(provider,cooldown)) &&
+               provider=="bing" && cooldown.Reason==LogReason.Unauthorized)
+                Interlocked.Exchange(ref bingRejections,0);
+            return;
+        }
+        providerIssues[provider]=new(provider,cooldown.Stage,(int)cooldown.Status,cooldown.Reason.ToString(),DateTime.UtcNow);
+        throw new ProviderRequestException(provider,cooldown.Stage,cooldown.Message,cooldown.Status,cooldown.Reason);
+    }
     private async Task<IDisposable> EnterProvider(string provider,CancellationToken ct,bool priority=false,string? model=null){
         CheckCooldown(provider);var lease=provider=="llm"?await EnterRealLlm(ct,priority,model):await fastSlots.Enter(ct);
         try{ct.ThrowIfCancellationRequested();CheckCooldown(provider);return lease;}catch{lease.Dispose();throw;}
     }
     public void Dispose(){CancelKeepAlive();store.Changed-=UpdateLimits;qualityMemo.Dispose();sendMemo.Dispose();apiProbeGate.Dispose();}
 
+    private const string BingUserAgent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36";
+    private const string BingUnavailable="Bing 免密钥翻译暂时拒绝请求。无需填写密钥或更改管理员权限。请稍后试译，或主动切换免费聊天服务。";
+    private const string BingCooldownPaused="Bing 免密钥翻译连续拒绝请求，本地已暂停请求约 30 秒（非限流）。无需填写密钥或更改管理员权限，请稍后再试译，或主动切换免费聊天服务。";
+    private const string RateLimitCooldown="服务限流冷却中，请稍后重试";
+    private int bingRejections;
     private readonly SemaphoreSlim bingLock = new(1);
-    private sealed record BingCredentials(string Key,string Token,string Ig,Uri Origin,DateTime Until);
+    private sealed record BingCredentials(string Key,string Token,string Ig,string Iid,Uri Origin,DateTime Until);
     private BingCredentials? bing;
     int ITranslator.TermRevision => terms.Revision;
 
@@ -149,10 +167,15 @@ public sealed partial class Translators : ITranslator, IDisposable {
         if (LocalCorrectedName(chat, config, language) is string local) return local;
         var protectedText = chat.Prepared;
         var target=TranslationLanguages.RequireServiceCode(language);
+        var provider=background ? config.FastProvider : config.ChatProvider;
+        if(!background && provider is "mymemory" or "bing" && language.ChineseGlossary &&
+           TranslationPrompt.NameList(protectedText) is string glossary)
+            return RenderIncoming(glossary,chat.Input.Text,config,language);
+        if(provider=="mymemory" && terms.Tactical(text,false,config,hintOnly:true) is string localCall)return localCall;
         using var admission=background ? fastSlots.TryEnterBackground() ?? throw new FastProviderBusyException()
-            : await EnterProvider(config.FastProvider,ct);
+            : await EnterProvider(provider,ct);
         if(background){ct.ThrowIfCancellationRequested();CheckCooldown(config.FastProvider);}
-        string result = config.FastProvider == "azure" ? await Azure(protectedText.Text,config,ct,target) : await Bing(protectedText.Text,ct,target);
+        string result = await FastRequest(provider,protectedText.Text,config,ct,target);
         return RenderIncoming(Terms.Restore(result, protectedText.Map),chat.Input.Text,config,language);
     }
     private async Task<string> Azure(string text, Settings config, CancellationToken ct,string target="zh-Hans") {
@@ -184,7 +207,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
             for(var hops=0;hops<=3;hops++){
                 if(!visited.Add(uri.AbsoluteUri))throw Failure(HttpStatusCode.Redirect,"bing","bing-page",epoch,"Bing 官方页面跳转循环，请稍后重试或手动配置其他翻译服务");
                 using var req=new HttpRequestMessage(HttpMethod.Get,uri);
-                req.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/139.0.0.0 Safari/537.36");
+                req.Headers.UserAgent.ParseAdd(BingUserAgent);
                 req.Headers.CacheControl=new CacheControlHeaderValue{NoCache=true};
                 using var page=await http.SendAsync(req,ct);
                 if(IsRedirect(page.StatusCode)){
@@ -195,11 +218,13 @@ public sealed partial class Translators : ITranslator, IDisposable {
             }
             var helper=Regex.Match(html,@"params_AbusePreventionHelper\s*=\s*(\[[^\]]+\])",RegexOptions.None,TimeSpan.FromSeconds(1));
             var ig=Regex.Match(html,"IG:\"([^\"]+)\"",RegexOptions.None,TimeSpan.FromSeconds(1));
+            var iidMatch=Regex.Match(html,@"data-iid=""([A-Za-z0-9._-]+)""",RegexOptions.None,TimeSpan.FromSeconds(1));
+            var iid=iidMatch.Success?iidMatch.Groups[1].Value:"translator.5028.1";
             if(!helper.Success || !ig.Success)throw Failure(HttpStatusCode.OK,"bing","bing-page",epoch,"Bing 网页未返回可用翻译凭据，可能需要验证或网页协议已变化；请在网页实际试译，或手动配置其他服务",LogReason.InvalidData);
             try{
                 using var data=JsonDocument.Parse(helper.Groups[1].Value);
                 if(data.RootElement.ValueKind!=JsonValueKind.Array||data.RootElement.GetArrayLength()<2||data.RootElement[1].ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(data.RootElement[1].GetString()))throw new JsonException();
-                cached=new(data.RootElement[0].ToString(),data.RootElement[1].GetString()!,ig.Groups[1].Value,origin!,DateTime.UtcNow.AddMinutes(10));
+                cached=new(data.RootElement[0].ToString(),data.RootElement[1].GetString()!,ig.Groups[1].Value,iid,origin!,DateTime.UtcNow.AddMinutes(10));
             }catch(JsonException){throw Failure(HttpStatusCode.OK,"bing","bing-page",epoch,"Bing 网页翻译凭据格式已变化，请在网页实际试译，或手动配置其他服务",LogReason.InvalidData);}
             Volatile.Write(ref bing,cached);return cached;
         }finally{bingLock.Release();}
@@ -209,8 +234,8 @@ public sealed partial class Translators : ITranslator, IDisposable {
         var credentials=await BingToken(ct,epoch:epoch);
         // Only credential refresh is serialized. Independent translation POSTs run concurrently.
         for(var attempt=0;attempt<2;attempt++){
-        using var request=new HttpRequestMessage(HttpMethod.Post,new Uri(credentials.Origin,"/ttranslatev3?isVertical=1&IG="+Uri.EscapeDataString(credentials.Ig)+"&IID=translator.5028.1"));
-        request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/139.0.0.0 Safari/537.36");
+        using var request=new HttpRequestMessage(HttpMethod.Post,new Uri(credentials.Origin,"/ttranslatev3?isVertical=1&IG="+Uri.EscapeDataString(credentials.Ig)+"&IID="+Uri.EscapeDataString(credentials.Iid)));
+        request.Headers.UserAgent.ParseAdd(BingUserAgent);
         request.Headers.Referrer=new Uri(credentials.Origin,"/translator");request.Headers.Add("Origin",credentials.Origin.GetLeftPart(UriPartial.Authority));
         request.Content=new FormUrlEncodedContent(new Dictionary<string,string>{{"fromLang","auto-detect"},{"to",target},{"text",text},{"token",credentials.Token},{"key",credentials.Key}});
         using var response=await http.SendAsync(request,ct);
@@ -230,6 +255,7 @@ public sealed partial class Translators : ITranslator, IDisposable {
             if(root.ValueKind!=JsonValueKind.Array||root.GetArrayLength()==0||root[0].ValueKind!=JsonValueKind.Object||!root[0].TryGetProperty("translations",out var list)||list.ValueKind!=JsonValueKind.Array||list.GetArrayLength()==0||list[0].ValueKind!=JsonValueKind.Object||!list[0].TryGetProperty("text",out var value)||value.ValueKind!=JsonValueKind.String||string.IsNullOrWhiteSpace(value.GetString()))throw new JsonException();
             result=value.GetString()!;
         }catch(JsonException){Interlocked.CompareExchange(ref bing,null,credentials);throw Failure(response.StatusCode,"bing","bing-translate",epoch,"Bing 返回了非翻译内容，可能是验证页面、限流或网页协议变化；请在网页实际试译，或手动配置其他服务",LogReason.InvalidData);}
+        Interlocked.Exchange(ref bingRejections,0);
         ClearIssue("bing",previous,epoch);return result;
         }
         throw new InvalidOperationException("Bing 跳转重试未完成");
@@ -342,8 +368,14 @@ public sealed partial class Translators : ITranslator, IDisposable {
         var namesOnly=TranslationPrompt.NameList(prepared,TranslationLanguages.Outgoing(config).Id=="en");
         if(!store.UseModelOnly(config) && namesOnly!=null){Timing("names-local",prepareStarted,prepared.Map.Count,true,timingToken);return Task.FromResult(namesOnly);}
         var quality=!forceFast&&(config.OutgoingMode=="quality"||(config.OutgoingMode=="auto"&&store.Secret("llm").Length>0));
-        if(!quality && config.Mode=="smart" && selection==null && forceFast) {
-            var key="fast-send/"+config.FastProvider+"/"+terms.Revision+"/"+MemoKey("en",chat,[],config,config.HeroNameCorrection);
+        if(!quality && config.ChatProvider=="mymemory"){
+            if(selection==null && terms.Tactical(text,true,config,hintOnly:true) is string localCall)
+                return Task.FromResult(localCall);
+            if(TranslationLanguages.Outgoing(config).Id=="en" && LocalEngageCall(prepared,config) is string engage)
+                return Task.FromResult(engage);
+        }
+        if(!quality && selection==null && ((config.Mode=="smart" && forceFast) || config.ChatProvider=="mymemory")) {
+            var key="fast-send/"+config.ChatProvider+"/"+terms.Revision+"/"+MemoKey("en",chat,[],config,config.HeroNameCorrection);
             return sendMemo.Get(key,TimeSpan.FromSeconds(config.FastTimeoutSeconds),
                 token=>TranslateOutgoingUncached(text,[],config,true,token,prepared,prepareStarted,timingToken),ct);
         }
@@ -356,7 +388,12 @@ public sealed partial class Translators : ITranslator, IDisposable {
         var language=TranslationLanguages.Outgoing(config);
         var source=Terms.Restore(protectedText.Text,protectedText.Map);
         var quality=!forceFast && (config.OutgoingMode=="quality" || (config.OutgoingMode=="auto" && store.Secret("llm").Length>0));
-        if(!quality){using var fastAdmission=await EnterProvider(config.FastProvider,ct,true);var target=TranslationLanguages.RequireServiceCode(language);var translated=config.FastProvider=="azure"?await Azure(protectedText.Text,config,ct,target):await Bing(protectedText.Text,ct,target);return Terms.Restore(translated,protectedText.Map);}
+        if(!quality){
+            using var fastAdmission=await EnterProvider(config.ChatProvider,ct,true);
+            var target=TranslationLanguages.RequireServiceCode(language);
+            var translated=await FastRequest(config.ChatProvider,protectedText.Text,config,ct,target);
+            return Terms.Restore(translated,protectedText.Map);
+        }
         var key=store.LlmSecretFor(config);if(key.Length==0)throw new InvalidOperationException("未配置大模型密钥");
         var endpoint=ApiConfigurationDiagnostics.ChatEndpoint(config.LlmBaseUrl);
         var body=TranslationPrompt.Build(source,protectedText.Map.Values,protectedText.Hints,language,context.Length>0?context:null,config.OutgoingTone=="custom"?config.OutgoingCustomTone:null,config.DisabledTermSources);
@@ -393,10 +430,20 @@ public sealed partial class Translators : ITranslator, IDisposable {
         throw new TranslationOutputException(TranslationOutputFailure.NamesMissing);
     }
     private void Check(HttpResponseMessage response,string provider,string stage="provider-request",long epoch=-1) {
+        var currentEpoch=epoch<0||epoch==Interlocked.Read(ref qualityEpoch);
+        if(provider=="bing" && response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden){
+            // Do not replay denied submissions. Pause after repeated refusals, then let the next normal request test recovery.
+            if(currentEpoch && Interlocked.Increment(ref bingRejections)>=2)
+                cooldowns["bing"]=new(clock()+30000,stage,BingCooldownPaused,response.StatusCode,LogReason.Unauthorized);
+            throw Failure(response.StatusCode,provider,stage,epoch,BingUnavailable);
+        }
         if(response.StatusCode==HttpStatusCode.TooManyRequests){
-            var retry=response.Headers.RetryAfter;var delay=retry?.Delta??(retry?.Date-DateTimeOffset.UtcNow)??TimeSpan.FromSeconds(30);
-            var until=Environment.TickCount64+(long)Math.Max(1000,delay.TotalMilliseconds);
-            blockedUntil.AddOrUpdate(provider,until,(_,old)=>Math.Max(old,until));
+            if(currentEpoch){
+                var retry=response.Headers.RetryAfter;var delay=retry?.Delta??(retry?.Date-DateTimeOffset.UtcNow)??TimeSpan.FromSeconds(30);
+                var until=clock()+(long)Math.Max(1000,delay.TotalMilliseconds);
+                var next=new ProviderCooldown(until,stage,RateLimitCooldown,HttpStatusCode.TooManyRequests,LogReason.RateLimit);
+                cooldowns.AddOrUpdate(provider,next,(_,old)=>old.Until>until?old:next);
+            }
         }
         if(response.IsSuccessStatusCode) return;
         throw Failure(response.StatusCode,provider,stage,epoch);

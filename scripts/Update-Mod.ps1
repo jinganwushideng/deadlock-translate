@@ -333,7 +333,7 @@ try{
         Write-Output ('Update package paths accepted: '+$entries.Count)
         return
     }
-    if(Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue){throw '请先退出 Deadlock，再双击覆盖更新；不会强制关闭游戏。'}
+    if(Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue){Throw-DltFault 'game-restarted' 'update-preflight' '' '请先退出 Deadlock，再双击覆盖更新；不会强制关闭游戏。'}
     No-Links $PackageFolder;No-Links $StateDirectory
     if($env:DLT_INSTALL_CHILD -ne '1'){
         $taskOperationGuard=Enter-DltOperation $StateDirectory
@@ -540,7 +540,7 @@ try{
             $saved=Join-Path $taskBackup ('duplicate-'+[IO.Path]::GetFileName($duplicate)+'.bak');Move-DltTrackedFile $duplicate $saved 'duplicate-repair';$taskDuplicateBackups+=@{original=$duplicate;backup=$saved;hash=$taskInstall.vpkHash.ToLowerInvariant()};Write-DltInstallTrace 'duplicate-repair' $duplicate 'backed-up-and-disabled' $taskInstall.vpkHash
         }
         if($taskGameState.state -eq 'duplicate'){Assert-DltRecoveryConflicts $taskAddons $taskFiles['dlt_translate_dir.vpk'] $taskTarget}
-        if(Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue){throw '游戏在更新前重新启动，已停止。'}
+        if(Get-Process -Name deadlock,citadel -ErrorAction SilentlyContinue){Throw-DltFault 'game-restarted' 'update-commit' '' '游戏在更新前重新启动，已停止。'}
         if((Hash-File $taskManifestPath) -ne $taskInitialManifestHash){throw '安装记录在准备期间变化，已停止。'}
         if($taskVpkExisted){if((Hash-File $taskTarget) -ne $taskInstall.vpkHash.ToLowerInvariant()){Throw-DltFault 'file-changed' 'vpk-commit' $taskTarget '游戏 VPK 在准备期间变化，已停止。'}}elseif(Test-Path -LiteralPath $taskTarget){Throw-DltFault 'file-changed' 'vpk-commit' $taskTarget '空 VPK 槽位被占用，未覆盖。'}
         if((Hash-File $taskGameinfo) -ne $taskGameinfoHash){throw '游戏搜索路径在准备期间变化，已停止。'}

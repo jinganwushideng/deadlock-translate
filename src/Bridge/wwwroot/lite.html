@@ -35,6 +35,12 @@
 <div id="inputRecovery" class="card" hidden>
 <p id="inputRecoveryStatus"></p><div class="toolbar"><button id="directSettingsInput">使用网页输入</button><button id="restoreNativeInput">恢复原位输入</button></div>
 </div>
+<div id="freeChatPanel" class="page"><div id="freeChatOptions" class="free-chat-options">
+<label class="switch-line" for="myMemoryChat">免费聊天改用 MyMemory<input id="myMemoryChat" type="checkbox" aria-describedby="freeChatInfo"></label>
+<p id="freeChatInfo" class="hint">仅替代 Bing 的文字聊天收发和试译。开启后，待翻译的消息正文会发给 MyMemory，服务方会长期保存提交的片段。免密钥，每日 5,000 字符，每条最多 500 个 UTF-8 字节。</p>
+<p id="freeChatState" class="hint" role="status"></p>
+<div id="freeChatProbe" hidden><button type="button" id="testMyMemory">试译 MyMemory 示例句</button><span id="freeChatResult" role="status"></span></div>
+</div></div>
 <section id="incoming" class="page"><article class="card">
 <label class="switch-line">启用接收翻译<input id="enabled" type="checkbox"></label>
 <label>译文语言<select id="incomingTargetLanguage"></select></label>
@@ -119,7 +125,7 @@
 <p id="releaseState" class="hint" role="status">正在读取发布状态…</p>
 <div class="toolbar"><button id="checkUpdates" type="button">检查更新</button><button id="openUpdate" type="button">下载新版精简版</button><button id="cancelLiteUpdate" type="button" hidden>取消下载</button><button id="installLiteUpdate" type="button" hidden>退出游戏后打开安装器</button></div>
 <p id="liteUpdateError" class="hint" role="status"></p>
-<p id="liteUpdateHelp" class="hint">下载更新会自动选择较快的 GitHub 或 CNB，失败后换另一源。校验通过后，可在退出游戏后打开安装器。两个源都不可用时，可使用夸克或百度网盘。</p>
+<p id="liteUpdateHelp" class="hint">确认后优先下载增补包，无法使用时自动下载完整包。GitHub 和 CNB 会自动切换。校验通过后请退出游戏再打开安装器。两站均不可用时可用夸克或百度网盘。</p>
 <div class="toolbar" role="group" aria-label="精简版手动下载渠道">
 <button id="liteUpdateQuark" type="button" class="subtle">夸克网盘 ↗</button><button id="liteUpdateBaidu" type="button" class="subtle">百度网盘 ↗</button>
 <button id="liteUpdateGitHub" type="button" class="subtle">GitHub 发布页 ↗</button><button id="liteUpdateCnb" type="button" class="subtle">CNB 发布页 ↗</button>

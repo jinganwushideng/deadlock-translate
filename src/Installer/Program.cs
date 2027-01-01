@@ -13,13 +13,18 @@ internal static class Program {
             return;
         }
         var ownerIndex=Array.IndexOf(args,"--owner");
-        using var identity=WindowsIdentity.GetCurrent();
-        if(ownerIndex>=0&&(ownerIndex+1>=args.Length||args[ownerIndex+1]!=identity.User?.Value)){MessageBox.Show("请使用原 Windows 用户确认 UAC，不能切换到另一个管理员账户。没有执行安装。","同频安装器");return;}
-        QueuedInstallRequest? queuedUpdate = null;
+        bool updateRecovery = args is ["--update-recovery"];
         var queueIndex = Array.IndexOf(args, "--queued-update");
+        void WaitBeforeUpdateUi(){
+            if(updateRecovery || queueIndex>=0)
+                QueuedUpdate.WaitForGameExit(ReleaseUpdates.StableGameCheck(ReleaseUpdates.GameRunning),CancellationToken.None).GetAwaiter().GetResult();
+        }
+        using var identity=WindowsIdentity.GetCurrent();
+        if(ownerIndex>=0&&(ownerIndex+1>=args.Length||args[ownerIndex+1]!=identity.User?.Value)){WaitBeforeUpdateUi();MessageBox.Show("请使用原 Windows 用户确认 UAC，不能切换到另一个管理员账户。没有执行安装。","同频安装器");return;}
+        QueuedInstallRequest? queuedUpdate = null;
         if(queueIndex>=0){
             try{queuedUpdate=QueuedInstallRequest.Parse(args,queueIndex);}
-            catch(ArgumentException e){MessageBox.Show(e.Message,"同频安装器");return;}
+            catch(ArgumentException e){WaitBeforeUpdateUi();MessageBox.Show(e.Message,"同频安装器");return;}
         }
         ResumeState? resume=null;var resumeIndex=Array.IndexOf(args,"--resume");
         if(resumeIndex>=0){try{if(ownerIndex<0||resumeIndex+1>=args.Length)throw new IOException("恢复选择需要原用户标识。");resume=ResumeState.Load(args[resumeIndex+1],identity.User!.Value,InstallerVersion.Current);}catch(Exception e){MessageBox.Show(e.Message,"同频安装器");return;}}
@@ -38,6 +43,7 @@ internal static class Program {
                 Environment.ExitCode=1;
                 return;
             }
+            WaitBeforeUpdateUi();
             MessageBox.Show(message,"同频安装器");
         }
         Mutex mutex;try{mutex=new Mutex(false,"Local\\DeadlockTranslate-Setup-"+identity.User?.Value);}catch(UnauthorizedAccessException){ReportBusy("另一个权限级别的安装器可能仍在运行，请先关闭它后重试。");return;}
@@ -52,9 +58,15 @@ internal static class Program {
                 MessageBox.Show("Steam 账号选择无效，请在游戏设置中重新选择。","同频安装器");mutex.ReleaseMutex();return;
             }
         }
-        using var form=new Wizard(shot>=0||smoke>=0,resume,args.Contains("--maintenance"),steamIds,queuedUpdate);
-        if(smoke<0&&steamIds==null&&queuedUpdate==null){form.Shown+=(_,_)=>form.ShowFirstLaunchNotice();}
         try{
+            string? updateFailure = null;
+            if(queuedUpdate!=null){
+                updateFailure=QueuedUpdate.Run(queuedUpdate).GetAwaiter().GetResult();
+                if(updateFailure==null)return;
+            }
+            WaitBeforeUpdateUi();
+            using var form=new Wizard(shot>=0||smoke>=0,resume,args.Contains("--maintenance"),steamIds,updateFailure,updateRecovery);
+            if(smoke<0&&steamIds==null&&queuedUpdate==null&&!updateRecovery){form.Shown+=(_,_)=>form.ShowFirstLaunchNotice();}
             if(shot>=0&&shot+1<args.Length){form.SavePreview(args[shot+1]);return;}
             if(smoke>=0&&smoke+1<args.Length){
                 form.StartPosition=FormStartPosition.Manual;form.Location=new System.Drawing.Point(-32000,-32000);form.ShowInTaskbar=false;

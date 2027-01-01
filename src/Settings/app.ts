@@ -26,7 +26,7 @@ function publishSettingsState(state:'ready'|'offline'|'error'|'reconnect'){
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 type ModelProfile='common'|'incoming'|'outgoing';
 let activeModelProfile:ModelProfile='common';
-const fields=['modelOnly','codexEnabled','codexModel','codexHotkey','codexFallbackLlm','voiceInputEnabled','voiceInputTeamKey','voiceInputAllKey','voiceInputTranslateKey','voiceInputChannelKey','voiceInputDevice','voiceInputLanguage','deepSeekCostPopup','buildTextAutoEnabled','buildTextContextChars','buildTextMaxTokens','buildTextMode','buildTextTargetLanguage','buildTextCustomLanguage','buildTextCustomLanguageCode','buildTextFastProvider','buildTextModel','buildTextThinking','settingsBackgroundMode','llmKeepAliveEnabled','llmKeepAliveSeconds','llmIndependentProfiles','incomingModel','outgoingModel','incomingThinking','outgoingThinking','outgoingSeparateBilingual','outgoingSplitLong','incomingTone','incomingCustomTone','incomingShowOwnTranslations','incomingShowHeroName','incomingShowAccountName','incomingHeroNamePosition','incomingOpacity','incomingFeedWidth','incomingFeedPosition','incomingFeedOffsetX','incomingFeedOffsetY','incomingDisplayMode','incomingFeedSeconds','incomingFeedLines','incomingTargetLanguage','incomingSkipChinese','incomingCustomLanguage','incomingCustomLanguageCode','outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','enabled','incomingScope','mode','fastProvider','azureRegion','llmPreset','llmCustomBaseUrl','llmCustomModel','llmCustomIncomingModel','llmCustomOutgoingModel','llmCustomBuildTextModel','llmBaseUrl','model','llmMaxTokens','llmThinkingEnabled','llmThinkingApi','llmStreaming','outgoingUseContext','outgoingContextCount','outgoingContextSeconds','fontSize','bilingualNames','chineseNameStyle','heroNameCorrection','scanIntervalMs','llmConcurrency','fastConcurrency','outgoingConcurrency','outgoingQueueLimit','fastTimeoutSeconds','llmTimeoutSeconds','transport','outgoingEnabled','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier','outgoingHotkey','reserveSendSlot','outgoingMode','outgoingDisplayMode','outgoingTone','outgoingCustomTone','outgoingEnglishCase','outgoingTimeoutSeconds','outgoingFallbackFast'];
+const fields=['modelOnly','myMemoryChat','codexEnabled','codexModel','codexHotkey','codexFallbackLlm','voiceInputEnabled','voiceInputTeamKey','voiceInputAllKey','voiceInputTranslateKey','voiceInputChannelKey','voiceInputDevice','voiceInputLanguage','deepSeekCostPopup','buildTextAutoEnabled','buildTextContextChars','buildTextMaxTokens','buildTextMode','buildTextTargetLanguage','buildTextCustomLanguage','buildTextCustomLanguageCode','buildTextFastProvider','buildTextModel','buildTextThinking','settingsBackgroundMode','llmKeepAliveEnabled','llmKeepAliveSeconds','llmIndependentProfiles','incomingModel','outgoingModel','incomingThinking','outgoingThinking','outgoingSeparateBilingual','outgoingSplitLong','incomingTone','incomingCustomTone','incomingShowOwnTranslations','incomingShowHeroName','incomingShowAccountName','incomingHeroNamePosition','incomingOpacity','incomingFeedWidth','incomingFeedPosition','incomingFeedOffsetX','incomingFeedOffsetY','incomingDisplayMode','incomingFeedSeconds','incomingFeedLines','incomingTargetLanguage','incomingSkipChinese','incomingCustomLanguage','incomingCustomLanguageCode','outgoingTargetLanguage','outgoingCustomLanguage','outgoingCustomLanguageCode','enabled','incomingScope','mode','fastProvider','azureRegion','llmPreset','llmCustomBaseUrl','llmCustomModel','llmCustomIncomingModel','llmCustomOutgoingModel','llmCustomBuildTextModel','llmBaseUrl','model','llmMaxTokens','llmThinkingEnabled','llmThinkingApi','llmStreaming','outgoingUseContext','outgoingContextCount','outgoingContextSeconds','fontSize','bilingualNames','chineseNameStyle','heroNameCorrection','scanIntervalMs','llmConcurrency','fastConcurrency','outgoingConcurrency','outgoingQueueLimit','fastTimeoutSeconds','llmTimeoutSeconds','transport','outgoingEnabled','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier','outgoingHotkey','reserveSendSlot','outgoingMode','outgoingDisplayMode','outgoingTone','outgoingCustomTone','outgoingEnglishCase','outgoingTimeoutSeconds','outgoingFallbackFast'];
 type QuickMessage={id:string,text:string,hotkey:string,channel:string,enabled:boolean};
 let quickMessages:QuickMessage[]=[];
 type LanguageBinding={id:string,language:string,name:string,code:string,hotkey:string,enabled:boolean};
@@ -105,7 +105,7 @@ $('llmBaseUrl').addEventListener('input',()=>{
 bind('deepseekGetKey',async()=>{
  await api('providers/deepseek/key','POST',{});notice('已在系统默认浏览器打开 DeepSeek 平台。');
 });
-function loadFields(data:any){resetPresetModels();current={modelOnly:false,quickNoThinking:true,codexEnabled:false,codexModel:"",codexHotkey:'LAlt+Space',codexFallbackLlm:false,voiceInputEnabled:false,voiceInputTeamKey:'',voiceInputAllKey:'',voiceInputTranslateKey:'',voiceInputChannelKey:'',voiceInputDevice:'',voiceInputLanguage:'zh',deepSeekCostPopup:true,llmPreset:'auto',llmCustomBaseUrl:'',llmCustomModel:'',llmCustomIncomingModel:'',llmCustomOutgoingModel:'',llmCustomBuildTextModel:'',llmBaseUrl:DEEPSEEK_URL,model:'deepseek-flash',buildTextAutoEnabled:false,buildTextContextChars:6000,buildTextMaxTokens:8192,buildTextMode:'fast',buildTextTargetLanguage:'zh-Hans',buildTextCustomLanguage:'',buildTextCustomLanguageCode:'',buildTextFastProvider:'common',buildTextModel:'',buildTextThinking:null,settingsBackgroundMode:'static',llmKeepAliveEnabled:false,llmKeepAliveSeconds:120,llmIndependentProfiles:!!(data.settings.incomingModel||data.settings.outgoingModel||data.settings.incomingThinking!=null||data.settings.outgoingThinking!=null),incomingModel:'',outgoingModel:'',incomingThinking:null,outgoingThinking:null,outgoingSeparateBilingual:false,outgoingSplitLong:false,incomingTone:'none',incomingCustomTone:'',incomingShowOwnTranslations:true,incomingShowHeroName:true,incomingShowAccountName:true,incomingHeroNamePosition:'before',incomingOpacity:90,incomingFeedWidth:340,incomingFeedPosition:'center-left',incomingFeedOffsetX:28,incomingFeedOffsetY:0,incomingDisplayMode:'native',incomingFeedSeconds:8,incomingFeedLines:3,outgoingTone:'none',outgoingCustomTone:'',outgoingEnglishCase:'normal',llmMaxTokens:4096,llmThinkingEnabled:true,llmThinkingApi:'auto',llmStreaming:true,outgoingUseContext:false,outgoingContextCount:3,outgoingContextSeconds:30,chineseNameStyle:'current',outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection:true,outgoingHotkey:'LAlt+Space',incomingTargetLanguage:'zh-Hans',incomingCustomLanguage:'',incomingCustomLanguageCode:'',outgoingTargetLanguage:'en',outgoingCustomLanguage:'',outgoingCustomLanguageCode:'',...data.settings};current.llmPreset=resolveLlmPreset(current.llmPreset,String(current.llmBaseUrl));keepVoiceDevice(String(current.voiceInputDevice||''));for(const key of fields){const input=$<HTMLInputElement>(key);if(input.type==='checkbox')input.checked=!!current[key];else input.value=current[key]==null?'':String(current[key]);}$<HTMLInputElement>('azureKey').placeholder=data.hasAzureKey?'已保存 · 留空保持不变':'尚未配置';$<HTMLInputElement>('llmKey').placeholder=data.hasLlmKey?'已保存 · 留空保持不变':'尚未配置';quickMessages=Array.isArray(data.settings.quickMessages)?data.settings.quickMessages.map((q:QuickMessage)=>({...q})):[];drawQuickMessages();outgoingLanguageBindings=clone(data.settings.outgoingLanguageBindings||[]);drawLanguageBindings();refreshSettingsBackground();refreshPreview();refreshIncomingDisplay();refreshLanguageFields();refreshBuildTextProfile();syncChordOptions();syncCodexOptions();refreshContextFields();refreshToneFields();refreshIncomingToneFields();refreshModelTabs();refreshLlmPreset();refreshDeepSeekVisibility();refreshVoiceInputSetup();rememberLoadedConfig(data);}
+function loadFields(data:any){resetPresetModels();current={modelOnly:false,myMemoryChat:false,quickNoThinking:true,codexEnabled:false,codexModel:"",codexHotkey:'LAlt+Space',codexFallbackLlm:false,voiceInputEnabled:false,voiceInputTeamKey:'',voiceInputAllKey:'',voiceInputTranslateKey:'',voiceInputChannelKey:'',voiceInputDevice:'',voiceInputLanguage:'zh',deepSeekCostPopup:true,llmPreset:'auto',llmCustomBaseUrl:'',llmCustomModel:'',llmCustomIncomingModel:'',llmCustomOutgoingModel:'',llmCustomBuildTextModel:'',llmBaseUrl:DEEPSEEK_URL,model:'deepseek-flash',buildTextAutoEnabled:false,buildTextContextChars:6000,buildTextMaxTokens:8192,buildTextMode:'fast',buildTextTargetLanguage:'zh-Hans',buildTextCustomLanguage:'',buildTextCustomLanguageCode:'',buildTextFastProvider:'common',buildTextModel:'',buildTextThinking:null,settingsBackgroundMode:'static',llmKeepAliveEnabled:false,llmKeepAliveSeconds:120,llmIndependentProfiles:!!(data.settings.incomingModel||data.settings.outgoingModel||data.settings.incomingThinking!=null||data.settings.outgoingThinking!=null),incomingModel:'',outgoingModel:'',incomingThinking:null,outgoingThinking:null,outgoingSeparateBilingual:false,outgoingSplitLong:false,incomingTone:'none',incomingCustomTone:'',incomingShowOwnTranslations:true,incomingShowHeroName:true,incomingShowAccountName:true,incomingHeroNamePosition:'before',incomingOpacity:90,incomingFeedWidth:340,incomingFeedPosition:'center-left',incomingFeedOffsetX:28,incomingFeedOffsetY:0,incomingDisplayMode:'native',incomingFeedSeconds:8,incomingFeedLines:3,outgoingTone:'none',outgoingCustomTone:'',outgoingEnglishCase:'normal',llmMaxTokens:4096,llmThinkingEnabled:true,llmThinkingApi:'auto',llmStreaming:true,outgoingUseContext:false,outgoingContextCount:3,outgoingContextSeconds:30,chineseNameStyle:'current',outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection:true,outgoingHotkey:'LAlt+Space',incomingTargetLanguage:'zh-Hans',incomingCustomLanguage:'',incomingCustomLanguageCode:'',outgoingTargetLanguage:'en',outgoingCustomLanguage:'',outgoingCustomLanguageCode:'',...data.settings};current.llmPreset=resolveLlmPreset(current.llmPreset,String(current.llmBaseUrl));keepVoiceDevice(String(current.voiceInputDevice||''));for(const key of fields){const input=$<HTMLInputElement>(key);if(input.type==='checkbox')input.checked=!!current[key];else input.value=current[key]==null?'':String(current[key]);}$<HTMLInputElement>('azureKey').placeholder=data.hasAzureKey?'已保存 · 留空保持不变':'尚未配置';$<HTMLInputElement>('llmKey').placeholder=data.hasLlmKey?'已保存 · 留空保持不变':'尚未配置';quickMessages=Array.isArray(data.settings.quickMessages)?data.settings.quickMessages.map((q:QuickMessage)=>({...q})):[];drawQuickMessages();outgoingLanguageBindings=clone(data.settings.outgoingLanguageBindings||[]);drawLanguageBindings();refreshSettingsBackground();refreshPreview();refreshIncomingDisplay();refreshLanguageFields();refreshBuildTextProfile();syncChordOptions();syncCodexOptions();refreshContextFields();refreshToneFields();refreshIncomingToneFields();refreshModelTabs();refreshLlmPreset();refreshDeepSeekVisibility();refreshVoiceInputSetup();rememberLoadedConfig(data);}
 const titles:Record<string,string>={overview:'概览',incoming:'接收翻译',outgoing:'发送翻译',buildText:'出装翻译',shortcuts:'快捷键与短语',providers:'翻译服务',glossary:'游戏词库',appearance:'显示样式',performance:'性能与队列',diagnostics:'诊断与日志'};
 let navigationIntent=0;
 async function selectPage(page:string,section?:string){
@@ -142,7 +142,29 @@ async function pasteSecret(fieldId:'llmKey'|'azureKey'){
 }
 bind('pasteLlmKey',()=>pasteSecret('llmKey'));
 bind('pasteAzureKey',()=>pasteSecret('azureKey'));
-bind('test',async()=>{await save();$('testResult').textContent='正在翻译…';const response=await api('test','POST',{direction:$<HTMLSelectElement>('testDirection').value,provider:$<HTMLSelectElement>('testProvider').value,text:$<HTMLInputElement>('testText').value});$('testResult').textContent=response.translation+'\n'+response.elapsedMs+' ms';if(response.expense)await showProbeExpense(response.expense);});
+function formatTestError(error:unknown){
+ if(error instanceof ApiError&&error.status===401)return '设置会话已失效，请重新通过游戏内翻译设置或 Settings.cmd 打开页面后再试译。';
+ if(error instanceof ApiError&&error.status===403)return '后台拒绝了当前页面请求，请从游戏内翻译设置或 Settings.cmd 重新打开页面后再试译。';
+ return (error as Error)?.message||'试译失败，请检查后台连接或服务配置。';
+}
+let testGeneration=0;
+bind('test',async()=>{
+ const output=$('testResult'),run=++testGeneration;
+ output.classList.remove('error');output.dataset.state='pending';output.textContent='正在翻译…';
+ try{
+  await save();
+  if(run!==testGeneration)return;
+  const response=await api('test','POST',{direction:$<HTMLSelectElement>('testDirection').value,provider:$<HTMLSelectElement>('testProvider').value,text:$<HTMLInputElement>('testText').value});
+  if(run!==testGeneration)return;
+  output.dataset.state='ok';output.textContent=response.translation+'\n'+response.elapsedMs+' ms';
+  if(response.expense)await showProbeExpense(response.expense);
+ }catch(e){
+  if(run!==testGeneration)return;
+  const message=formatTestError(e);
+  output.classList.add('error');output.dataset.state='error';output.textContent=message;
+  notice(message,true);
+ }
+});
 bind('stop',async()=>{await api('stop','POST',{});notice('后台已停止。再次使用时请运行启动器。');});
 let statusRefreshing=false,outgoingRefreshing=false;
 async function refresh(){if(statusRefreshing||settingsClosing)return;statusRefreshing=true;try{const status=await api('status');drawLlmRequests(status.requests?.recent||status.diagnostics?.llmRequests||[]);$('messages').textContent=status.engine.messages;$('pending').textContent=status.engine.pending;if(status.requests){const r=status.requests;$('queueStatus').textContent='免费翻译并发 '+r.fast.active+'/'+r.fast.limit+' · 大模型翻译并发 '+r.llm.active+'/'+r.llm.limit+' · 服务排队 '+(r.fast.waiting+r.llm.waiting)+' · 待发送 '+(status.sending?.pending||0);const receive=status.engine.scheduling;if(receive)$('queueStatus').textContent+=' · 接收'+(receive.burst?'并发':'逐条')+'（未完成 '+receive.unfinished+' / 触发 '+receive.threshold+'）';}$('termCount').textContent=status.terms;$('connection').textContent='后台已连接';renderDiagnostics(status.diagnostics);drawKeepAlive(status.diagnostics?.keepAlive);if(settingsInitialized)publishSettingsState('ready');$('gameStatus').textContent=status.engine.connected?'游戏已连接 · 译文仅对自己显示':'等待游戏连接 · 后台可以先进行试译';const m=status.gameEvidence?.metrics;$('displayStatus').textContent=m?'显示诊断：暂缓 '+(m.hudWaits||0)+' · 重试恢复 '+(m.hudRetryRecovered||0)+' · 原生过期 '+(m.hudNativeExpired||0)+' · 面板销毁 '+(m.hudPanelGone||0)+' · 重试结束 '+(m.hudRetryDropped||0)+' · 独立区写入 '+(m.feedRendered||0)+'（写入不等同于屏幕可见）':'';$('readerStatus').textContent=m?'读取计数：聊天栏 '+(m.regularRows||0)+' / HUD '+(m.hudRows||0)+' / 大厅 '+(m.lobbyRows||0)+(m.hotkeyDrops?'。有 '+(m.hotkeyDrops)+' 次快捷键未能取到聊天输入，可再按一次当前发送快捷键。':m.channelWaits?'。有 '+(m.channelWaits)+' 条消息等待频道确认，原文已保留。':m.channelFaults?'。检测到发送频道可能不一致，已暂停继续发送。':''):'';}catch(e){$('connection').textContent='后台未连接';renderRuntimeIssues(null,e);publishSettingsState('offline');}finally{statusRefreshing=false;}}
@@ -308,13 +330,15 @@ async function copyText(value:string){
 function communityNotice(message:string,error=false){$('communityStatus').textContent=message;$('communityStatus').classList.toggle('error',error);}
 type ReleaseView=QueuedUpdateView & {currentVersion:string;available:boolean;version?:string;summary?:string;size:number;lastChecked?:string;checkError?:string;downloadError?:string;automatic:boolean;exitReminderEnabled?:boolean;releaseSource?:string;mirrorVersion?:string;mirrorAvailable?:boolean;mirrors?:{quarkVersion?:string;baiduVersion?:string}};
 let updateBusy=false, updateSequence=0, updatePoll:ReturnType<typeof setTimeout>|null=null;
+let displayedUpdateVersion: string | undefined;
 function scheduleUpdatePoll(delay:number){
     if(updatePoll!==null)clearTimeout(updatePoll);
     updatePoll=setTimeout(()=>void refreshUpdates(),delay);
 }
 function renderUpdate(view:ReleaseView){
+    displayedUpdateVersion=view.version;
     $('updateNotice').hidden=!view.available&&!view.mirrorAvailable;
-    $('updateNoticeText').textContent=view.available?`同频 ${view.version} 已发布 · ${(view.size/1048576).toFixed(1)} MB`:
+    $('updateNoticeText').textContent=view.available?`同频 ${view.version} 已发布 · 完整包 ${(view.size/1048576).toFixed(1)} MB，优先增补更新`:
         view.mirrorAvailable?`网盘文件夹标记新版 ${view.mirrorVersion}，可查看下载渠道。`:'';
     const checked=view.lastChecked?`上次成功检查 ${new Date(view.lastChecked).toLocaleString()}`:'';
     const online=view.version?`${updateSourceText(view.releaseSource)||'在线版本'} ${view.version}`:
@@ -385,9 +409,9 @@ if(document.getElementById('maintenanceHealth')){
     if(inGame){
         $('releaseDownload').textContent='更新（退出游戏后安装）';
         $('releaseCancel').textContent='取消更新';
-        $('releaseDownloadHelp').textContent='自动从 GitHub 或 CNB 下载并校验。确认更新后，可继续游戏，正常退出时打开安装器。下载失败时可使用夸克或百度网盘。';
+        $('releaseDownloadHelp').textContent='可继续游戏。优先从 GitHub 或 CNB 下载增补包，必要时改用完整包。退出游戏后在后台自动安装，失败时会提示你处理。';
     }
-    bind('releaseDownload',()=>updateAction(inGame?'queue':'download'));
+    bind('releaseDownload',()=>inGame?updateAction('queue',{version:displayedUpdateVersion}):updateAction('download'));
     bind('releaseCancel',()=>updateAction('cancel'));
     bind('releaseInstall',()=>{if(!inGame&&window.confirm('确认打开已校验的安装器？请先退出 Deadlock。'))return updateAction('install');});
     bind('releaseDismiss',()=>updateAction('dismiss'));
@@ -535,6 +559,7 @@ bind('testHotkey',async()=>{await save();const result=await api('hotkey/test','P
 const chordKeys=[...Array.from({length:26},(_,i)=>String.fromCharCode(65+i)),...Array.from({length:10},(_,i)=>String(i)),'Space','Enter','Tab',...Array.from({length:12},(_,i)=>'F'+(i+1))];
 const chordLabels:Record<string,string>={Space:'空格',Enter:'Enter',Tab:'Tab'};
 for(const name of chordKeys){const option=document.createElement('option');option.value=name;option.textContent=chordLabels[name]||name;$('chordKey').append(option);$('codexKey').append(option.cloneNode(true));}
+setupFreeChat(() => save());
 setupChatProfile(value => {
  $<HTMLInputElement>('outgoingHotkey').value=value;
  syncChordOptions();
@@ -669,13 +694,17 @@ function collectRuntimeIssues(d:any,error?:unknown):RuntimeIssue[]{
  if(sendingEnabled&&h?.available===false)add('hook','发送快捷键监听未启动','监听注册错误码：'+(h.registrationError??'未知')+'；当前快捷键可能不会响应。',['打开“快捷键与短语”，点击“重建监听”，再使用“检测快捷键”测试。','确认保存的组合键与实体键盘一致；检查左右 Alt/Ctrl，必要时重新录制。','若上方报告权限不匹配，先按该提示处理。'],['shortcuts','logs']);
  else if(sendingEnabled&&h?.confirmationTimedOut===true)add('ack','快捷键已触发，但游戏没有及时确认','这次快捷键请求没有获得游戏确认，不能据此认定译文已经发出。',['打开聊天输入框后重新测试一次；先确认游戏连接正常。','检查“快捷键与短语”的监听状态与游戏当前频道，必要时重建监听。','旧任务不会自动重放；仍失败请导出日志。'],['shortcuts','check','logs']);
  const s=d.sending;
- if(sendingEnabled&&s&&(s.state==='failed'||s.state==='waiting_channel')&&s.refusalCode!=='disabled'&&s.failureCode!=='Disabled'){
+ const sharedFailure=s?.state==='failed' && (s.provider==='bing'||s.provider==='mymemory') &&
+  Array.isArray(d.providers) && d.providers.some((issue:any)=>issue.provider===s.provider && issue.code===s.failureCode);
+ if(!sharedFailure&&sendingEnabled&&s&&(s.state==='failed'||s.state==='waiting_channel')&&s.refusalCode!=='disabled'&&s.failureCode!=='Disabled'){
   let title='最近一次发送未完成',detail='原文和已生成的译文保留在“最近发送任务”中。';
   let steps=['打开“发送翻译”查看这条任务的具体原因和保留内容。','确认连接、快捷键与翻译服务正常后再发送；不会自动补发旧任务。'];
   let actions:HelpAction[]=['outgoing','logs'];
   if(s.state==='waiting_channel'||s.failureCode==='UnknownChannel'||s.refusalCode==='channel-fault'){title='发送频道未确认或发生不一致';steps=['重新打开正确频道的聊天框，确认是友军、全体还是队伍/组队，再测试一次。','这条任务不会改发全体；需要时在“最近发送任务”复制保留内容。'];}
   else if(s.refusalCode==='native-close'){title='游戏聊天框没有正常收起';detail='关框确认和重试均未完成，这条消息没有提交；原文已保留。';steps=['按 Esc 关闭聊天框，再打开原频道重新发送。','若仍出现，请导出诊断日志；不需要靠输入第二条来触发旧任务。'];}
   else if(s.refusalCode==='submit-unconfirmed'){title='无法确认游戏是否读取了待发送文字';detail='调用提交后文字没有被游戏读取清空，不能把这次事件算作成功发送。';steps=['先检查游戏聊天记录，避免重复发送。','确认未发出后，在“最近发送任务”复制原文重试；程序不会自动补发这次任务。'];}
+  else if(s.provider==='bing'&&s.failureCode==='Unauthorized'){title='Bing 拒绝了上次免费发送请求';detail='原文已保留。无需填写密钥或更改管理员权限。';steps=['在“翻译服务 → 免费翻译”检查当前选择，试译成功后再发送。'];actions=['providers','outgoing'];}
+  else if(s.provider==='mymemory'){title='上次 MyMemory 发送未完成';detail='原文已保留。';steps=['在“翻译服务 → 免费翻译”查看每日用量限制，稍后试译。'];actions=['providers','outgoing'];}
   else if(s.failureCode==='Unauthorized'){title='翻译服务拒绝了发送请求';detail='服务返回权限/鉴权错误；这与 Windows 管理员权限是不同的问题。';steps=['在“翻译服务”检查 API 密钥、套餐接口、模型完整名称和账号额度。','用“试译一句”测试服务，修复后再发送。'];actions=['providers','outgoing','logs'];}
   else if(s.failureCode==='ReasoningBudget'){title='模型思考耗尽输出额度，最近一次发送失败';steps=['在翻译服务适当提高模型输出上限（含思考），默认 4096 token。','模型仍保留思考；同时检查大模型翻译和发送超时，保存后重试保留的原文。'];actions=['providers','outgoing','logs'];}
   else if(s.refusalCode==='input-truncated'||s.failureCode==='NativeInputTruncated'){title='游戏输入框截短了文本，已停止发送';detail='写入游戏后读回的内容与完整文本不一致，程序没有提交残缺内容。';steps=['在“发送翻译”开启超长内容自动分条；当前游戏单条最多 80 个 Unicode 字符，空格、标点也计入。','成套更新后台和 VPK 后重试保留的原文；若仍出现，导出诊断日志核对当前游戏输入框限制。'];}
@@ -691,12 +720,27 @@ function collectRuntimeIssues(d:any,error?:unknown):RuntimeIssue[]{
   add('sending',title,detail,steps,actions);
  }
  for(const issue of Array.isArray(d.providers)?d.providers:[]){
-  const name=issue.provider==='bing'?'Bing 免密钥免费翻译':issue.provider==='azure'?'Azure 翻译':issue.provider==='llm'?'大模型翻译':'';
+  const name=issue.provider==='bing'?'Bing 免密钥免费翻译':issue.provider==='mymemory'?'MyMemory 免费聊天':issue.provider==='azure'?'Azure 翻译':issue.provider==='llm'?'大模型翻译':'';
   if(!name)continue;
   const code=Number(issue.httpStatus),redirect=issue.code==='ServiceRedirect';
   let title=name+'返回 HTTP '+code,detail='该翻译服务最近一次请求失败，游戏权限和本地连接需要分别判断。';
   let steps=['在“翻译服务”核对对应服务配置，使用“试译一句”单独测试。','新的实际服务请求成功后，这条提示会自动清除；仅检查游戏连接不能证明服务已恢复。'];
-  if(redirect&&issue.provider==='bing'){
+  if(issue.provider==='bing'&&(code===401||code===403)){
+   title='Bing 暂时拒绝免费翻译（HTTP '+code+'）';
+   detail='无需填写 API 密钥、检查套餐或更改管理员权限。连续被拒后会暂停请求 30 秒。';
+   steps=[current.myMemoryChat?'MyMemory 仅用于免费文字聊天。出装和语音仍使用单独配置的服务。':'可在“翻译服务 → 免费翻译”了解并启用 MyMemory，或稍后再试 Bing。'];
+  }
+  else if(issue.provider==='bing'&&code===429){
+   title='Bing 免费翻译触发限流（HTTP 429）';
+   detail='当前为服务限流，请稍后再试；无需填写 API 密钥或更改管理员权限。';
+   steps=['等待限流恢复后再试译，必要时可在“性能与队列”适当降低免费翻译并发数。',current.myMemoryChat?'当前已选择 MyMemory 免费聊天。':'也可在“翻译服务 → 免费翻译”了解并启用 MyMemory。'];
+  }
+  else if(issue.provider==='mymemory'){
+   title=issue.code==='InvalidData'?'MyMemory 未返回有效译文':code===429?'MyMemory 今日额度已用完或请求受限':'MyMemory 暂时无法翻译（HTTP '+code+'）';
+   detail='仅影响所选的免费聊天通道。单条上限 500 个 UTF-8 字节，每日 5,000 字符。';
+   steps=['请稍后试译，或在“翻译服务 → 免费翻译”关闭 MyMemory，恢复 Bing。'];
+  }
+  else if(redirect&&issue.provider==='bing'){
    title='Bing 翻译被重定向（HTTP '+code+'）';detail=(issue.stage==='bing-page'?'获取网页凭据时':'调用翻译接口时')+'没有得到可用结果；浏览器能打开网页不代表免密钥接口可用。';
    steps=['在这台电脑的 Bing 翻译网页实际输入一句话测试，查看是否要求验证或登录。','程序已尝试受信任的 Bing 官方翻译地址跳转；验证页、异常地址或循环跳转会明确停止。','持续失败时可自行配置 Azure 或大模型服务，再选相应模式试译；不会自动切换付费服务。'];
   }else if(issue.provider==='bing'&&issue.code==='InvalidData'){title='Bing 没有返回有效翻译内容';detail=issue.stage==='bing-page'?'网页没有提供程序需要的翻译凭据。':'接口响应不是可用的译文。';steps=['在同一台电脑的 Bing 网页实际试译，检查是否出现验证或登录要求。','也可能是网页协议变化或通道暂不可用；可以稍后重试，或自行配置正式 API。'];}
@@ -709,7 +753,9 @@ function collectRuntimeIssues(d:any,error?:unknown):RuntimeIssue[]{
   else if(issue.provider==='llm'&&issue.code==='InvalidData'){title='大模型 API 响应格式不兼容';steps=['检查地址是否属于 Chat Completions 协议，确认没有填官网、Responses 或 Anthropic 入口。','核对模型输出方式，点击“测试 API 连接”验证。'];}
   else if(code===401||code===403){steps=['检查对应 API 密钥、接口、套餐权限或区域；这是服务鉴权问题，不是 Windows 管理员权限。','修复后单独试译，再测试游戏消息。'];}
   else if(code===429){steps=['等待服务限流恢复，适当降低该服务的并发数。','检查套餐限制后再试译。'];}
-  add('provider-'+issue.provider,title,detail,steps,['providers','logs']);
+  const forSend=sharedFailure&&s.provider===issue.provider&&s.failureCode===issue.code;
+  if(forSend)detail+=' 上次发送失败，原文已保留，不会自动补发。';
+  add('provider-'+issue.provider,title,detail,steps,forSend?['providers','outgoing','logs']:['providers','logs']);
  }
  if(p.detected===true&&(p.elevated==null||p.sameUser==null)&&issues.some(i=>['bridge','hook','ack'].includes(i.id))&&!issues.some(i=>['privilege','different-user'].includes(i.id)))add('unknown-permission','无法确认游戏的权限状态','进程权限查询不可用，暂不能判断是否存在管理员或用户不匹配。',['手动检查 Deadlock、Steam 和后台的启动权限，确保使用同一 Windows 用户。','从 Steam 库启动后再检查状态。'],['outgoing','check']);
  return issues;

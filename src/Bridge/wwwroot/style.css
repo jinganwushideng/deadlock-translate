@@ -140,3 +140,8 @@ textarea{max-width:min(100%,850px)}.table-wrap{max-width:100%;overflow:auto}.tab
 #termRows .term-enabled{accent-color:#34735b;cursor:pointer;min-width:18px;width:18px;height:18px;vertical-align:middle}
 #termRows .term-muted{background:rgba(150,104,64,.12)}
 #termDisabledOnly[aria-pressed=true]{background:#285746;color:white}
+.free-chat-options{margin:12px 0;padding:12px 15px;border:1px solid rgba(101,163,150,.45);border-radius:12px;background:rgba(93,157,143,.08)}
+.free-chat-options .switch-line{margin:0;gap:12px}
+.free-chat-options p.hint{margin:6px 0 0;line-height:1.55}
+#freeChatResult{display:block;overflow-wrap:anywhere;margin-top:6px}
+#freeChatProbe button{margin-top:10px}

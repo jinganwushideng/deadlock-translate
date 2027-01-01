@@ -101,6 +101,7 @@ function fixture(scene, options) {
             const target = positions.paper + (edge === 'right' ? options.paperWidth - options.labelWidth : 0);
             assert(Math.abs((labelOrigin() + transform() - target) * scale) < 0.5);
             assert.equal(labelPositionReads, 0, 'The renderer must not depend on how Panorama reports the translated position');
+            assert.equal(label.style.marginRight, '0px');
             assert.equal(label.parent, host);
             assert.deepEqual(host.children, originalChildren);
             assert.equal(label.actualyoffset, paper.actuallayoutheight);
@@ -187,4 +188,45 @@ test('an active row realigns after a native resize and a recycled row never keep
     assert.equal(item.label.style.transform, lastTransform);
     assert.equal(item.label.nativeTextWrites, writes);
     assert(item.row.BHasClass('Expired'));
+});
+
+test('wrapped DltBubbleTranslationBox aligns the outer frame while keeping the inner label padding-free', () => {
+    const scene = start();
+    const { world, translations } = scene;
+    const row = world.bubble('vindicta swap an item,');
+    translations.set('vindicta swap an item,', '薇妲（Vindicta）换件装备，');
+    const host = row.FindChildTraverse('MessageContents');
+    const source = row.FindChildTraverse('MessageText');
+    const paper = source.parent.parent;
+    const portrait = new world.Panel('HeroImage', paper.parent);
+    const oldLabel = row.FindChildTraverse('DltBubbleTranslation');
+    host.children = host.children.filter(c => c !== oldLabel);
+    const frame = new world.Panel('DltBubbleTranslationBox', host, 'DltBubbleTranslationBox DltNativeBubbleBox');
+    frame.visible = true; frame.style.opacity = '0'; frame.style.visibility = 'visible';
+    frame.actuallayoutwidth = 0; frame.actuallayoutheight = 0;
+    const label = new world.Panel('DltBubbleTranslation', frame, 'DltBubbleTranslation DltNativeBubbleTemplate');
+    require('./helpers/native-bubble.cjs').prepare(label);
+    label.actualxoffset = 0; label.actualyoffset = 0; label.nativePrelaidOut = true;
+    paper.GetPositionWithinAncestor = () => [20, 0];
+    portrait.GetPositionWithinAncestor = () => [210, 0];
+    paper.actuallayoutwidth = 180;
+    portrait.actuallayoutwidth = 28;
+    frame.actualuiscale_x = 1;
+    label.onNativeTextWrite = value => {
+        frame.actuallayoutwidth = value ? 224 : 0;
+        frame.actuallayoutheight = value ? 54 : 0;
+        label.actuallayoutwidth = value ? 205 : 0;
+        label.actuallayoutheight = value ? 46 : 0;
+    };
+    world.step(12);
+    assert.equal(label.text, '薇妲（Vindicta）换件装备，');
+    assert.equal(label.style.opacity, '1');
+    assert.equal(frame.style.opacity, '0.9');
+    assert(frame.BHasClass('DltNativeReady'));
+    assert.equal(frame.style.marginRight, '0px');
+    assert.equal(frame.style.transform, 'translateX(-24px)');
+    const stable = frame.style.transform;
+    world.step(10);
+    assert.equal(frame.style.transform, stable);
+    assert.equal(label.style.transform, undefined);
 });

@@ -1,4 +1,27 @@
 const net = require('node:net');
+const {randomInt} = require('node:crypto');
+
+// A system with a low ephemeral range may choose a browser-blocked port (e.g. 6666).
+// Bind directly to a high loopback port and keep the lease. Never alter system or browser policy.
+async function listenForBrowser(server, choose = () => randomInt(20000, 45000)) {
+    for (let attempt = 0; attempt < 32; attempt++) {
+        const port = choose();
+        if (!Number.isInteger(port) || port < 20000 || port >= 45000) continue;
+        try {
+            await new Promise((resolve, reject) => {
+                const onError = error => { server.off('listening', onReady); reject(error); };
+                const onReady = () => { server.off('error', onError); resolve(); };
+                server.once('error', onError);
+                server.once('listening', onReady);
+                server.listen(port, '127.0.0.1');
+            });
+            return server.address().port;
+        } catch (error) {
+            if (!['EADDRINUSE', 'EACCES'].includes(error.code)) throw error;
+        }
+    }
+    throw new Error('Could not reserve a local browser test port');
+}
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // Keep both leases until the pair is selected. Sequential listen/close can return
@@ -6,12 +29,7 @@ const { setTimeout: sleep } = require('node:timers/promises');
 async function localPortPair() {
     const servers = [net.createServer(), net.createServer()];
     try {
-        for (const server of servers) {
-            await new Promise((resolve, reject) => {
-                server.once('error', reject);
-                server.listen(0, '127.0.0.1', resolve);
-            });
-        }
+        for (const server of servers) await listenForBrowser(server);
         return servers.map(server => server.address().port);
     } finally {
         await Promise.all(servers.filter(s => s.listening).map(s => new Promise(resolve => s.close(resolve))));
@@ -58,4 +76,4 @@ async function waitForBackend(child, port, httpsPort, {timeoutMs = 20000, reques
     }
 }
 
-module.exports = { localPortPair, waitForBackend };
+module.exports = { listenForBrowser, localPortPair, waitForBackend };

@@ -68,7 +68,7 @@ using(var http=new HttpClient(bingNetwork))using(var service=new Translators(bin
 var limitedConfig=Config("limited");var limitedNetwork=new ProbeHttp{RateLimit=true};
 using(var http=new HttpClient(limitedNetwork))using(var service=new Translators(limitedConfig,terms,http)){
  try{await service.Fast("synthetic first",limitedConfig.Current,CancellationToken.None);throw new Exception("expected 429");}catch(HttpRequestException e) when(e.StatusCode==HttpStatusCode.TooManyRequests){}
- try{await service.TranslateOutgoing("测试第二句",limitedConfig.Current,true,CancellationToken.None);throw new Exception("expected cooldown");}catch(InvalidOperationException){}
+ try{await service.TranslateOutgoing("测试第二句",limitedConfig.Current,true,CancellationToken.None);throw new Exception("expected cooldown");}catch(HttpRequestException e) when(e.StatusCode==HttpStatusCode.TooManyRequests){}
  Check(limitedNetwork.Calls==1,"a 429 prevents new requests from the other queue during Retry-After");
 }
 

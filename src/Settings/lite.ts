@@ -15,7 +15,7 @@ let termsSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let termsSaveInFlight: Promise<void> | null = null, termsSaveFailed = false;
 let settingsRevision = '', current: Record<string, unknown> = {};
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let configSaveFailed = false;
+let configSaveFailed = false, configEpoch = 0;
 
 const saveLabels = {
     loading: '正在读取', clean: '无待保存修改', pending: '待保存', editing: '编辑中',
@@ -172,7 +172,7 @@ function saveLiteTerms(retry = false) {
 }
 
 const fields = [
-    'modelOnly', 'codexEnabled', 'codexModel', 'codexHotkey', 'codexFallbackLlm',
+    'modelOnly', 'myMemoryChat', 'codexEnabled', 'codexModel', 'codexHotkey', 'codexFallbackLlm',
     'enabled', 'incomingTargetLanguage', 'incomingSkipChinese', 'incomingCustomLanguage', 'incomingCustomLanguageCode', 'mode',
     'incomingTone', 'incomingCustomTone', 'outgoingTone', 'outgoingCustomTone',
     'outgoingEnabled','outgoingTermHints','outgoingTermHintDisplay','outgoingTermHintModifier', 'outgoingTargetLanguage', 'outgoingCustomLanguage', 'outgoingCustomLanguageCode',
@@ -305,6 +305,7 @@ for (const name of sendOptions) input('codex' + name).addEventListener('change',
     stageCodexHotkey(sendOptions.map(part => input('codex' + part).value).filter(Boolean).join('+'));
 });
 input('codexHotkey').addEventListener('input', () => { void stopRecording(); syncCodexOptions(input('codexHotkey').value); });
+setupFreeChat(() => saveConfig());
 setupChatProfile(stageSendKey, stageCodexHotkey, refreshVisibility);
 bind('resetSendKey', async () => { await stopRecording(); stageSendKey('LAlt+Space'); });
 bind('resetCodexHotkey', async () => { await stopRecording(); stageCodexHotkey('LAlt+Space'); });
@@ -362,7 +363,7 @@ async function saveConfig() {
     }
     if (saving) await saving;
     if (!dirty) return;
-    const values = settingsValues(), key = input('llmKey').value.trim();
+    const epoch = configEpoch, values = settingsValues(), key = input('llmKey').value.trim();
     for (const [direction, label] of [['incoming', '接收'], ['outgoing', '发送']]) {
         if (values[direction + 'Tone'] === 'custom' && !values[direction + 'CustomTone']) {
             const message = `请填写${label}自定义提示词，或选择「不调整」。`;
@@ -389,6 +390,12 @@ async function saveConfig() {
             dirty = JSON.stringify(settingsValues()) !== JSON.stringify(values) || !!input('llmKey').value.trim();
             setConfigSaveStatus(dirty ? 'pending' : 'saved', dirty ? '还有新修改，等待自动保存。' : '收发设置已保存到本机。');
         } catch (error) {
+            // Only a newer edit can supersede a validation error. Preserve conflict and network failures.
+            if (error instanceof ApiError && error.status === 400 && configEpoch !== epoch) {
+                configSaveFailed = false;
+                setConfigSaveStatus('pending', '有新修改，完成输入后会自动保存。');
+                throw error; // A failed save must still prevent the window from closing.
+            }
             configSaveFailed = true;
             const conflict = error instanceof ApiError && error.status === 409;
             setConfigSaveStatus(conflict ? 'conflict' : 'failed', conflict
@@ -418,6 +425,7 @@ function scheduleAutoSave() {
 }
 
 function markConfigDraft() {
+    configEpoch++;
     const wasDirty = dirty;
     dirty = true;
     configSaveFailed = false;
@@ -523,6 +531,7 @@ bind('pasteLiteKey', async () => {
 
 let updateTimer: ReturnType<typeof setTimeout> | undefined;
 let updateBusy = false, updateSequence = 0;
+let displayedUpdateVersion: string | undefined;
 function scheduleLiteUpdate(delay: number) {
     clearTimeout(updateTimer);
     updateTimer = setTimeout(refreshLiteUpdate, delay);
@@ -536,6 +545,7 @@ async function refreshLiteUpdate() {
     } catch { if (sequence === updateSequence) scheduleLiteUpdate(3000); }
 }
 function renderUpdate(view: QueuedUpdateView & {currentVersion: string; version?: string; available: boolean; checkError?: string; lastChecked?: string; publishedVersion?: string; downloadError?: string; automatic?: boolean; exitReminderEnabled?: boolean; mirrorAvailable?: boolean; mirrorVersion?: string}) {
+    displayedUpdateVersion = view.version;
     $('installedLiteVersion').textContent = view.currentVersion;
     let status = '尚未检查更新';
     if (view.available) status = '可更新到精简版 ' + view.version;
@@ -578,9 +588,9 @@ bind('checkUpdates', () => liteUpdateAction('check'));
 if (inGame) {
     $('openUpdate').textContent = '更新（退出游戏后安装）';
     $('cancelLiteUpdate').textContent = '取消更新';
-    $('liteUpdateHelp').textContent = '自动从 GitHub 或 CNB 下载并校验。确认更新后，可继续游戏，正常退出时打开安装器。下载失败时可使用夸克或百度网盘。';
+    $('liteUpdateHelp').textContent = '可继续游戏。优先从 GitHub 或 CNB 下载增补包，必要时改用完整包。退出游戏后在后台自动安装，失败时会提示你处理。';
 }
-bind('openUpdate', () => liteUpdateAction(inGame ? 'queue' : 'download'));
+bind('openUpdate', () => inGame ? liteUpdateAction('queue', {version: displayedUpdateVersion}) : liteUpdateAction('download'));
 bind('cancelLiteUpdate', () => liteUpdateAction('cancel'));
 bind('installLiteUpdate', () => {
     if (!inGame && window.confirm('确认打开已校验的精简版安装器？请先退出 Deadlock。')) return liteUpdateAction('install');
@@ -636,6 +646,7 @@ function showsConfigSave(page: string) {
 function showLitePage(page: string) {
     activePage = page;
     const configPage = showsConfigSave(page);
+    $('freeChatPanel').hidden = !configPage;
     $('configSaveBadge').hidden = $('configSavePanel').hidden = $('saveLite').hidden = !configPage;
     $('termsSaveBadge').hidden = page !== 'glossary';
     for (const entry of pages) {
@@ -659,7 +670,7 @@ for (const button of pages) button.addEventListener('click', async () => {
 
 function loadConfigFields(settings: {settings: Record<string, unknown>; revision: string; hasLlmKey: boolean}) {
     loadSourcePreferences(settings.settings.disabledTermSources);
-    current = {modelOnly:false,quickNoThinking:true,codexEnabled:false,codexModel:'',codexHotkey:'LAlt+Space',codexFallbackLlm:false,outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection: true, ...settings.settings};
+    current = {modelOnly:false,myMemoryChat:false,quickNoThinking:true,codexEnabled:false,codexModel:'',codexHotkey:'LAlt+Space',codexFallbackLlm:false,outgoingTermHints:true,outgoingTermHintDisplay:'bilingual',outgoingTermHintModifier:'LAlt',heroNameCorrection: true, ...settings.settings};
     settingsRevision = settings.revision;
     for (const key of fields) {
         const element = input(key);

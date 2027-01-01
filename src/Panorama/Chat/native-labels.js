@@ -1,6 +1,18 @@
+function nativeBubbleBox(label) {
+    var parent = valid(label) ? label.GetParent() : null;
+    return valid(parent) && has(parent, 'DltNativeBubbleBox') ? parent : null;
+}
+function nativeBubbleHost(label) {
+    var box = nativeBubbleBox(label);
+    return valid(box) ? box.GetParent() : (valid(label) ? label.GetParent() : null);
+}
 function ownHudLabelHidden(label) {
     if (!valid(label)) return false;
-    try { return label.visible === false || label.style.visibility === 'collapse' || label.style.visibility === 'hidden' || zeroOpacity(label.style.opacity); } catch (_) { return false; }
+    try {
+        var box = nativeBubbleBox(label);
+        if (valid(box) && (box.visible === false || box.style.visibility === 'collapse' || box.style.visibility === 'hidden' || zeroOpacity(box.style.opacity))) return true;
+        return label.visible === false || label.style.visibility === 'collapse' || label.style.visibility === 'hidden' || zeroOpacity(label.style.opacity);
+    } catch (_) { return false; }
 }
 function zeroOpacity(raw) {
     if (raw === undefined || raw === null || String(raw).trim() === '') return false;
@@ -48,14 +60,16 @@ function writeNativeHudLabel(label, record, clear) {
     var started = Date.now();
     try {
         if (!valid(label) || !has(label, 'DltNativeBubbleTemplate')) return 5;
+        var box = nativeBubbleBox(label);
         if (clear) {
             // Keep the label in the engine layout: the idle class reserves no
             // space, and a recycled row can use the first-pass path again.
             if (text(label) !== '') label.text = '';
             label.RemoveClass('DltNativeReady'); label.style.opacity = '0'; label.style.visibility = 'visible';
+            if (valid(box)) { box.RemoveClass('DltNativeReady'); box.style.opacity = '0'; box.style.visibility = 'visible'; }
             return 2;
         }
-        var host = label.GetParent(), row = valid(host) ? host.GetParent() : null;
+        var host = nativeBubbleHost(label), row = valid(host) ? host.GetParent() : null;
         if (!valid(host) || host.id !== 'MessageContents' || !valid(row) || !has(row, 'ChatMessage')) return 5;
         if (has(row, 'Expired') || displayHidden(row)) return 3;
         var source = hudSource(row);
@@ -67,7 +81,14 @@ function writeNativeHudLabel(label, record, clear) {
         if (text(label) !== value) return 8;
         if (label.__dltFontSize !== state.config.fontSize || !labelFontCurrent(label)) label.style.fontSize = state.config.fontSize + 'px';
         label.html = false; label.hittest = false; label.visible = true;
-        label.AddClass('DltNativeReady'); label.style.visibility = 'visible'; label.style.opacity = String(appearance().opacity / 100);
+        label.AddClass('DltNativeReady'); label.style.visibility = 'visible';
+        if (valid(box)) {
+            box.visible = true; box.AddClass('DltNativeReady');
+            box.style.visibility = 'visible'; box.style.opacity = String(appearance().opacity / 100);
+            label.style.opacity = '1';
+        } else {
+            label.style.opacity = String(appearance().opacity / 100);
+        }
         return 1;
     } catch (_) { return 6; }
     finally { if (valid(label)) label.__dltNativeWriteMs = Math.max(0, Date.now() - started); }
@@ -159,6 +180,7 @@ function clearNativeHudLabel(label) {
     if (result !== 2) {
         // Clearing must hide the old value even if its native setter throws.
         try { label.style.opacity = '0'; } catch (_) {}
+        try { var box = nativeBubbleBox(label); if (valid(box)) box.style.opacity = '0'; } catch (_) {}
     }
     label.__dltNativeValue = ''; label.__dltNativeAttempt = null;
     resetNativeLayoutState(label);
@@ -172,7 +194,13 @@ function clearNativeHudBindings() {
 function updateNativeHudLabel(record, view, host) {
     var label = null, fallback = null;
     for (var c = 0, n = Math.min(count(host), 16); c < n; c++) {
-        var candidate = child(host, c); if (!valid(candidate) || !has(candidate, 'DltNativeBubbleTemplate')) continue;
+        var candidate = child(host, c); if (!valid(candidate)) continue;
+        if (has(candidate, 'DltNativeBubbleBox')) {
+            var nested = find(candidate, 'DltBubbleTranslation');
+            if (valid(nested) && has(nested, 'DltNativeBubbleTemplate')) fallback = nested;
+            continue;
+        }
+        if (!has(candidate, 'DltNativeBubbleTemplate')) continue;
         if (candidate.id === 'DltBubbleTranslation') fallback = candidate;
         try { if (candidate.id === 'DltNativeText' && candidate.GetAttributeString('dlt_native_owned', '') === '1') { label = candidate; break; } } catch (_) {}
     }
@@ -180,7 +208,7 @@ function updateNativeHudLabel(record, view, host) {
     if (!valid(label) || !has(label, 'DltNativeBubbleTemplate') || !inside(label, host)) {
         waitForHud(record, view, 'template-missing'); return false;
     }
-    var hadValue = !!label.__dltNativeValue, repairingHost = valid(view.row.__dltLabel) && view.row.__dltLabel !== label && view.row.__dltLabel.GetParent() !== host;
+    var hadValue = !!label.__dltNativeValue, repairingHost = valid(view.row.__dltLabel) && view.row.__dltLabel !== label && nativeBubbleHost(view.row.__dltLabel) !== host;
     var value = nativeLabelText(record), recoveringHidden = ownHudLabelHidden(label), changed = !nativeHudCurrent(label, record) || !labelFontCurrent(label) || recoveringHidden;
     if (valid(view.row.__dltLabel) && view.row.__dltLabel !== label) clearNativeHudLabel(view.row.__dltLabel);
     view.row.__dltLabel = label;

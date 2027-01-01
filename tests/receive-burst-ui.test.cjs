@@ -11,7 +11,7 @@ const server=http.createServer((req,res)=>{res.setHeader('Content-Type','applica
  else if(url.startsWith('/api/'))res.end('{}');
  else serveSettingsPage(url,res);
 });
-(async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({channel:'msedge',headless:true});try{
+(async()=>{await require('./helpers/backend-startup.cjs').listenForBrowser(server);const browser=await chromium.launch({channel:'msedge',headless:true});try{
  const page=await browser.newPage({viewport:{width:1120,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/in-game/fixture');
  await page.waitForFunction(()=>document.querySelector('#queueStatus').textContent.includes('接收逐条'));
  check((await page.locator('#queueStatus').textContent()).includes('未完成 1 / 触发 2'),'one pending message displays serial state and threshold');

@@ -9,7 +9,7 @@ public sealed partial class Wizard
     private bool closeAfterWork;
     private JsonElement health;
     private string? conflictTransaction;
-    private readonly ReleaseUpdates releaseUpdates = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeadlockTranslate", BuildInfo.IsLite ? "lite" : ""), InstallerVersion.Current, lite:BuildInfo.IsLite);
+    private readonly ReleaseUpdates releaseUpdates = InstallerCompletion.CreateUpdates(InstallerCompletion.State);
 
     private void DrawMaintenance()
     {
@@ -128,19 +128,6 @@ public sealed partial class Wizard
         },true);
     }
 
-    private void SaveInstallerSource()
-    {
-        var exe=Environment.ProcessPath;
-        if(exe==null||!Path.GetFileName(exe).StartsWith("DeadlockTranslate-Setup",StringComparison.OrdinalIgnoreCase))return;
-        var path=MaintenanceInspection.SetupRecord(state);
-        Package.NoLinks(path);
-        var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try {
-            File.WriteAllText(temp,JsonSerializer.Serialize(new SetupSource(exe,Package.Hash(exe),BuildInfo.Id),new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-            File.Move(temp,path,true);
-        } finally { File.Delete(temp); }
-    }
-
     private void ShowUpdates(IWin32Window? owner = null, bool checkOnOpen = false)
     {
         var edition=BuildInfo.IsLite?"精简版":"完整版";
@@ -189,9 +176,14 @@ public sealed partial class Wizard
                 result.LastChecked!=null?" · 在线渠道暂无新版":" · 尚未检查更新";
             var downloadSource=result.DownloadSource switch {"github"=>"GitHub","cnb"=>"CNB",_=>null};
             var activeDownload=result.Download is "checking" or "downloading";
+            var kind=result.DownloadKind switch {"delta"=>"增补包","fallback"=>"已切换到完整包",_=>"完整包"};
+            var size=result.TransferSize>0?result.TransferSize:result.Size;
             var progress=result.Download switch {
-                "downloading" when downloadSource!=null=>$" · {downloadSource} 已下载 {result.Downloaded/1048576.0:F1} / {result.Size/1048576.0:F1} MB",
+                "downloading" when downloadSource!=null=>$" · {kind} · {downloadSource} {result.Downloaded/1048576.0:F1} / {size/1048576.0:F1} MB",
+                "downloading" when result.DownloadKind=="delta"=>" · 正在核对本地安装器和增补包",
                 "downloading"=>" · 正在比较 GitHub 和 CNB 的下载速度",
+                "ready" when result.DownloadKind=="delta"=>" · 已用增补包还原并校验完整安装器",
+                "ready" when result.DownloadKind=="cached"=>" · 已校验本地安装包",
                 "ready"=>" · 安装包已下载并通过校验",
                 _ when preparing=>" · 正在检查更新并选择下载源",
                 _ when checking=>" · 正在检查更新",
@@ -201,7 +193,7 @@ public sealed partial class Wizard
             var mirrorDetails=result.Mirrors is { } mirrors?
                 $"网盘文件夹标记 · 夸克 {mirrors.QuarkVersion??"暂无法确认"} · 百度 {mirrors.BaiduVersion??"暂无法确认"}":null;
             var description=string.Join(Environment.NewLine,new[]{error,result.CheckError,result.DownloadError,mirrorDetails,
-                "下载更新会自动选择较快的 GitHub 或 CNB，失败后换另一源。两个源都不可用时，可手动打开夸克或百度网盘。",
+                "确认后优先下载增补包，不适用或失败时自动下载完整包。GitHub 和 CNB 均不可用时，可手动打开夸克或百度网盘。",
                 "安装包通过校验后，请先退出 Deadlock，再打开安装器。",result.Summary}.Where(x=>!string.IsNullOrWhiteSpace(x)));
             if(notes.Text!=description){notes.Text=description;notes.Select(0,0);}
             check.Enabled=!checking&&!preparing&&!activeDownload;

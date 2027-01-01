@@ -44,7 +44,7 @@ public record BuildTextRequest(
     string? Source = null,
     uint? BuildVersion = null,
     bool Automatic = false);
-public record TestRequest(string Provider, string Text, string Direction = "incoming");
+public record TestRequest(string Provider, string Text, string Direction = "incoming", string? ExpectedChatProvider = null);
 public record RecordingRequest(bool InGame = false);
 public record Metrics(
     int Scans,

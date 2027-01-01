@@ -14,6 +14,9 @@ public record Settings {
     public bool CodexFallbackLlm { get; init; }
     public string Mode { get; init; } = "hybrid";
     public string FastProvider { get; init; } = "bing";
+    // Opt-in for text chat only. Builds and voice retain the original provider.
+    public bool MyMemoryChat { get; init; }
+    internal string ChatProvider => MyMemoryChat && !ModelOnly && FastProvider == "bing" ? "mymemory" : FastProvider;
     public bool BuildTextAutoEnabled { get; init; }
     public string BuildTextMode { get; init; } = "fast";
     public string BuildTextTargetLanguage { get; init; } = "zh-Hans";

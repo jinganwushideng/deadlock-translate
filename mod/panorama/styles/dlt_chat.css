@@ -1,9 +1,15 @@
 .DltBridge { width: 1px; height: 1px; opacity: 0; position: -10px -10px 0px; }
-.DltTranslation { color: #28241e; background-color: #e9dec8f2; border-left: 2px solid #b99860; border-radius: 2px; font-size: 17px; font-weight: normal; width: fit-children; white-space: normal; text-overflow: shrink; padding: 3px 7px; margin-top: 3px; max-width: 320px; max-height: 100px; }
+.DltTranslationBox { background-color: #e9dec8f2; border-left: 2px solid #b99860; border-radius: 2px; padding: 3px 8px 3px 7px; margin-top: 3px; width: fit-children; height: fit-children; max-width: 280px; max-height: 112px; }
+.ChatMessage .MessageBody .DltTranslationBox { margin-left: 50px; }
+.ChatMessage.ShowSource .MessageBody .DltTranslationBox { margin-left: 5px; }
+.ChatMessage.IsSelf .MessageBody .DltTranslationBox { horizontal-align: right; margin-right: 50px; margin-left: 0px; }
+.ChatMessage.IsSelf.ShowSource .MessageBody .DltTranslationBox { margin-right: 5px; margin-left: 0px; }
+.DltTranslation { color: #28241e; font-size: 17px; font-weight: normal; width: fit-children; height: fit-children; max-width: 263px; max-height: 104px; white-space: normal; }
 .DltBubbleLayout { flow-children: down; height: fit-children; }
 .DltBubbleLayout .bubble_bg { ignore-parent-flow: true; width: 100%; height: 100%; }
 .DltLobbyTranslationRow { flow-children: right-wrap; height: fit-children; }
-.DltLobbyTranslationRow > .DltTranslation { width: 100%; max-width: 100%; }
+.DltLobbyTranslationRow > .DltTranslationBox { width: 100%; max-width: 100%; }
+.DltLobbyTranslationRow .DltTranslation { width: 100%; max-width: 100%; }
 
 .DltVoiceCaptionViewport {
     ignore-parent-flow: true;

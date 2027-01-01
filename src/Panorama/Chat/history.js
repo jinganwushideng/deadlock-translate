@@ -52,24 +52,29 @@ function renderOne(record) {
         } else host = classes(row, 'MessageBody')[0] || row;
         if (!valid(host)) continue;
         if (view.kind === 'hud') { updateNativeHudLabel(record, view, host); continue; }
-        var label = row.__dltLabel;
-        if (!valid(label) || !inside(label, host)) {
+        var box = row.__dltBox, label = row.__dltLabel;
+        if (!valid(box) || !inside(box, host) || !valid(label) || !inside(label, box)) {
             // Retired native contents can remain valid descendants of the message. Clear
-            // only our obsolete label before creating one under the current contents.
-            if (valid(label)) label.text = '';
-            label = $.CreatePanel('Label', host, 'DltTranslation');
+            // only our obsolete label and container before creating one under the current contents.
+            if (valid(label)) { label.text = ''; label.visible = false; }
+            if (valid(box)) box.visible = false;
+            box = $.CreatePanel('Panel', host, 'DltTranslationBox');
+            box.AddClass('DltTranslationBox');
+            box.hittest = false; box.hittestchildren = false; row.__dltBox = box;
+            label = $.CreatePanel('Label', box, 'DltTranslation');
             label.AddClass('DltTranslation');
             label.html = false; label.hittest = false; row.__dltLabel = label;
             // Visuals live in CSS so history and HUD share the game palette.
         }
         var translated = nativeLabelText(record);
-        var layoutChanged = text(label) !== translated || label.visible === false;
-        updateLabel(label, translated); label.visible = true; label.style.opacity = String(appearance().opacity / 100);
+        var layoutChanged = text(label) !== translated || label.visible === false || box.visible === false;
+        updateLabel(label, translated); label.visible = true; label.style.opacity = '1';
+        box.visible = true; box.style.opacity = String(appearance().opacity / 100);
         if (layoutChanged && !record.historyWritten) {
             record.historyWritten = true;
             audit('chat-written', record.id, record.channel || 'unknown', null, null, null, null, Math.max(0, Date.now() - record.created));
         }
-        if (layoutChanged && view.kind === 'regular') revealLatestTranslation(row, label);
+        if (layoutChanged && view.kind === 'regular') revealLatestTranslation(row, box);
     }
     state.metrics.rendered++;
 }

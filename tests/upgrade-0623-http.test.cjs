@@ -15,9 +15,29 @@ async function ready(id,extra={}){for(let i=0;i<80;i++){const reply=await exchan
 (async()=>{try{
  await new Promise(r=>provider.listen(0,'127.0.0.1',r));const httpPort=await port(),httpsPort=await port();base='http://localhost:'+httpPort;
  const env={...process.env};delete env.__COMPAT_LAYER;
- child=spawn(path.join(runtime,'DeadlockTranslate.exe'),['--no-shell','--no-hotkey','--data-dir',state,'--pairing-file',pairing,'--port',String(httpPort),'--https-port',String(httpsPort)],{cwd:runtime,windowsHide:true,env,stdio:['ignore','pipe','pipe']});
- const log=fs.createWriteStream(path.join(state,'backend.log'));child.stdout.pipe(log);child.stderr.pipe(log);
- let health;for(let i=0;i<100;i++){try{const response=await fetch(base+'/health');if(response.ok){health=await response.json();break;}}catch{}await sleep(100);}assert(health,'development backend started');
+ // A fresh Debug assembly can still be held by Windows. Only retry a failed
+ // process start or a sharing violation before the first health response.
+ const args=['--no-shell','--no-hotkey','--data-dir',state,'--pairing-file',pairing,'--port',String(httpPort),'--https-port',String(httpsPort)];
+ const log=path.join(state,'backend.log'),deadline=Date.now()+60000;
+ let health;
+ for(let attempt=1;!health;attempt++){
+  const output=fs.openSync(log,'w');
+  try{
+   child=spawn(path.join(runtime,'DeadlockTranslate.exe'),args,{cwd:runtime,windowsHide:true,env,stdio:['ignore',output,output]});
+  }catch(err){
+   if(err.code!=='EBUSY'||Date.now()>=deadline)throw err;
+   await sleep(Math.min(5000,attempt*1000));
+   continue;
+  }finally{fs.closeSync(output);}
+  for(let i=0;i<100&&child.exitCode===null;i++){
+   try{const response=await fetch(base+'/health');if(response.ok){health=await response.json();break;}}catch{}
+   await sleep(100);
+  }
+  if(health||child.exitCode===null||Date.now()>=deadline||!fs.readFileSync(log,'utf8').includes('0x80070020'))break;
+  fs.renameSync(log,path.join(state,'backend.locked-'+attempt+'.log'));
+  await sleep(Math.min(5000,attempt*1000));
+ }
+ assert(health,'development backend started');
  check(health.version===expectedVersion&&health.buildId.startsWith(expectedVersion+'-')&&/^[a-f0-9]{12}$/.test(health.buildId.slice(expectedVersion.length+1)),'backend reports specific development build');
  const login=await fetch(base+'/in-game/'+key,{redirect:'manual'}),cookie=login.headers.getSetCookie().map(v=>v.split(';')[0]).join(';');assert(cookie);
  headers={Cookie:cookie,Origin:base,'Content-Type':'application/json','X-DLT-Request':'1'};

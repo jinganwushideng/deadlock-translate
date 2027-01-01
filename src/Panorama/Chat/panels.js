@@ -24,7 +24,7 @@ function contentText(panel) {
     var stack = [panel], result = [], visited = 0;
     while (stack.length && visited++ < 32) {
         var item = stack.pop();
-        if (!valid(item) || has(item, 'DltTranslation') || has(item, 'DltBubbleTranslation')) continue;
+        if (!valid(item) || has(item, 'DltTranslationBox') || has(item, 'DltTranslation') || has(item, 'DltBubbleTranslation')) continue;
         var value = text(item);
         if (value) { result.push(value); continue; }
         for (var i = Math.min(count(item), 16) - 1; i >= 0; i--) stack.push(child(item, i));

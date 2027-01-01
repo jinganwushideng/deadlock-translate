@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
-    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>DeadlockTranslate-Setup</AssemblyName><Version>0.7.9</Version>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>DeadlockTranslate-Setup</AssemblyName><Version>0.7.9.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest><EnableWindowsTargeting>true</EnableWindowsTargeting>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
@@ -16,6 +16,7 @@
     <Compile Include="../Bridge/HotkeyChord.cs" Link="HotkeyChord.cs" />
     <Compile Include="../Bridge/CommunityLinks.cs" Link="CommunityLinks.cs" />
     <Compile Include="../Bridge/ReleaseUpdates.cs" Link="ReleaseUpdates.cs" />
+    <Compile Include="../Bridge/ReleaseUpdates.*.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../Bridge/MaintenanceInspection.cs" Link="MaintenanceInspection.cs" />
     <EmbeddedResource Include="../../docs/UPDATE-HISTORY.json" LogicalName="installer-update-history.json" Condition="'$(LiteEdition)' != 'true'" />
     <EmbeddedResource Include="../../docs/LITE-UPDATE-HISTORY.json" LogicalName="installer-update-history.json" Condition="'$(LiteEdition)' == 'true'" />

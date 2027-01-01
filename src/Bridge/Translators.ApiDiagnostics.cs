@@ -33,7 +33,7 @@ public sealed partial class Translators
                 request.Content=JsonContent.Create(new[]{new{Text="Connection test."}});
             }
             trace?.Stage("waiting");attempted=true;using var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,timeout.Token);
-            if(!response.IsSuccessStatusCode){var errorBody=await ApiConfigurationDiagnostics.ReadErrorBody(response,timeout.Token);ApplyApiCooldown(response,report.Provider);return Failed(ApiConfigurationDiagnostics.HttpFailure(report.Provider,response.StatusCode,errorBody),(int)response.StatusCode);}
+            if(!response.IsSuccessStatusCode){var errorBody=await ApiConfigurationDiagnostics.ReadErrorBody(response,timeout.Token);ApplyApiCooldown(response,report.Provider,report.Provider+"-test",-1);return Failed(ApiConfigurationDiagnostics.HttpFailure(report.Provider,response.StatusCode,errorBody),(int)response.StatusCode);}
             try
             {
                 string? text;
@@ -72,16 +72,19 @@ public sealed partial class Translators
     async Task CheckApiResponse(HttpResponseMessage response,string provider,string stage,long epoch,CancellationToken ct)
     {
         if(response.IsSuccessStatusCode)return;
-        ApplyApiCooldown(response,provider);
+        ApplyApiCooldown(response,provider,stage,epoch);
         string? body=null;
         try{body=await ApiConfigurationDiagnostics.ReadErrorBody(response,ct);}catch(IOException){}
         var diagnosis=ApiConfigurationDiagnostics.HttpFailure(provider,response.StatusCode,body);
         throw Failure(response.StatusCode,provider,stage,epoch,diagnosis.Title+"："+diagnosis.Detail+" "+string.Join(" ",diagnosis.Steps),diagnosis.Reason);
     }
-    void ApplyApiCooldown(HttpResponseMessage response,string provider)
+    void ApplyApiCooldown(HttpResponseMessage response,string provider,string stage,long epoch)
     {
         if(response.StatusCode!=HttpStatusCode.TooManyRequests)return;
+        if(epoch>=0 && epoch!=Interlocked.Read(ref qualityEpoch))return;
         var retry=response.Headers.RetryAfter;var delay=retry?.Delta??(retry?.Date-DateTimeOffset.UtcNow)??TimeSpan.FromSeconds(30);
-        var until=Environment.TickCount64+(long)Math.Max(1000,delay.TotalMilliseconds);blockedUntil.AddOrUpdate(provider,until,(_,old)=>Math.Max(old,until));
+        var until=clock()+(long)Math.Max(1000,delay.TotalMilliseconds);
+        var next=new ProviderCooldown(until,stage,RateLimitCooldown,HttpStatusCode.TooManyRequests,LogReason.RateLimit);
+        cooldowns.AddOrUpdate(provider,next,(_,old)=>old.Until>until?old:next);
     }
 }
